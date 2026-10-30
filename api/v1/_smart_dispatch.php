@@ -153,7 +153,9 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
         $s['max_pickup_radius_km']=5.0;
     }
     if(ayooSpOperationalReady($pdo)){
-        $clearing=$pdo->prepare("SELECT 1 FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.rider_id=? AND o.id<>? AND s.execution_mode IN ('operational','secure_v3') AND s.settled_at_utc IS NULL AND o.status='delivered' LIMIT 1");$clearing->execute([$rid,($booking['service']??'')==='order'?(int)$booking['id']:0]);
+        // Reconciliation holds must not cross TEST/LIVE financial ledgers.
+        // Keep blocking unsettled deliveries in the current mode; never waive their reconciliation.
+        $clearing=$pdo->prepare("SELECT 1 FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.rider_id=? AND o.id<>? AND o.financial_livemode=? AND s.execution_mode IN ('operational','secure_v3') AND s.settled_at_utc IS NULL AND o.status='delivered' LIMIT 1");$clearing->execute([$rid,($booking['service']??'')==='order'?(int)$booking['id']:0,ayooFinancialLivemode()]);
         if($clearing->fetchColumn())throw new RuntimeException('shopping_funds_or_cod_reconciliation_pending');
     }
     if($branchPreflight===null)ayooSpDispatchEligible($pdo,$booking,$rid);$status=(string)$rider['online_status'];
