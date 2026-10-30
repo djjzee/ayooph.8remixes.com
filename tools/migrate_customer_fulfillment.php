@@ -1,0 +1,7 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+require_once dirname(__DIR__).'/config/environment.php';
+$base=require dirname(__DIR__).'/config/config.php';$databases=['test'=>$base['db']];
+try{$databases['live']=ayooEnvironmentDatabaseConfig('live',$base['db']);}catch(Throwable $e){}
+$seen=[];foreach($databases as $mode=>$db){if(!in_array($db['host'],['localhost','127.0.0.1','::1'],true)||isset($seen[$db['database']]))continue;$seen[$db['database']]=true;$pdo=ayooEnvironmentPdo($db);$columns=$pdo->query('SHOW COLUMNS FROM orders')->fetchAll(PDO::FETCH_COLUMN);foreach(['fulfillment_method'=>"ENUM('delivery','pickup') NOT NULL DEFAULT 'delivery'",'scheduled_for'=>'DATETIME NULL','fulfillment_release_at'=>'DATETIME NULL'] as $name=>$definition){if(!in_array($name,$columns,true))$pdo->exec("ALTER TABLE orders ADD COLUMN `$name` $definition");}$indexes=$pdo->query('SHOW INDEX FROM orders')->fetchAll(PDO::FETCH_ASSOC);if(!in_array('idx_orders_fulfillment_dispatch',array_column($indexes,'Key_name'),true))$pdo->exec('CREATE INDEX idx_orders_fulfillment_dispatch ON orders(fulfillment_method,status,fulfillment_release_at)');$vendorColumns=$pdo->query('SHOW COLUMNS FROM vendors')->fetchAll(PDO::FETCH_COLUMN);foreach(['logo_path','banner_path'] as $field)if(!in_array($field,$vendorColumns,true))$pdo->exec("ALTER TABLE vendors ADD COLUMN `$field` VARCHAR(255) NULL");echo "$mode: fulfillment and vendor branding schema ready\n";}

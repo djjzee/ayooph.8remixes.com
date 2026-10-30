@@ -1,0 +1,218 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/_bootstrap.php';
+
+function ayooPricingDefaults(): array
+{
+    return [
+        'delivery_base_fee'=>40.0,'delivery_per_km'=>10.0,'delivery_min_fee'=>40.0,
+        'delivery_included_km'=>2.0,'delivery_extra_started_km_fee'=>10.0,
+        'pabili_base_fee'=>30.0,'pabili_per_km'=>0.0,'pabili_min_fee'=>30.0,
+        'pharmacy_base_fee'=>30.0,'pharmacy_per_km'=>0.0,'pharmacy_min_fee'=>30.0,
+        'service_radius_km'=>50.0,'order_commission_pct'=>10.0,'pabili_commission_pct'=>10.0,
+        'pharmacy_commission_pct'=>10.0,'rider_delivery_share_pct'=>100.0,
+        'rider_pricing_enabled'=>1.0,'rider_pricing_max_delivery_km'=>50.0,
+        'rider_pricing_pickup_radius_km'=>3.0,'rider_pricing_customer_base'=>39.0,
+        'rider_pricing_rider_base'=>32.0,'rider_pricing_per_started_km'=>10.0,
+        'rider_pricing_long_distance_km'=>30.0,'rider_pricing_return_allowance_per_km'=>8.0,
+        'rider_pricing_time_0000_0600'=>4.0,'rider_pricing_time_0600_0900'=>4.0,
+        'rider_pricing_time_0900_1200'=>0.0,'rider_pricing_time_1200_1500'=>2.0,
+        'rider_pricing_time_1500_1800'=>2.0,'rider_pricing_time_1800_2100'=>4.0,
+        'rider_pricing_time_2100_2400'=>0.0,
+        'vendor_min_payout'=>500.0,'rider_min_payout'=>500.0,'maintenance_mode'=>0.0,
+    ];
+}
+
+function ayooSettings(PDO $pdo): array
+{
+    static $cache = [];
+    $key = spl_object_id($pdo);
+    if (isset($cache[$key])) return $cache[$key];
+    $settings = ayooPricingDefaults();
+    try {
+        foreach ($pdo->query('SELECT setting_key,setting_value FROM system_settings')->fetchAll() as $row) {
+            $settings[(string)$row['setting_key']] = (string)$row['setting_value'];
+        }
+    } catch (Throwable $e) {
+        // Migration may not be imported yet; safe defaults keep legacy endpoints usable.
+    }
+    return $cache[$key] = $settings;
+}
+
+function ayooSettingFloat(PDO $pdo, string $key, float $fallback = 0.0): float
+{
+    $all = ayooSettings($pdo);
+    return isset($all[$key]) && is_numeric($all[$key]) ? (float)$all[$key] : $fallback;
+}
+
+/** Active effective-dated financial setting, with a legacy fallback. */
+function ayooFinancialSettingFloat(PDO $pdo, string $key, float $fallback): float
+{
+    static $cache=[];
+    $cacheKey=spl_object_id($pdo).':'.$key;
+    if (array_key_exists($cacheKey,$cache)) return $cache[$cacheKey];
+    try {
+        $st=$pdo->prepare("SELECT COALESCE(
+            (SELECT v.setting_value FROM ayoo_phase1_financial_versions v
+             WHERE v.setting_key=d.setting_key AND v.effective_at_utc<=UTC_TIMESTAMP(6)
+             ORDER BY v.effective_at_utc DESC,v.id DESC LIMIT 1),d.default_value)
+            FROM ayoo_phase1_financial_settings d WHERE d.setting_key=? LIMIT 1");
+        $st->execute([$key]);
+        $value=$st->fetchColumn();
+        if($value!==false&&is_numeric($value))return $cache[$cacheKey]=(float)$value;
+    } catch(Throwable $ignored) {}
+    return $cache[$cacheKey]=$fallback;
+}
+
+function ayooCustomerOrderMarkup(PDO $pdo, float $merchandiseSubtotal): array
+{
+    $enabled=ayooSettingFloat($pdo,'customer_order_markup_enabled',0.0)>=0.5;
+    $rate=$enabled?max(0.0,min(100.0,ayooSettingFloat($pdo,'customer_order_markup_pct',0.0))):0.0;
+    $amount=round(max(0.0,$merchandiseSubtotal)*$rate/100,2);
+    return ['rate'=>$rate,'amount'=>$amount,'purchase_subtotal'=>round($merchandiseSubtotal+$amount,2)];
+}
+
+function ayooDistanceKm(float $lat1, float $lng1, float $lat2, float $lng2): float
+{
+    $earth = 6371.0088;
+    $dLat = deg2rad($lat2 - $lat1);
+    $dLng = deg2rad($lng2 - $lng1);
+    $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLng / 2) ** 2;
+    return round($earth * 2 * atan2(sqrt($a), sqrt(max(0.0, 1 - $a))), 2);
+}
+
+/**
+ * AYOO's customer-visible delivery price and guaranteed rider earning.
+ * The selected values are copied into the order, so later settings changes
+ * never rewrite an accepted booking.
+ */
+function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = null): array
+{
+    $distanceKm=max(0.0,$distanceKm);
+    $maxKm=max(1.0,min(50.0,ayooSettingFloat($pdo,'rider_pricing_max_delivery_km',50.0)));
+    if($distanceKm>$maxKm+0.000001)throw new RuntimeException('The nearest store is beyond the '.rtrim(rtrim(number_format($maxKm,2,'.',''),'0'),'.').' km delivery limit.');
+
+    $startedKm=(int)ceil(max(0.0,$distanceKm)-0.0000001);
+    $threshold=max(1.0,min($maxKm,ayooSettingFloat($pdo,'rider_pricing_long_distance_km',30.0)));
+    $remoteStartedKm=(int)ceil(max(0.0,$distanceKm-$threshold)-0.0000001);
+    $perKm=max(0.0,ayooSettingFloat($pdo,'rider_pricing_per_started_km',10.0));
+    $returnPerKm=max(0.0,ayooSettingFloat($pdo,'rider_pricing_return_allowance_per_km',8.0));
+
+    try{$at=new DateTimeImmutable($atUtc?:'now',$atUtc?new DateTimeZone('UTC'):new DateTimeZone('Asia/Manila'));}
+    catch(Throwable $ignored){$at=new DateTimeImmutable('now',new DateTimeZone('Asia/Manila'));}
+    $at=$at->setTimezone(new DateTimeZone('Asia/Manila'));
+    $hour=(int)$at->format('G');
+    if($hour<6){$timeKey='rider_pricing_time_0000_0600';$timeLabel='12 AM–6 AM';$fallback=4.0;}
+    elseif($hour<9){$timeKey='rider_pricing_time_0600_0900';$timeLabel='6 AM–9 AM';$fallback=4.0;}
+    elseif($hour<12){$timeKey='rider_pricing_time_0900_1200';$timeLabel='9 AM–12 NN';$fallback=0.0;}
+    elseif($hour<15){$timeKey='rider_pricing_time_1200_1500';$timeLabel='12 NN–3 PM';$fallback=2.0;}
+    elseif($hour<18){$timeKey='rider_pricing_time_1500_1800';$timeLabel='3 PM–6 PM';$fallback=2.0;}
+    elseif($hour<21){$timeKey='rider_pricing_time_1800_2100';$timeLabel='6 PM–9 PM';$fallback=4.0;}
+    else{$timeKey='rider_pricing_time_2100_2400';$timeLabel='9 PM–12 AM';$fallback=0.0;}
+    $timeAdjustment=max(0.0,ayooSettingFloat($pdo,$timeKey,$fallback));
+    $returnAllowance=round($remoteStartedKm*$returnPerKm,2);
+    $deliveryFee=round(max(0.0,ayooSettingFloat($pdo,'rider_pricing_customer_base',39.0))+($startedKm*$perKm)+$timeAdjustment+$returnAllowance,2);
+    $riderEarning=round(max(0.0,ayooSettingFloat($pdo,'rider_pricing_rider_base',32.0))+($startedKm*$perKm)+$timeAdjustment+$returnAllowance,2);
+    return [
+        'distance_km'=>round($distanceKm,3),'billed_started_km'=>$startedKm,
+        'delivery_fee'=>$deliveryFee,'rider_earning'=>$riderEarning,
+        'rider_share_pct'=>$deliveryFee>0?round($riderEarning/$deliveryFee*100,4):0.0,
+        'rider_commission_rate'=>0.0,'rider_commission'=>round($deliveryFee-$riderEarning,2),
+        'long_distance'=>$distanceKm>$threshold,'long_distance_threshold_km'=>$threshold,
+        'remote_return_allowance'=>$returnAllowance,'time_band'=>$timeLabel,
+        'time_adjustment'=>$timeAdjustment,'pricing_model'=>'ayoo_rider_guide_2026_v1',
+    ];
+}
+
+function ayooDeliveryQuote(PDO $pdo, string $service, ?float $originLat, ?float $originLng, float $destLat, float $destLng, ?string $atUtc = null): array
+{
+    $prefix = match ($service) { 'pabili'=>'pabili', 'pharmacy'=>'pharmacy', default=>'delivery' };
+    $base = ayooSettingFloat($pdo, $prefix . '_base_fee', $service === 'order' ? 40.0 : 30.0);
+    $perKm = ayooSettingFloat($pdo, $prefix . '_per_km', 0.0);
+    $min = ayooSettingFloat($pdo, $prefix . '_min_fee', $base);
+    $distance = 0.0;
+    if ($originLat !== null && $originLng !== null) {
+        if(ayooSettingFloat($pdo,'rider_pricing_enabled',1.0)>=0.5){
+            require_once __DIR__.'/_phase2_delivery.php';
+            $route=ayooPhase2Route($originLat,$originLng,$destLat,$destLng);
+            $official=ayooRiderDistancePricing($pdo,(int)$route['distance_meters']/1000,$atUtc);
+            return $official+['distance_meters'=>(int)$route['distance_meters'],'route_duration_seconds'=>$route['duration_seconds'],'route_source'=>$route['source']];
+        }
+        $distance = ayooDistanceKm($originLat, $originLng, $destLat, $destLng);
+    }
+    if ($service === 'order') {
+        // Regular-order delivery is a customer-facing gross charge: the base
+        // covers the included distance, then every started excess kilometre
+        // adds the configured amount. Rider commission is deducted only below
+        // when rider_earning is calculated; it never reduces delivery_fee.
+        $includedKm=max(0.0,ayooSettingFloat(
+            $pdo,
+            'delivery_included_km',
+            ayooFinancialSettingFloat($pdo,'included_delivery_km',2.0)
+        ));
+        $extraStartedKmFee=max(0.0,ayooSettingFloat(
+            $pdo,
+            'delivery_extra_started_km_fee',
+            ayooFinancialSettingFloat($pdo,'additional_started_km_fee',$perKm)
+        ));
+        $extraStartedKm=(int)ceil(max(0.0,$distance-$includedKm)-0.0000001);
+        $fee=round(max($min,$base+($extraStartedKm*$extraStartedKmFee)),2);
+    } else {
+        $fee = round(max($min, $base + ($distance * $perKm)), 2);
+    }
+    $legacyShare=max(0.0,min(100.0,ayooSettingFloat($pdo,'rider_delivery_share_pct',100.0)));
+    $commissionEnabled=ayooFinancialSettingFloat($pdo,'rider_commission_enabled',1.0)>=0.5;
+    $riderCommissionRate=$commissionEnabled
+        ? max(0.0,min(100.0,ayooFinancialSettingFloat($pdo,'rider_commission_pct',100.0-$legacyShare)))
+        : 0.0;
+    $riderCommission=round($fee*$riderCommissionRate/100,2);
+    $share=100.0-$riderCommissionRate;
+    return ['distance_km'=>$distance,'delivery_fee'=>$fee,'rider_earning'=>round($fee-$riderCommission,2),'rider_share_pct'=>$share,'rider_commission_rate'=>$riderCommissionRate,'rider_commission'=>$riderCommission];
+}
+
+function ayooCommissionRate(PDO $pdo, string $service): float
+{
+    $key = match ($service) { 'pabili'=>'pabili_commission_pct', 'pharmacy'=>'pharmacy_commission_pct', default=>'order_commission_pct' };
+    $legacy=max(0.0,min(100.0,ayooSettingFloat($pdo,$key,10.0)));
+    if($service!=='order')return $legacy;
+    if(ayooFinancialSettingFloat($pdo,'vendor_commission_enabled',1.0)<0.5)return 0.0;
+    return max(0.0,min(100.0,ayooFinancialSettingFloat($pdo,'vendor_commission_pct',$legacy)));
+}
+
+function ayooPromoValidate(PDO $pdo, ?string $code, string $service, float $subtotal, float $deliveryFee, ?int $vendorId, int $customerId, bool $lock = false, bool $enforceMinimum = true): ?array
+{
+    $code = strtoupper(trim((string)$code));
+    if ($code === '') return null;
+    $sql = "SELECT * FROM promotions WHERE code=? AND is_active=1 AND (starts_at IS NULL OR starts_at<=NOW()) AND (ends_at IS NULL OR ends_at>=NOW()) LIMIT 1" . ($lock ? ' FOR UPDATE' : '');
+    $st = $pdo->prepare($sql); $st->execute([$code]); $p = $st->fetch();
+    if (!$p) throw new RuntimeException('Promo code is invalid or expired.');
+    if (!in_array((string)$p['applies_to'], ['all',$service], true)) throw new RuntimeException('Promo code does not apply to this service.');
+    if ($p['vendor_id'] !== null && (int)$p['vendor_id'] !== (int)($vendorId ?? 0)) throw new RuntimeException('Promo code is for another store.');
+    if ($enforceMinimum && $subtotal < (float)$p['min_order']) throw new RuntimeException('Promo requires a minimum amount of ₱'.number_format((float)$p['min_order'],2).'.');
+    if ($p['usage_limit'] !== null && (int)$p['used_count'] >= (int)$p['usage_limit']) throw new RuntimeException('Promo code usage limit has been reached.');
+    $limit = max(1,(int)$p['per_user_limit']);
+    $st=$pdo->prepare('SELECT COUNT(*) FROM promotion_redemptions WHERE promotion_id=? AND customer_id=?');$st->execute([(int)$p['id'],$customerId]);
+    if ((int)$st->fetchColumn() >= $limit) throw new RuntimeException('You have already used this promo code.');
+    $discount = 0.0;
+    if ($p['discount_type'] === 'free_delivery') $discount = $deliveryFee;
+    elseif ($p['discount_type'] === 'fixed') $discount = min($subtotal + $deliveryFee, (float)$p['discount_value']);
+    else $discount = $subtotal * ((float)$p['discount_value'] / 100.0);
+    if ($p['max_discount'] !== null && (float)$p['max_discount'] > 0) $discount = min($discount, (float)$p['max_discount']);
+    $discount = round(max(0.0, min($subtotal + $deliveryFee, $discount)), 2);
+    return ['id'=>(int)$p['id'],'code'=>(string)$p['code'],'name'=>(string)$p['name'],'discount'=>$discount,'type'=>(string)$p['discount_type']];
+}
+
+function ayooPromoRedeem(PDO $pdo, ?array $promo, int $customerId, string $service, int $transactionId): void
+{
+    if (!$promo) return;
+    $pdo->prepare('INSERT INTO promotion_redemptions (promotion_id,customer_id,service_type,transaction_id,discount_amount) VALUES (?,?,?,?,?)')
+        ->execute([(int)$promo['id'],$customerId,$service,$transactionId,(float)$promo['discount']]);
+    $pdo->prepare('UPDATE promotions SET used_count=used_count+1 WHERE id=?')->execute([(int)$promo['id']]);
+}
+
+function ayooAssertOrderingOpen(PDO $pdo): void
+{
+    if (ayooSettingFloat($pdo,'maintenance_mode',0.0) >= 1.0) {
+        throw new RuntimeException('AYOO ordering is temporarily paused for maintenance.');
+    }
+}

@@ -1,0 +1,21 @@
+<?php
+declare(strict_types=1);
+require_once dirname(__DIR__) . '/_vendor.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') ayooJson(['success' => false, 'message' => 'Method not allowed.'], 405);
+$pdo = ayooDb();
+$ctx = ayooVendorContext($pdo);
+$vendorId = (int)$ctx['vendor']['vendor_id'];
+if(ayooSoVendorBranch($pdo,$vendorId))ayooJson(['success'=>false,'message'=>'Shared brand categories are managed by AYOO Admin.'],403);
+$in = ayooInput();
+$id = (int)($in['category_id'] ?? 0);
+if ($id <= 0) ayooJson(['success' => false, 'message' => 'Category is required.'], 422);
+$stmt = $pdo->prepare('SELECT id, name FROM vendor_product_categories WHERE id=? AND vendor_id=? LIMIT 1');
+$stmt->execute([$id, $vendorId]);
+$category = $stmt->fetch();
+if (!$category) ayooJson(['success' => false, 'message' => 'Category not found.'], 404);
+$count = $pdo->prepare('SELECT COUNT(*) FROM products WHERE vendor_id=? AND category=?');
+$count->execute([$vendorId, (string)$category['name']]);
+if ((int)$count->fetchColumn() > 0) ayooJson(['success' => false, 'message' => 'This category still has products. Move or edit those products first.'], 409);
+$del = $pdo->prepare('DELETE FROM vendor_product_categories WHERE id=? AND vendor_id=?');
+$del->execute([$id, $vendorId]);
+ayooJson(['success' => true, 'message' => 'Category deleted.']);

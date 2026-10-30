@@ -1,0 +1,2 @@
+<?php
+declare(strict_types=1);require_once dirname(__DIR__) . '/_vendor.php';if(($_SERVER['REQUEST_METHOD']??'')!=='POST') ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);$pdo=ayooDb();$ctx=ayooVendorContext($pdo);$in=ayooInput();$id=(int)($in['post_id']??0);$st=$pdo->prepare("UPDATE social_posts SET status='deleted' WHERE id=? AND vendor_id=?");$st->execute([$id,(int)$ctx['vendor']['vendor_id']]);ayooJson(['success'=>true,'message'=>'Post deleted.']);

@@ -1,0 +1,642 @@
+{
+  "about": {
+    "title": "Kilalanin ang AYOO",
+    "subtitle": "Isang gabay kung ano ang AYOO, para kanino ito, at paano gumagana ang serbisyo.",
+    "category": "general",
+    "symbol": "✦",
+    "label": "About AYOO",
+    "sections": [
+      {
+        "title": "Ano ang AYOO?",
+        "items": [
+          {
+            "type": "p",
+            "text": "Ang AYOO ay isang local delivery at ordering platform na nag-uugnay sa customers, mga tindahan, at delivery riders. Sa iisang lugar, puwedeng maghanap ng pagkain, mga bilihin, at iba pang serbisyong available sa inyong lugar."
+          },
+          {
+            "type": "note",
+            "text": "Nakadepende sa sakop na lugar, bukas na stores, at available na riders kung anong serbisyo ang maaaring ma-order."
+          }
+        ]
+      },
+      {
+        "title": "Anong serbisyo ang makikita?",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Food — pagkain at inumin mula sa participating food vendors.",
+              "Mart — mga pang-araw-araw na bilihin mula sa participating stores.",
+              "Pharmacy — mga pinapayagang pharmacy-related products mula sa participating sellers, alinsunod sa naaangkop na patakaran.",
+              "Pabili — request na bumili ng mga item, kung available ang serbisyo sa inyong lugar."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Paano gumagana ang AYOO?",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Pumili ang customer ng serbisyo at delivery address.",
+              "Titingnan ang mga available na stores o serbisyo.",
+              "Ilalagay ang order at pipili ng payment option.",
+              "Ihahanda ng vendor ang mga item kapag tinanggap ang order.",
+              "Kukunin ng assigned rider ang order at ihahatid sa customer.",
+              "Makikita ang status ng order at anumang kailangang aksiyon sa kaukulang app o website."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Para kanino ang AYOO?",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Customers — para sa madaling pag-order at delivery.",
+              "Vendors — para tumanggap at maghanda ng online orders.",
+              "Riders — para tumanggap ng delivery bookings at makita ang delivery earnings.",
+              "AYOO staff — para tumulong sa operasyon, payments, at customer concerns."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Mahalagang paalala",
+        "items": [
+          {
+            "type": "p",
+            "text": "Ang gabay na ito ay pangkalahatang paliwanag. Ang aktuwal na delivery charge, service availability, refund rules, COD policy at iba pang kondisyon ay nakadepende sa kasalukuyang impormasyon at aprubadong patakaran ng AYOO."
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Tingnan ang available na serbisyo",
+      "href": "/"
+    }
+  },
+  "customer": {
+    "title": "Gabay para sa Customer",
+    "subtitle": "Paano maghanap ng produkto, mag-place ng order, magbayad, at humingi ng tulong.",
+    "category": "customer",
+    "symbol": "▣",
+    "label": "Customer Guide",
+    "sections": [
+      {
+        "title": "1. Mag-set ng delivery address",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Buksan ang AYOO website o Customer App.",
+              "Ilagay ang address sa Deliver to.",
+              "Piliin ang tamang suggestion at i-check ang pin sa mapa.",
+              "Siguraduhing tama ang barangay, street, at eksaktong location bago mag-order."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Kapag mali ang map pin, maaaring maantala ang delivery o magbago ang delivery fee bago i-confirm ang order."
+          }
+        ]
+      },
+      {
+        "title": "2. Maghanap at mag-order",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Piliin ang Food, Mart, Pharmacy o Pabili kung available.",
+              "Tingnan ang mga participating stores at produkto.",
+              "Ilagay sa cart ang mga gusto mong bilhin.",
+              "I-review ang items, quantity, delivery fee at kabuuang halaga.",
+              "Piliin ang payment method at kumpirmahin ang order."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "3. Pagbabayad",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Cash on Delivery (COD) — magbayad sa rider kapag naihatid ang order, kung available sa order mo.",
+              "Online payment — sundin ang secure payment option na lumalabas sa checkout.",
+              "AYOO Pay — gamitin lamang kung aktibo at pinapayagan ng kasalukuyang app o website ang kaukulang wallet feature."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Ang dapat bayaran ay ang final amount na nakalagay sa confirmed order. Huwag magbigay ng OTP, PIN, o password sa rider o sinumang nagpapakilalang support staff."
+          }
+        ]
+      },
+      {
+        "title": "4. Pagsubaybay sa order",
+        "items": [
+          {
+            "type": "p",
+            "text": "Makikita sa iyong order details kung tinanggap na ito ng vendor, inihahanda, kinuha ng rider, nasa biyahe, o na-deliver na. Maaaring mag-iba ang eksaktong status names depende sa kasalukuyang bersiyon ng AYOO."
+          }
+        ]
+      },
+      {
+        "title": "5. Kung may problema",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Kung kulang o mali ang item, i-report agad sa official AYOO support channel o order support feature.",
+              "Kung walang sumasagot o hindi dumating ang rider, huwag magmarka ng order bilang delivered; makipag-ugnayan sa support.",
+              "Kung may problema sa bayad o refund, isumite ang order number at tamang transaction details.",
+              "Huwag magpadala ng account password, PIN, o one-time code."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "6. Kung higit sa isang store ang order",
+        "items": [
+          {
+            "type": "p",
+            "text": "Maaaring magkahiwalay ang vendor preparation, rider assignment, delivery fee at oras ng pagdating para sa bawat store. Palaging suriin ang breakdown sa checkout bago mag-confirm."
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Simulang mag-order",
+      "href": "/"
+    }
+  },
+  "rider": {
+    "title": "AYOO Rider Academy",
+    "subtitle": "Public learning guide: bookings, pickup, delivery, COD, kita, at mga bawal.",
+    "category": "rider",
+    "symbol": "➜",
+    "label": "Rider Academy",
+    "sections": [
+      {
+        "title": "Lesson 1 — Paghahanda bago mag-online",
+        "items": [
+          {
+            "type": "p",
+            "text": "Kapag naaprubahan at na-activate na ang rider account, mag-login sa AYOO Rider App. Mag-ONLINE o AVAILABLE lamang kung handa kang bumiyahe."
+          },
+          {
+            "type": "list",
+            "values": [
+              "Siguraduhing maayos ang motorsiklo, helmet, at delivery bag.",
+              "Dapat may internet, sapat na battery, at tamang GPS/location permission.",
+              "Siguraduhing handa kang puntahan ang pickup at delivery location.",
+              "Huwag ipagamit ang iyong verified account sa ibang tao."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Lesson 2 — Pagtanggap ng booking",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Kapag may booking request, basahin muna ang pickup location, delivery destination, at payment method.",
+              "Tingnan ang estimated earnings at anumang special instructions.",
+              "Kung kaya at handa kang gawin ang booking, pindutin ang Accept.",
+              "Sundin ang order status at opisyal na instruction sa app."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Huwag tumanggap ng booking kung hindi ka handang bumiyahe o kung hindi ikaw ang awtorisadong rider."
+          }
+        ]
+      },
+      {
+        "title": "Lesson 3 — Tamang pickup sa vendor",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Pumunta sa tamang vendor.",
+              "Sabihin ang iyong AYOO rider identity at order number, halimbawa AY-1042.",
+              "Payagan ang vendor na i-verify na ikaw ang kasalukuyang assigned rider.",
+              "Bilangin ang bags at inumin; huwag buksan ang sealed items.",
+              "Hintaying kumpirmahin ang handover sa AYOO bago umalis."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Ang order number ay reference lamang. Kailangan pa rin ang tamang assigned rider verification. Bawal kunin ang order ng ibang rider."
+          }
+        ]
+      },
+      {
+        "title": "Lesson 4 — Ligtas na delivery",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Tingnan ang tamang address sa mapa.",
+              "Ilagay nang ligtas ang items sa delivery bag.",
+              "Sundin ang traffic laws at huwag gumamit ng cellphone habang nagmamaneho.",
+              "Pagdating, maayos na ipakilala ang sarili bilang AYOO Rider.",
+              "Kumpirmahin ang tamang payment at handover bago markahang Delivered."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Lesson 5 — Ano ang COD?",
+        "items": [
+          {
+            "type": "p",
+            "text": "Ang COD (Cash on Delivery) ay bayad na kinokolekta mula sa customer sa oras ng delivery. Hindi ito awtomatikong personal na kita ng rider."
+          },
+          {
+            "type": "example",
+            "title": "Halimbawa lang ng COD",
+            "text": "Food ₱500 + Delivery ₱70 + Platform Fee ₱10 = ₱580 na dapat singilin. Kung ₱63 ang rider earnings, hiwalay iyon sa ₱580 na perang kailangang i-account ayon sa approved remittance procedure."
+          },
+          {
+            "type": "list",
+            "values": [
+              "Singilin lamang ang halagang nakalagay sa confirmed order.",
+              "Huwag magdagdag ng sariling fee o magbawas para sa sarili mong earnings.",
+              "Kung kulang ang bayad o may dispute, makipag-ugnayan sa AYOO Support.",
+              "Huwag markahang Paid ang order kung hindi nakolekta o na-verify ang bayad."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Lesson 6 — COD limit at remittance",
+        "items": [
+          {
+            "type": "p",
+            "text": "May maaaring COD limit ang rider na nagsasaad kung gaano kalaking COD exposure ang maaari niyang hawakan. Hindi ito cash na idineposito sa wallet. Ang limit, deadline, paraan ng remittance, at restrictions ay susunod sa opisyal na patakaran at ipapakita sa account kapag aktibo."
+          },
+          {
+            "type": "steps",
+            "values": [
+              "Tingnan ang COD Outstanding at deadline sa Rider App.",
+              "Gamitin lamang ang opisyal na AYOO remittance channel.",
+              "Ilagay ang transaction reference kung kinakailangan.",
+              "Hintayin ang finance verification bago ituring na settled ang obligasyon."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Ang 24-hour remittance ay halimbawa ng iminungkahing policy, hindi garantiya na ito ang final na approved rule. Ang aktuwal na deadline sa app at rider agreement ang susundin."
+          }
+        ]
+      },
+      {
+        "title": "Lesson 7 — Kita at wallet",
+        "items": [
+          {
+            "type": "p",
+            "text": "Ang delivery earnings, incentives, deductions at payouts ay makikita sa kaukulang Earnings o Wallet screen, kung available. Magkaiba ang rider earnings, COD na hindi pa nare-remit, at pera na aktuwal nang naipadala sa rider."
+          },
+          {
+            "type": "example",
+            "title": "Halimbawa lang ng earnings",
+            "text": "Delivery Fee ₱70 − Rider Commission ₱7 = ₱63 rider base earnings. Magbabago ito ayon sa aprubadong AYOO rates at posibleng incentives."
+          }
+        ]
+      },
+      {
+        "title": "Lesson 8 — Mga bawal at dapat gawin",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Bawal ang fake delivery at pagmarkang Delivered bago maihatid ang order.",
+              "Bawal kunin ang order ng ibang rider o gumamit ng pekeng identity.",
+              "Bawal ang pag-angkin o pagtatago ng COD na nakolekta.",
+              "Bawal ang sariling dagdag-singil at sapilitang tip.",
+              "Bawal buksan, bawasan o palitan ang pagkain o sealed items.",
+              "Bawal ang fake GPS, pekeng remittance proof, at sabwatan sa fake bookings.",
+              "Bawal ibunyag ang private customer data.",
+              "Bawal ang mapanganib na pagmamaneho, pananakot o harassment.",
+              "I-report agad ang aksidente, pagkasira ng motor, missing items at customer disputes."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Ang posibleng disciplinary action ay dadaan sa patas na review at sa aprubadong AYOO rider agreement. Hindi awtomatikong multa o salary deduction ang anumang reklamo."
+          }
+        ]
+      },
+      {
+        "title": "Paano ang official training at exam?",
+        "items": [
+          {
+            "type": "p",
+            "text": "Public ang gabay na ito para mabasa bago mag-apply. Kung may mandatory orientation at final examination ang AYOO, dapat gawin ang mga iyon sa verified rider account upang maitala ang totoong training progress at resulta."
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Mag-apply bilang AYOO Rider",
+      "href": "/partners/rider.php"
+    }
+  },
+  "vendor": {
+    "title": "Gabay para sa Vendor",
+    "subtitle": "Mga praktikal na hakbang sa pagtanggap, paghahanda at pag-release ng orders.",
+    "category": "vendor",
+    "symbol": "▤",
+    "label": "Vendor Guide",
+    "sections": [
+      {
+        "title": "1. Ihanda ang iyong store",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Kumpletuhin ang business registration at mga hinihinging requirements.",
+              "Siguraduhing tama ang store address at map location.",
+              "Ayusin ang store logo, banner, menu, larawan at presyo ng produkto.",
+              "I-set ang tamang store hours at availability.",
+              "Regular na i-update ang mga out-of-stock na item."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "2. Kapag may bagong order",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Tingnan ang bagong order notification sa Vendor App o Portal.",
+              "I-review ang items, quantities, special requests at availability.",
+              "Tanggapin kung kayang ihanda, o sundin ang tamang rejection/unavailable-item process.",
+              "Ihanda nang maayos at ligtas ang pagkain o produkto.",
+              "Markahang Ready for Pickup kapag handa nang ibigay sa rider."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "3. Verification bago iabot sa rider",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Tingnan ang order number at kasalukuyang assigned rider sa Vendor system.",
+              "Ipa-confirm sa rider ang reference, halimbawa AY-1042.",
+              "I-verify ang rider sa system bago i-release ang order.",
+              "Suriin ang bilang ng bags at anumang importanteng handling instructions.",
+              "Pindutin ang Handed to Rider lamang kapag aktuwal na naibigay ang order."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Huwag iabot ang order batay lamang sa pagsasabi ng reference number. Kailangang tumugma ang rider sa assignment."
+          }
+        ]
+      },
+      {
+        "title": "4. Kita, commission, at payout",
+        "items": [
+          {
+            "type": "p",
+            "text": "Makikita sa Vendor Portal ang mga order at kaukulang sales o earnings records. May AYOO commission ayon sa napagkasunduang business rates. Ang payout ay maaari lamang ituring na Paid pagkatapos ma-verify ang aktuwal na disbursement."
+          },
+          {
+            "type": "example",
+            "title": "Halimbawa lang",
+            "text": "Kung ₱500 ang food subtotal at 15% ang vendor commission, ₱75 ang commission at ₱425 ang vendor net earnings bago ang anumang ibang awtorisadong adjustment."
+          }
+        ]
+      },
+      {
+        "title": "5. Kung may problema",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Kung kulang ang stock, ayusin ang order sa tamang system flow at huwag basta magpalit ng item.",
+              "Kung delayed ang paghahanda, i-update ang order at makipag-ugnayan kung kinakailangan.",
+              "Kung mali ang assigned rider, huwag i-release ang order.",
+              "Kung may return, cancellation o payout dispute, gamitin ang opisyal na support/finance process."
+            ]
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Maging AYOO Partner",
+      "href": "/partners/merchant.php"
+    }
+  },
+  "payments": {
+    "title": "Payments, COD at Earnings",
+    "subtitle": "Madaling paliwanag kung saan napupunta ang bayad ng customer at paano nagkakaiba ang COD at kita.",
+    "category": "payments",
+    "symbol": "₱",
+    "label": "Payments & COD",
+    "sections": [
+      {
+        "title": "Ano ang COD?",
+        "items": [
+          {
+            "type": "p",
+            "text": "Sa Cash on Delivery, cash na binayad ng customer sa rider ang kailangang i-record at i-remit sa AYOO ayon sa naaangkop na operating rules. Hindi ibig sabihin na paghawak ng rider sa pera ay nabayaran na ang lahat ng dapat bayaran ng platform."
+          }
+        ]
+      },
+      {
+        "title": "Ano ang online payment?",
+        "items": [
+          {
+            "type": "p",
+            "text": "Sa online payment, ginagamit ang available na payment method sa checkout. Kailangang ma-verify muna ang successful payment bago ito ituring na bayad. Kung pending, failed, o hindi tugma ang reference, kailangang ma-review ang transaction."
+          },
+          {
+            "type": "note",
+            "text": "Huwag kailanman ibigay ang GCash/Maya PIN, banking password, card CVV o OTP sa rider, vendor o support agent."
+          }
+        ]
+      },
+      {
+        "title": "Halimbawa ng paghahati ng isang order",
+        "items": [
+          {
+            "type": "example",
+            "title": "Halimbawa lamang — hindi final business rate",
+            "text": "Food ₱500 + Delivery ₱70 + Platform Fee ₱10 = ₱580 customer total. Kung 15% ang vendor commission, vendor net = ₱425. Kung 10% ng delivery fee ang rider commission, rider base earnings = ₱63. AYOO gross revenue = ₱92 bago ang rider incentives, payment costs at ibang gastos."
+          },
+          {
+            "type": "p",
+            "text": "Ang komisyon at fee ay nagbabago ayon sa aktuwal na approved AYOO settings. Hindi dapat gumamit ng halimbawa bilang opisyal na price list."
+          }
+        ]
+      },
+      {
+        "title": "Bakit magkaiba ang COD at rider earnings?",
+        "items": [
+          {
+            "type": "p",
+            "text": "Ang COD ay customer payment para sa order. Ang rider earnings ay bayad sa delivery service. Hindi puwedeng basta ibawas ng rider ang sarili niyang kita sa COD collection kung hindi iyon bahagi ng approved settlement process."
+          }
+        ]
+      },
+      {
+        "title": "Paano ang remittance at payout?",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "COD remittance — pagsasauli at pag-verify ng customer cash collections na hawak ng rider.",
+              "Vendor payout — pagpapadala ng verified net earnings sa vendor.",
+              "Rider payout — pagpapadala ng approved delivery earnings sa rider.",
+              "Refund — balik-bayad sa customer kapag naaayon sa approved policy at verified ang transaction."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Ang payout request o approval ay hindi nangangahulugang naipadala na ang pera. Maghintay sa verified Paid status."
+          }
+        ]
+      },
+      {
+        "title": "AYOO Pay",
+        "items": [
+          {
+            "type": "p",
+            "text": "Kung available sa inyong account ang AYOO Pay, sundin lamang ang mga payment at top-up option na opisyal na nakikita sa AYOO app o website. Ang availability ng wallet, pag-link ng banks, at cash-out ay nakadepende sa kasalukuyang feature rollout at service provider."
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Tingnan ang Customer Guide",
+      "href": "/help/customer.php"
+    }
+  },
+  "faq": {
+    "title": "Mga Madalas Itanong",
+    "subtitle": "Mabilis na sagot sa karaniwang tanong ng customers, vendors at riders.",
+    "category": "general",
+    "symbol": "?",
+    "label": "FAQs & Support",
+    "sections": [
+      {
+        "title": "Para sa Customers",
+        "items": [
+          {
+            "type": "faq",
+            "values": [
+              [
+                "Paano malalaman kung available ang AYOO sa lugar ko?",
+                "I-set ang tamang delivery address at tingnan ang mga store o serbisyong lumalabas sa website o app."
+              ],
+              [
+                "Bakit nagbabago ang delivery fee?",
+                "Maaaring nakabatay ito sa aktuwal na ruta, layo, at umiiral na delivery settings. I-review ang final fee bago i-confirm."
+              ],
+              [
+                "Puwede bang COD?",
+                "Kung pinapayagan sa order at service area, lalabas ang COD bilang option sa checkout."
+              ],
+              [
+                "Paano kung hindi dumating ang order?",
+                "Tingnan ang order status at i-report ito sa official AYOO support feature o channel kasama ang order number."
+              ],
+              [
+                "Ano ang gagawin kung may maling charge?",
+                "Huwag magbayad muli agad. Itabi ang transaction reference at ipa-review sa official support."
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Para sa Riders",
+        "items": [
+          {
+            "type": "faq",
+            "values": [
+              [
+                "Kailangan ba ng account para mabasa ang Rider Academy?",
+                "Hindi. Public ang reading materials; maaaring kailangan ang verified login para sa official exam at training record."
+              ],
+              [
+                "Ano ang COD limit?",
+                "Ito ang pinakamataas na COD exposure na maaaring payagan sa rider ayon sa approved policy. Hindi ito libreng wallet balance."
+              ],
+              [
+                "Puwede bang ibawas ang kita ko sa COD?",
+                "Hindi basta-basta. Sundin ang opisyal na accounting at remittance instructions."
+              ],
+              [
+                "Paano kung nasiraan ako sa delivery?",
+                "Huminto sa ligtas na lugar at i-report agad para maayos ang booking."
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Para sa Vendors",
+        "items": [
+          {
+            "type": "faq",
+            "values": [
+              [
+                "Kailan ko ibibigay ang order sa rider?",
+                "Kapag Ready for Pickup at na-verify na ang kasalukuyang assigned rider."
+              ],
+              [
+                "Ano ang gagawin kapag out of stock?",
+                "I-update ang availability at sundin ang official order adjustment o cancellation procedure."
+              ],
+              [
+                "Kailan magiging Paid ang payout?",
+                "Kapag na-verify ang aktuwal na paglabas o pag-transfer ng pera."
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Privacy, accounts at support",
+        "items": [
+          {
+            "type": "p",
+            "text": "Para sa privacy at account deletion, gamitin ang mga opisyal na pahina ng AYOO. Para sa order-specific concerns, mas mainam ang support mula sa nakatalang order o account upang may tamang reference."
+          },
+          {
+            "type": "links",
+            "values": [
+              [
+                "Privacy Policy",
+                "/privacy/"
+              ],
+              [
+                "Request Account Deletion",
+                "/delete-account/"
+              ],
+              [
+                "Back to AYOO",
+                "/"
+              ]
+            ]
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Bumalik sa Help Center",
+      "href": "/help/"
+    }
+  }
+}

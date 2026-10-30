@@ -1,0 +1,60 @@
+{
+  "source_zip": "ayoo(5).zip",
+  "source_zip_sha256": "0f9452cb9f678d0149f1f96f3b0545f6be9a26fc00ef3568a84437ed9280fdd6",
+  "patch": {
+    "customer/_page.php": {
+      "source_sha256": "9f312ae40d569592b7c74d885fedc3b95b599f21243a493eaeb72bd0639343f1",
+      "patched_sha256": "0b197a1a0ae6151aa18d9db54b10f0a8457a57bd00c6fa476d9a2be9502ecd7c",
+      "source_bytes": 7367,
+      "patched_bytes": 8509
+    },
+    "customer/customer.js": {
+      "source_sha256": "a9d88444903e16d25174847c68d911a904be2d5f16220d29b1754d18ab539def",
+      "patched_sha256": "fbec92f9f842185460801d0156d363f7cf9e5500e341c5cd951d7117b955ceed",
+      "source_bytes": 22675,
+      "patched_bytes": 22411
+    },
+    "customer/customer.css": {
+      "source_sha256": "c940a8ba700b0ef5aed67d953fd476cecd6edf8e01ab52b4a7fe719ef09f87aa",
+      "patched_sha256": "a891679696a3752099697ceb0357d773b75fc7530cc16a1c7e6346b2c7cc0bbb",
+      "source_bytes": 12726,
+      "patched_bytes": 13138
+    },
+    "assets/landing.js": {
+      "source_sha256": "9d93c5ec3a80f195df05175b3be62290e1e62ba5b139b04281597e95263a87e1",
+      "patched_sha256": "51703dc3ab53920e648eccea3a75eef0a7136139b702cc3d5cae03b91e5068ab",
+      "source_bytes": 94130,
+      "patched_bytes": 94403
+    },
+    "assets/landing.css": {
+      "source_sha256": "bab8fcba85c7146e67978a9c916c10fb21d9de7dba7966b8d5058736f51fa2ae",
+      "patched_sha256": "5dbba20bd786cc5c1f9135ba8d9743be42bf3d5a932ec34296dfa7f2f4fdeae4",
+      "source_bytes": 67907,
+      "patched_bytes": 68203
+    },
+    "api/v1/_service_policy.php": {
+      "source_sha256": "78d5ec8f60f0f06ee63fc7ef30850973a76f14aef2eacb342f89942deb44d59a",
+      "patched_sha256": "c57a26bf4bd62ac86266749af03e8103c20a7973599d21eb56bb92f229fabd97",
+      "source_bytes": 2404,
+      "patched_bytes": 2501
+    },
+    "api/v1/customer/identity.php": {
+      "source_sha256": "8a24ac53b83aafe38ddaa12a6d8215ec7e457d716ae0a1a6af36964085068d48",
+      "patched_sha256": "053044f29de9b71448584828480fb6beeaaaf0d6d2b6b602838e172158fa0926",
+      "source_bytes": 2825,
+      "patched_bytes": 3137
+    },
+    "api/v1/customer/verification.php": {
+      "source_sha256": "22d2aadd1c7d63c67db87d96d3baf2fe2024a73567e5c618685d98eeaad2825d",
+      "patched_sha256": "3634b0c85a2c8d2c79d32de04638d9713b29e757f57485bddcce4ad1cb5f3e95",
+      "source_bytes": 2653,
+      "patched_bytes": 977
+    },
+    "index.php": {
+      "source_sha256": "ae50a9582998ac06d99024cd28f7dabd1a3dac27add9f19dc07123b6612b64a2",
+      "patched_sha256": "4892897b8457ac33dab37fea9868642f97cab6e73a7103b9332787cbdf0f51e7",
+      "source_bytes": 17188,
+      "patched_bytes": 17198
+    }
+  }
+}

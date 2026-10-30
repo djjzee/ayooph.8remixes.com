@@ -1,0 +1,298 @@
+--- C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoocustomerapp\app\src\main\java\com\jcdevstudio\ayoocustomerapp\ui\PabiliStage3Screens.kt
++++ C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoocustomerapp\app\src\main\java\com\jcdevstudio\ayoocustomerapp\ui\PabiliStage3Screens.kt
+@@ -239,7 +239,7 @@
+         item {
+             Text("Mode of payment", fontWeight = FontWeight.Bold)
+             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                listOf("cod" to "Cash on delivery", "gcash" to "GCash").forEach { (value, label) ->
++                listOf("wallet" to "AYOO Wallet", "cod" to "Cash on delivery", "gcash" to "GCash").forEach { (value, label) ->
+                     OutlinedButton(onClick = { payment = value }, modifier = Modifier.weight(1f)) { Text(if (payment == value) "✓ $label" else label, color = if (payment == value) PabiliPink else PabiliInk, fontSize = 12.sp) }
+                 }
+             }
+--- C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoocustomerapp\app\src\main\java\com\jcdevstudio\ayoocustomerapp\ui\PharmacyStage4Screens.kt
++++ C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoocustomerapp\app\src\main\java\com\jcdevstudio\ayoocustomerapp\ui\PharmacyStage4Screens.kt
+@@ -368,6 +368,7 @@
+             OutlinedButton(onClick = { payment = "gcash" }, modifier = Modifier.fillMaxWidth()) {
+                 Text(if (payment == "gcash") "✓ GCash" else "GCash", color = if (payment == "gcash") PharmacyPink else PharmacyInk)
+             }
++            OutlinedButton(onClick = { payment = "wallet" }, modifier = Modifier.fillMaxWidth()) { Text(if (payment == "wallet") "✓ AYOO Wallet" else "AYOO Wallet") }
+             if (payment == "gcash") Text("GCash gateway is still pending; the request will be recorded as pending payment for now.", color = PharmacyGray, fontSize = 11.sp)
+         }
+ 
+--- C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoocustomerapp\app\src\main\java\com\jcdevstudio\ayoocustomerapp\ui\AyooCustomerApp.kt
++++ C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoocustomerapp\app\src\main\java\com\jcdevstudio\ayoocustomerapp\ui\AyooCustomerApp.kt
+@@ -238,6 +238,7 @@
+     val limitedDeals = mutableStateListOf<HomeDeal>()
+     var homeBannerImageUrl by mutableStateOf<String?>(homeContentPrefs.getString("banner", null))
+     private val session = SessionManager(appContext)
++    val walletAuthToken: String? get() = session.token
+ 
+     var currentUser by mutableStateOf<CustomerUser?>(session.user())
+     var defaultAddress by mutableStateOf("San Roque, Iligan City")
+@@ -2013,6 +2014,10 @@
+                         Text("GCash", color = if (paymentMethod == "gcash") AyooPink else Ink)
+                     }
+                 }
++                OutlinedButton(onClick = { paymentMethod = "wallet"; error = null }, modifier = Modifier.fillMaxWidth()) {
++                    Text(if (paymentMethod == "wallet") "✓ AYOO Wallet" else "AYOO Wallet")
++                }
++                if (paymentMethod == "wallet") Text("Pay from AYOO Wallet. AYOO covers transaction fees.", color = MidGray, fontSize = 11.sp)
+                 if (paymentMethod == "gcash") {
+                     Text(
+                         "GCash is recorded as pending payment for now. Payment gateway processing will be connected in a later stage.",
+@@ -3460,6 +3465,7 @@
+         if (state.isLoggedIn) state.refreshCustomerData()
+     }
+     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++        item { WalletLaunchButton(state.walletAuthToken) }
+         item {
+             Row(verticalAlignment = Alignment.CenterVertically) {
+                 AyooProfilePhoto(user?.profilePhoto, 72.dp)
+--- C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoocustomerapp\app\src\main\java\com\jcdevstudio\ayoocustomerapp\ui\WalletLaunchButton.kt
++++ C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoocustomerapp\app\src\main\java\com\jcdevstudio\ayoocustomerapp\ui\WalletLaunchButton.kt
+@@ -0,0 +1,73 @@
++package com.jcdevstudio.ayoocustomerapp.ui
++
++import android.content.Intent
++import android.net.Uri
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import com.jcdevstudio.ayoocustomerapp.core.config.AppEnvironment
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.json.JSONObject
++import java.net.HttpURLConnection
++import java.net.URL
++
++/** Single-use wallet link; Android bearer tokens stay in API headers. */
++@Composable
++internal fun WalletLaunchButton(token: String?) {
++    val context = LocalContext.current
++    val scope = rememberCoroutineScope()
++    var loading by remember { mutableStateOf(false) }
++    var error by remember { mutableStateOf<String?>(null) }
++    Column(Modifier.fillMaxWidth()) {
++        OutlinedButton(enabled = !loading && !token.isNullOrBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
++            loading = true
++            error = null
++            scope.launch {
++                try {
++                    val destination = withContext(Dispatchers.IO) {
++                        val base = AppEnvironment.apiBaseUrl.trimEnd('/') + "/"
++                        val connection = URL(base + "wallet/handoff.php").openConnection() as HttpURLConnection
++                        try {
++                            connection.requestMethod = "POST"
++                            connection.connectTimeout = 15000
++                            connection.readTimeout = 30000
++                            connection.setRequestProperty("Authorization", "Bearer $token")
++                            connection.setRequestProperty("Content-Type", "application/json")
++                            if (!AppEnvironment.isProduction) connection.setRequestProperty("Host", "ayoo.test")
++                            connection.doOutput = true
++                            connection.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
++                            val status = connection.responseCode
++                            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
++                            val json = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
++                            if (status !in 200..299 || !json.optBoolean("success")) throw IllegalStateException(json.optString("message", "Unable to open AYOO Wallet."))
++                            val returned = URL(json.getJSONObject("data").getString("url"))
++                            val api = URL(base)
++                            if (AppEnvironment.isProduction) {
++                                check(returned.protocol == "https" && returned.host == api.host) { "Invalid wallet destination." }
++                                returned.toString()
++                            } else {
++                                val prefix = api.path.substringBefore("/api/v1").ifBlank { "/ayoo" }
++                                URL(api.protocol, api.host, api.port, prefix + "/wallet/entry.php?" + returned.query).toString()
++                            }
++                        } finally { connection.disconnect() }
++                    }
++                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(destination)))
++                } catch (e: Exception) { error = e.message ?: "Unable to open AYOO Wallet." }
++                finally { loading = false }
++            }
++        }) { Text(if (loading) "Opening wallet…" else "AYOO Wallet · Top up & manage your balance") }
++        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
++    }
++}
+--- C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoovendorapp\app\src\main\java\com\jcdevstudio\ayoovendorapp\ui\AyooVendorApp.kt
++++ C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoovendorapp\app\src\main\java\com\jcdevstudio\ayoovendorapp\ui\AyooVendorApp.kt
+@@ -1956,6 +1956,7 @@
+         contentPadding = PaddingValues(20.dp),
+         verticalArrangement = Arrangement.spacedBy(12.dp)
+     ) {
++        item { WalletLaunchButton(session.token) }
+         item {
+             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                 AyooProfilePhoto(profile?.profilePhoto ?: dashboard?.profilePhoto, 76.dp)
+--- C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoovendorapp\app\src\main\java\com\jcdevstudio\ayoovendorapp\ui\WalletLaunchButton.kt
++++ C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayoovendorapp\app\src\main\java\com\jcdevstudio\ayoovendorapp\ui\WalletLaunchButton.kt
+@@ -0,0 +1,73 @@
++package com.jcdevstudio.ayoovendorapp.ui
++
++import android.content.Intent
++import android.net.Uri
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import com.jcdevstudio.ayoovendorapp.core.config.AppEnvironment
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.json.JSONObject
++import java.net.HttpURLConnection
++import java.net.URL
++
++/** Single-use wallet link; Android bearer tokens stay in API headers. */
++@Composable
++internal fun WalletLaunchButton(token: String?) {
++    val context = LocalContext.current
++    val scope = rememberCoroutineScope()
++    var loading by remember { mutableStateOf(false) }
++    var error by remember { mutableStateOf<String?>(null) }
++    Column(Modifier.fillMaxWidth()) {
++        OutlinedButton(enabled = !loading && !token.isNullOrBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
++            loading = true
++            error = null
++            scope.launch {
++                try {
++                    val destination = withContext(Dispatchers.IO) {
++                        val base = AppEnvironment.apiBaseUrl.trimEnd('/') + "/"
++                        val connection = URL(base + "wallet/handoff.php").openConnection() as HttpURLConnection
++                        try {
++                            connection.requestMethod = "POST"
++                            connection.connectTimeout = 15000
++                            connection.readTimeout = 30000
++                            connection.setRequestProperty("Authorization", "Bearer $token")
++                            connection.setRequestProperty("Content-Type", "application/json")
++                            if (!AppEnvironment.isProduction) connection.setRequestProperty("Host", "ayoo.test")
++                            connection.doOutput = true
++                            connection.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
++                            val status = connection.responseCode
++                            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
++                            val json = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
++                            if (status !in 200..299 || !json.optBoolean("success")) throw IllegalStateException(json.optString("message", "Unable to open AYOO Wallet."))
++                            val returned = URL(json.getJSONObject("data").getString("url"))
++                            val api = URL(base)
++                            if (AppEnvironment.isProduction) {
++                                check(returned.protocol == "https" && returned.host == api.host) { "Invalid wallet destination." }
++                                returned.toString()
++                            } else {
++                                val prefix = api.path.substringBefore("/api/v1").ifBlank { "/ayoo" }
++                                URL(api.protocol, api.host, api.port, prefix + "/wallet/entry.php?" + returned.query).toString()
++                            }
++                        } finally { connection.disconnect() }
++                    }
++                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(destination)))
++                } catch (e: Exception) { error = e.message ?: "Unable to open AYOO Wallet." }
++                finally { loading = false }
++            }
++        }) { Text(if (loading) "Opening wallet…" else "AYOO Wallet · Top up & manage your balance") }
++        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
++    }
++}
+--- C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayooriderapp\app\src\main\java\com\jcdevstudio\ayooriderapp\ui\AyooRiderApp.kt
++++ C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayooriderapp\app\src\main\java\com\jcdevstudio\ayooriderapp\ui\AyooRiderApp.kt
+@@ -1691,6 +1691,7 @@
+         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+         verticalArrangement = Arrangement.spacedBy(12.dp)
+     ) {
++        item { WalletLaunchButton(session.token) }
+         item {
+             Spacer(Modifier.height(10.dp))
+             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+--- C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayooriderapp\app\src\main\java\com\jcdevstudio\ayooriderapp\ui\WalletLaunchButton.kt
++++ C:\Users\Jonathan Castillo\AndroidStudioProjects\Ayooriderapp\app\src\main\java\com\jcdevstudio\ayooriderapp\ui\WalletLaunchButton.kt
+@@ -0,0 +1,73 @@
++package com.jcdevstudio.ayooriderapp.ui
++
++import android.content.Intent
++import android.net.Uri
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import com.jcdevstudio.ayooriderapp.core.config.AppEnvironment
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.json.JSONObject
++import java.net.HttpURLConnection
++import java.net.URL
++
++/** Single-use wallet link; Android bearer tokens stay in API headers. */
++@Composable
++internal fun WalletLaunchButton(token: String?) {
++    val context = LocalContext.current
++    val scope = rememberCoroutineScope()
++    var loading by remember { mutableStateOf(false) }
++    var error by remember { mutableStateOf<String?>(null) }
++    Column(Modifier.fillMaxWidth()) {
++        OutlinedButton(enabled = !loading && !token.isNullOrBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
++            loading = true
++            error = null
++            scope.launch {
++                try {
++                    val destination = withContext(Dispatchers.IO) {
++                        val base = AppEnvironment.apiBaseUrl.trimEnd('/') + "/"
++                        val connection = URL(base + "wallet/handoff.php").openConnection() as HttpURLConnection
++                        try {
++                            connection.requestMethod = "POST"
++                            connection.connectTimeout = 15000
++                            connection.readTimeout = 30000
++                            connection.setRequestProperty("Authorization", "Bearer $token")
++                            connection.setRequestProperty("Content-Type", "application/json")
++                            if (!AppEnvironment.isProduction) connection.setRequestProperty("Host", "ayoo.test")
++                            connection.doOutput = true
++                            connection.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
++                            val status = connection.responseCode
++                            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
++                            val json = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
++                            if (status !in 200..299 || !json.optBoolean("success")) throw IllegalStateException(json.optString("message", "Unable to open AYOO Wallet."))
++                            val returned = URL(json.getJSONObject("data").getString("url"))
++                            val api = URL(base)
++                            if (AppEnvironment.isProduction) {
++                                check(returned.protocol == "https" && returned.host == api.host) { "Invalid wallet destination." }
++                                returned.toString()
++                            } else {
++                                val prefix = api.path.substringBefore("/api/v1").ifBlank { "/ayoo" }
++                                URL(api.protocol, api.host, api.port, prefix + "/wallet/entry.php?" + returned.query).toString()
++                            }
++                        } finally { connection.disconnect() }
++                    }
++                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(destination)))
++                } catch (e: Exception) { error = e.message ?: "Unable to open AYOO Wallet." }
++                finally { loading = false }
++            }
++        }) { Text(if (loading) "Opening wallet…" else "AYOO Wallet · Top up & manage your balance") }
++        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
++    }
++}

@@ -1,0 +1,217 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__.'/_stage2.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, private');
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: DENY');
+
+function tcJson(array $payload, int $status = 200): never
+{
+    http_response_code($status);
+    echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    exit;
+}
+
+function tcMaster(): array
+{
+    $admin = requireAdmin();
+    if (($admin['admin_level'] ?? '') !== 'master') tcJson(['success'=>false,'message'=>'Master Admin access required.'], 403);
+    return $admin;
+}
+
+function tcTables(PDO $pdo): void
+{
+    $pdo->exec("CREATE TABLE IF NOT EXISTS ayoo_transaction_reset_jobs (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        public_id CHAR(32) NOT NULL UNIQUE,
+        operation ENUM('test','all') NOT NULL,
+        status ENUM('queued','running','completed','failed') NOT NULL DEFAULT 'queued',
+        current_step TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        progress TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        status_message VARCHAR(255) NOT NULL DEFAULT 'Waiting to start',
+        actor_user_id BIGINT UNSIGNED NOT NULL,
+        actor_email VARCHAR(255) NOT NULL,
+        previous_maintenance CHAR(1) NOT NULL DEFAULT '0',
+        backup_prefix VARCHAR(64) DEFAULT NULL,
+        counters_json LONGTEXT DEFAULT NULL,
+        error_message VARCHAR(1000) DEFAULT NULL,
+        created_at_utc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        started_at_utc DATETIME(6) DEFAULT NULL,
+        completed_at_utc DATETIME(6) DEFAULT NULL,
+        INDEX idx_reset_status(status), INDEX idx_reset_actor(actor_user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS ayoo_transaction_reset_audit (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        job_public_id CHAR(32) NOT NULL,
+        operation ENUM('test','all','mode') NOT NULL,
+        actor_user_id BIGINT UNSIGNED NOT NULL,
+        actor_email VARCHAR(255) NOT NULL,
+        event_key VARCHAR(80) NOT NULL,
+        details_json LONGTEXT DEFAULT NULL,
+        created_at_utc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        INDEX idx_reset_audit_job(job_public_id), INDEX idx_reset_audit_created(created_at_utc)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+function tcPassword(PDO $pdo, array $admin, string $password): void
+{
+    $attempts = $_SESSION['transaction_control_attempts'] ?? ['count'=>0,'at'=>time()];
+    if (time() - (int)$attempts['at'] > 600) $attempts = ['count'=>0,'at'=>time()];
+    if ((int)$attempts['count'] >= 5) throw new RuntimeException('Too many password attempts. Try again after ten minutes.');
+    $q = $pdo->prepare("SELECT password_hash FROM users WHERE id=? AND role='admin' AND status='active'");
+    $q->execute([(int)$admin['id']]);
+    if (!password_verify($password, (string)$q->fetchColumn())) {
+        $attempts['count']++;
+        $_SESSION['transaction_control_attempts'] = $attempts;
+        throw new RuntimeException('Administrator password is incorrect.');
+    }
+    unset($_SESSION['transaction_control_attempts']);
+}
+
+function tcAudit(PDO $pdo, array $admin, string $job, string $operation, string $event, array $details = []): void
+{
+    $q = $pdo->prepare('INSERT INTO ayoo_transaction_reset_audit(job_public_id,operation,actor_user_id,actor_email,event_key,details_json) VALUES(?,?,?,?,?,?)');
+    $q->execute([$job,$operation,(int)$admin['id'],(string)$admin['email'],$event,json_encode($details, JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE)]);
+}
+
+function tcTableExists(PDO $pdo, string $table): bool
+{
+    $q=$pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?');$q->execute([$table]);return (bool)$q->fetchColumn();
+}
+
+function tcColumnExists(PDO $pdo, string $table, string $column): bool
+{
+    $q=$pdo->prepare('SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?');$q->execute([$table,$column]);return (bool)$q->fetchColumn();
+}
+
+function tcModeColumn(PDO $pdo, string $table): ?string
+{
+    if (tcColumnExists($pdo,$table,'financial_livemode')) return 'financial_livemode';
+    if (tcColumnExists($pdo,$table,'livemode')) return 'livemode';
+    return null;
+}
+
+function tcDeleteDirect(PDO $pdo, string $table, string $operation): int
+{
+    if (!tcTableExists($pdo,$table)) return 0;
+    $column=tcModeColumn($pdo,$table);
+    if ($operation==='test' && $column===null) return 0;
+    $sql='DELETE FROM `'.str_replace('`','``',$table).'`'.($operation==='test'?' WHERE `'.$column.'`=0':'');
+    return $pdo->exec($sql);
+}
+
+function tcBackup(PDO $pdo, string $table, string $operation, string $prefix, ?string $selectSql = null): int
+{
+    if (!tcTableExists($pdo,$table)) return 0;
+    $backup=substr($prefix.preg_replace('/[^a-zA-Z0-9_]/','_',$table),0,64);
+    $pdo->exec('DROP TABLE IF EXISTS `'.$backup.'`');
+    $pdo->exec('CREATE TABLE `'.$backup.'` LIKE `'.$table.'`');
+    if ($selectSql===null) {
+        $column=tcModeColumn($pdo,$table);
+        if ($operation==='test' && $column===null) return 0;
+        $selectSql='SELECT * FROM `'.$table.'`'.($operation==='test'?' WHERE `'.$column.'`=0':'');
+    }
+    return $pdo->exec('INSERT INTO `'.$backup.'` '.$selectSql);
+}
+
+function tcDeleteOrderChildren(PDO $pdo, string $operation): int
+{
+    $test=$operation==='test';$n=0;
+    $orderChildren=['order_messages','order_reviews','order_issues','order_status_history','rider_job_events','ayoo_sp_orders','ayoo_sp_purchase_funding','ayoo_sp_stock_reports','ayoo_sp_events','ayoo_sp_items','ayoo_sp_requests','ayoo_sp_checkout_requests','ayoo_sp_v3_reservations','ayoo_sp_v3_authorizations','ayoo_sp_v3_attempts','ayoo_sp_v3_risk_events','ayoo_sp_v3_incidents','ayoo_sp_v3_proofs','ayoo_pabili_catalog_order_snapshots','ayoo_pabili_order_flow','ayoo_phase4_pickup_events','ayoo_phase4_pickup_state','ayoo_phase3_checkout_requests','ayoo_phase3_order_financials','ayoo_phase2_operating_expenses','ayoo_phase2_order_financials','ayoo_phase2_dispatch','ayoo_order_receipts','ayoo_so_order_branches'];
+    if($test&&tcTableExists($pdo,'ayoo_sp_v3_proof_challenges')&&tcTableExists($pdo,'ayoo_sp_v3_proofs')&&tcColumnExists($pdo,'ayoo_sp_v3_proof_challenges','proof_id'))$n+=$pdo->exec('DELETE c FROM ayoo_sp_v3_proof_challenges c JOIN ayoo_sp_v3_proofs p ON p.id=c.proof_id JOIN orders o ON o.id=p.order_id WHERE o.financial_livemode=0');
+    foreach($orderChildren as $table){if(!tcTableExists($pdo,$table)||!tcColumnExists($pdo,$table,'order_id'))continue;$sql=$test?"DELETE c FROM `$table` c JOIN orders o ON o.id=c.order_id WHERE o.financial_livemode=0":"DELETE FROM `$table`";$n+=$pdo->exec($sql);}
+    if(tcTableExists($pdo,'order_item_configuration_rows')&&tcTableExists($pdo,'order_items'))$n+=$pdo->exec($test?'DELETE c FROM order_item_configuration_rows c JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=0':'DELETE FROM order_item_configuration_rows');
+    if(tcTableExists($pdo,'order_items'))$n+=$pdo->exec($test?'DELETE i FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=0':'DELETE FROM order_items');
+    if(tcTableExists($pdo,'pabili_status_history'))$n+=$pdo->exec($test?'DELETE h FROM pabili_status_history h JOIN pabili_requests p ON p.id=h.pabili_id WHERE p.financial_livemode=0':'DELETE FROM pabili_status_history');
+    if(tcTableExists($pdo,'rider_pabili_job_events'))$n+=$pdo->exec($test?'DELETE h FROM rider_pabili_job_events h JOIN pabili_requests p ON p.id=h.pabili_id WHERE p.financial_livemode=0':'DELETE FROM rider_pabili_job_events');
+    if(tcTableExists($pdo,'pharmacy_request_history'))$n+=$pdo->exec($test?'DELETE h FROM pharmacy_request_history h JOIN pharmacy_requests p ON p.id=h.pharmacy_request_id WHERE p.financial_livemode=0':'DELETE FROM pharmacy_request_history');
+    if(tcTableExists($pdo,'rider_pharmacy_job_events'))$n+=$pdo->exec($test?'DELETE h FROM rider_pharmacy_job_events h JOIN pharmacy_requests p ON p.id=h.pharmacy_request_id WHERE p.financial_livemode=0':'DELETE FROM rider_pharmacy_job_events');
+    return $n;
+}
+
+function tcDeleteTestMoneyChildren(PDO $pdo): int
+{
+    $n=0;
+    if(tcTableExists($pdo,'ayoo_phase6_ledger_lines')&&tcTableExists($pdo,'ayoo_phase6_events'))$n+=$pdo->exec('DELETE l FROM ayoo_phase6_ledger_lines l JOIN ayoo_phase6_events e ON e.id=l.event_id WHERE e.livemode=0');
+    if(tcTableExists($pdo,'ayoo_wallet_entries')&&tcTableExists($pdo,'ayoo_wallet_events'))$n+=$pdo->exec('DELETE e FROM ayoo_wallet_entries e JOIN ayoo_wallet_events v ON v.id=e.event_id WHERE v.livemode=0');
+    return $n;
+}
+
+function tcDeleteTestCod(PDO $pdo): int
+{
+    if(!tcTableExists($pdo,'ayoo_phase5_cod_obligations'))return 0;
+    $n=0;$scope="((o.service='order' AND EXISTS(SELECT 1 FROM orders x WHERE x.id=o.service_id AND x.financial_livemode=0)) OR (o.service='pabili' AND EXISTS(SELECT 1 FROM pabili_requests x WHERE x.id=o.service_id AND x.financial_livemode=0)) OR (o.service='pharmacy' AND EXISTS(SELECT 1 FROM pharmacy_requests x WHERE x.id=o.service_id AND x.financial_livemode=0)))";
+    if(tcTableExists($pdo,'ayoo_phase5_cod_allocations'))$n+=$pdo->exec("DELETE a FROM ayoo_phase5_cod_allocations a JOIN ayoo_phase5_cod_obligations o ON o.id=a.obligation_id WHERE $scope");
+    foreach(['ayoo_phase5_cod_alerts','ayoo_phase5_cod_incidents','ayoo_phase5_cod_audit'] as $table){if(tcTableExists($pdo,$table)&&tcColumnExists($pdo,$table,'obligation_id'))$n+=$pdo->exec("DELETE a FROM `$table` a JOIN ayoo_phase5_cod_obligations o ON o.id=a.obligation_id WHERE $scope");}
+    $n+=$pdo->exec("DELETE o FROM ayoo_phase5_cod_obligations o WHERE $scope");
+    return $n;
+}
+
+function tcRestoreCodAllocation(PDO $pdo): int
+{
+    $n=0;
+    if(tcTableExists($pdo,'ayoo_rider_cod_policy'))$n+=$pdo->exec("UPDATE ayoo_rider_cod_policy SET allocation_mode='credit_limit',default_limit=2000.00 WHERE id=1");
+    if(tcTableExists($pdo,'ayoo_phase5_rider_cod_accounts'))$n+=$pdo->exec('UPDATE ayoo_phase5_rider_cod_accounts SET limit_override=NULL,manual_restricted=0,restriction_reason=NULL,restricted_by=NULL,restricted_at_utc=NULL');
+    return $n;
+}
+
+function tcRecalculateWalletAccounts(PDO $pdo): int
+{
+    if(!tcTableExists($pdo,'ayoo_wallet_accounts')||!tcTableExists($pdo,'ayoo_wallet_entries'))return 0;
+    return $pdo->exec('UPDATE ayoo_wallet_accounts a LEFT JOIN (SELECT account_id,COALESCE(SUM(amount_cents),0) balance FROM ayoo_wallet_entries GROUP BY account_id) x ON x.account_id=a.id SET a.balance_cents=COALESCE(x.balance,0)');
+}
+
+function tcSetMaintenance(PDO $pdo, string $value): void
+{
+    $q=$pdo->prepare("UPDATE system_settings SET setting_value=? WHERE setting_key='maintenance_mode'");$q->execute([$value]);
+}
+
+function tcRunStep(PDO $pdo, array $job): array
+{
+    $operation=(string)$job['operation'];$step=(int)$job['current_step']+1;$prefix=(string)$job['backup_prefix'];$affected=0;$message='';
+    if($step===1){tcSetMaintenance($pdo,'1');$message='Maintenance lock enabled; preparing TEST transaction cleanup';
+    }elseif($step===2){$message='Backing up orders and service requests';$affected+=tcBackup($pdo,'orders',$operation,$prefix);$affected+=tcBackup($pdo,'pabili_requests',$operation,$prefix);$affected+=tcBackup($pdo,'pharmacy_requests',$operation,$prefix);if(tcTableExists($pdo,'order_items'))$affected+=tcBackup($pdo,'order_items',$operation,$prefix,$operation==='test'?'SELECT i.* FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=0':null);
+    }elseif($step===3){$message='Backing up wallets, COD and settlements';if($operation==='test'){if(tcTableExists($pdo,'ayoo_wallet_accounts'))$affected+=tcBackup($pdo,'ayoo_wallet_accounts',$operation,$prefix,'SELECT * FROM ayoo_wallet_accounts');if(tcTableExists($pdo,'ayoo_wallet_entries')&&tcTableExists($pdo,'ayoo_wallet_events'))$affected+=tcBackup($pdo,'ayoo_wallet_entries',$operation,$prefix,'SELECT e.* FROM ayoo_wallet_entries e JOIN ayoo_wallet_events v ON v.id=e.event_id WHERE v.livemode=0');if(tcTableExists($pdo,'ayoo_phase6_ledger_lines')&&tcTableExists($pdo,'ayoo_phase6_events'))$affected+=tcBackup($pdo,'ayoo_phase6_ledger_lines',$operation,$prefix,'SELECT l.* FROM ayoo_phase6_ledger_lines l JOIN ayoo_phase6_events e ON e.id=l.event_id WHERE e.livemode=0');}foreach(['ayoo_wallet_accounts','ayoo_wallet_events','ayoo_wallet_entries','ayoo_wallet_topups','ayoo_wallet_withdrawals','ayoo_phase5_cod_allocations','ayoo_phase5_cod_remittances','ayoo_phase5_cod_obligations','ayoo_phase6_settlements','ayoo_phase6_events','ayoo_phase6_ledger_lines','financial_adjustments','vendor_payout_requests','rider_payout_requests','browser_payment_sessions','paymongo_webhook_events'] as $t){if($operation==='test'&&in_array($t,['ayoo_wallet_accounts','ayoo_wallet_entries','ayoo_phase6_ledger_lines'],true))continue;$affected+=tcBackup($pdo,$t,$operation,$prefix);}
+    }elseif($step===4){$message='Clearing settlement, payout and COD records';if($operation==='test'){$affected+=tcDeleteTestMoneyChildren($pdo);$affected+=tcDeleteTestCod($pdo);}foreach(['ayoo_phase6_ledger_lines','ayoo_phase6_events','ayoo_phase6_settlements','ayoo_phase6_payout_batches','ayoo_phase6_vendor_pending','ayoo_phase6_vendor_protection','financial_adjustments','vendor_payout_requests','rider_payout_requests','ayoo_phase5_cod_allocations','ayoo_phase5_cod_audit','ayoo_phase5_cod_alerts','ayoo_phase5_cod_incidents','ayoo_phase5_cod_remittances','ayoo_phase5_cod_obligations','rider_cod_remittances'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);
+    }elseif($step===5){$message='Clearing AYOO Pay and payment-provider records';if($operation==='test')$affected+=tcDeleteTestMoneyChildren($pdo);foreach(['ayoo_wallet_entries','ayoo_wallet_events','ayoo_wallet_handoffs','ayoo_wallet_legacy_deliveries','ayoo_wallet_topups','ayoo_wallet_withdrawals','ayoo_wallet_accounts','browser_payment_sessions','paymongo_webhook_events'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);if($operation==='test')$affected+=tcRecalculateWalletAccounts($pdo);
+    }elseif($step===6){$message='Clearing shopping funds, proofs and operational history';foreach(['ayoo_sp_purchase_float_transactions','ayoo_sp_v2_cashier_totals','ayoo_sp_v3_webhooks','ayoo_sp_v3_fund_snapshots','ayoo_sp_v3_proof_challenges','ayoo_sp_v3_proofs','ayoo_sp_v3_incidents','ayoo_sp_v3_risk_events','ayoo_sp_v3_attempts','ayoo_sp_v3_authorizations','ayoo_sp_v3_reservations','ayoo_sp_fund_transfers','ayoo_sp_purchase_funding','ayoo_sp_stock_reports','ayoo_sp_events','ayoo_sp_items','ayoo_sp_requests','ayoo_sp_checkout_requests','ayoo_sp_orders','ayoo_pabili_catalog_order_snapshots','ayoo_pabili_order_flow','promotion_redemptions','ayoo_dispatch_assignments','ayoo_dispatch_offers','ayoo_dispatch_logs','rider_job_events','rider_pabili_job_events','rider_pharmacy_job_events','ayoo_call_signals','ayoo_call_locks','ayoo_call_qa_bookings','ayoo_calls'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);$affected+=tcDeleteOrderChildren($pdo,$operation);
+    }elseif($step===7){$message='Deleting transaction parents';foreach(['orders','pabili_requests','pharmacy_requests'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);
+    }elseif($step===8){$message='Restoring rider COD allocation to PHP 2,000 and resetting derived balances';$affected+=tcRestoreCodAllocation($pdo);if($operation==='all'){if(tcTableExists($pdo,'ayoo_sp_purchase_float_accounts'))$affected+=$pdo->exec('UPDATE ayoo_sp_purchase_float_accounts SET balance_cents=0,revision=revision+1');if(tcTableExists($pdo,'ayoo_order_display_sequence'))$affected+=$pdo->exec('DELETE FROM ayoo_order_display_sequence');}if(tcTableExists($pdo,'riders'))$affected+=$pdo->exec("UPDATE riders SET online_status='offline',auto_accept_enabled=0,dispatch_available_since=NULL");
+    }elseif($step===9){$message='Verifying that targeted transactions are zero';$where=$operation==='test'?' WHERE financial_livemode=0':'';$left=(int)$pdo->query('SELECT COUNT(*) FROM orders'.$where)->fetchColumn();if($left!==0)throw new RuntimeException("Verification failed: $left targeted order(s) remain.");
+    }elseif($step===10){$message='Reset completed; restoring normal access';tcSetMaintenance($pdo,(string)$job['previous_maintenance']);}
+    else throw new RuntimeException('Invalid reset step.');
+    $progress=min(100,$step*10);return ['step'=>$step,'progress'=>$progress,'message'=>$message,'affected'=>$affected,'done'=>$step>=10];
+}
+
+$admin=tcMaster();$pdo=adminDb();tcTables($pdo);
+try{
+    if(($_SERVER['REQUEST_METHOD']??'')!=='POST')throw new RuntimeException('POST required.');
+    $input=json_decode((string)file_get_contents('php://input'),true);if(!is_array($input))$input=$_POST;$_POST['csrf']=(string)($input['csrf']??'');verifyCsrf();$action=(string)($input['action']??'status');
+    if($action==='mode'){
+        tcPassword($pdo,$admin,(string)($input['password']??''));$mode=(string)($input['mode']??'');$phrase=(string)($input['confirmation']??'');
+        if(!in_array($mode,['test','live'],true))throw new RuntimeException('Invalid payment mode.');
+        if($phrase!==($mode==='live'?'ENABLE LIVE':'ENABLE TEST'))throw new RuntimeException('Type the exact confirmation phrase.');
+        if($mode==='live'){foreach(['PAYMONGO_LIVE_PUBLIC_KEY'=>'pk_live_','PAYMONGO_LIVE_SECRET_KEY'=>'sk_live_','PAYMONGO_LIVE_WEBHOOK_SECRET'=>''] as $key=>$prefix){$value=ayooEnv($key);if($value===''||($prefix!==''&&!str_starts_with($value,$prefix)))throw new RuntimeException('Complete and verify all LIVE PayMongo credentials first.');}}
+        $current=ayooFinancialLivemode();$active=0;foreach(['orders','pabili_requests','pharmacy_requests'] as $t){if(!tcTableExists($pdo,$t))continue;$c=tcModeColumn($pdo,$t);if($c)$active+=(int)$pdo->query("SELECT COUNT(*) FROM `$t` WHERE `$c`=$current AND status NOT IN ('delivered','cancelled','rejected')")->fetchColumn();}if($active>0)throw new RuntimeException("Finish or cancel $active active transaction(s) before switching mode.");
+        ayooPaymentWriteMode($mode,(string)$admin['email']);tcAudit($pdo,$admin,str_repeat('0',32),'mode','payment_mode_changed',['from'=>$current?'live':'test','to'=>$mode]);adminAudit($pdo,(int)$admin['id'],'transactions.payment_mode','system',0,['mode'=>$mode]);tcJson(['success'=>true,'mode'=>$mode,'message'=>'Payment mode changed to '.strtoupper($mode).'.']);
+    }
+    if($action==='start'){
+        tcPassword($pdo,$admin,(string)($input['password']??''));$operation=(string)($input['operation']??'');$expected='DELETE TEST TRANSACTIONS';
+        if($operation!=='test'||!hash_equals($expected,(string)($input['confirmation']??'')))throw new RuntimeException('TEST transaction reset confirmation is invalid.');
+        $busy=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_transaction_reset_jobs WHERE status IN ('queued','running')")->fetchColumn();if($busy)throw new RuntimeException('Another transaction reset is already running.');
+        $id=bin2hex(random_bytes(16));$prefix='ayoo_bak_'.gmdate('Ymd_His').'_';$previous=adminSetting($pdo,'maintenance_mode','0');
+        $q=$pdo->prepare('INSERT INTO ayoo_transaction_reset_jobs(public_id,operation,actor_user_id,actor_email,previous_maintenance,backup_prefix) VALUES(?,?,?,?,?,?)');$q->execute([$id,$operation,(int)$admin['id'],(string)$admin['email'],$previous,$prefix]);tcAudit($pdo,$admin,$id,$operation,'reset_queued',['backup_prefix'=>$prefix]);adminAudit($pdo,(int)$admin['id'],'transactions.reset_queued','system',0,['job'=>$id,'operation'=>$operation]);tcJson(['success'=>true,'job_id'=>$id]);
+    }
+    $jobId=(string)($input['job_id']??'');if(!preg_match('/^[a-f0-9]{32}$/',$jobId))throw new RuntimeException('Invalid reset job.');
+    $q=$pdo->prepare('SELECT * FROM ayoo_transaction_reset_jobs WHERE public_id=? AND actor_user_id=?');$q->execute([$jobId,(int)$admin['id']]);$job=$q->fetch(PDO::FETCH_ASSOC);if(!$job)throw new RuntimeException('Reset job not found.');
+    if($action==='step'&&in_array($job['status'],['queued','running'],true)){
+        if($job['status']==='queued')$pdo->prepare("UPDATE ayoo_transaction_reset_jobs SET status='running',started_at_utc=UTC_TIMESTAMP(6) WHERE id=?")->execute([(int)$job['id']]);
+        try{$result=tcRunStep($pdo,$job);$counters=json_decode((string)($job['counters_json']??'{}'),true)?:[];$counters['step_'.$result['step'].'_affected']=$result['affected'];$status=$result['done']?'completed':'running';$q=$pdo->prepare('UPDATE ayoo_transaction_reset_jobs SET status=?,current_step=?,progress=?,status_message=?,counters_json=?,completed_at_utc=IF(?=\'completed\',UTC_TIMESTAMP(6),completed_at_utc) WHERE id=?');$q->execute([$status,$result['step'],$result['progress'],$result['message'],json_encode($counters),$status,(int)$job['id']]);if($result['done']){tcAudit($pdo,$admin,$jobId,(string)$job['operation'],'reset_completed',$counters);adminAudit($pdo,(int)$admin['id'],'transactions.reset_completed','system',0,['job'=>$jobId,'operation'=>$job['operation']]);}}
+        catch(Throwable $e){tcSetMaintenance($pdo,(string)$job['previous_maintenance']);$pdo->prepare("UPDATE ayoo_transaction_reset_jobs SET status='failed',error_message=?,status_message='Reset stopped safely' WHERE id=?")->execute([substr($e->getMessage(),0,1000),(int)$job['id']]);tcAudit($pdo,$admin,$jobId,(string)$job['operation'],'reset_failed',['message'=>$e->getMessage()]);throw $e;}
+        $q=$pdo->prepare('SELECT * FROM ayoo_transaction_reset_jobs WHERE public_id=? AND actor_user_id=?');$q->execute([$jobId,(int)$admin['id']]);$job=$q->fetch(PDO::FETCH_ASSOC);
+    }
+    tcJson(['success'=>true,'job'=>['id'=>$job['public_id'],'operation'=>$job['operation'],'status'=>$job['status'],'step'=>(int)$job['current_step'],'progress'=>(int)$job['progress'],'message'=>$job['status_message'],'error'=>$job['error_message'],'backup_prefix'=>$job['backup_prefix']]]);
+}catch(Throwable $e){tcJson(['success'=>false,'message'=>$e instanceof PDOException?'Database reset stopped: '.$e->getMessage():$e->getMessage()],400);}

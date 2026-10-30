@@ -1,0 +1,57 @@
+<?php
+declare(strict_types=1);
+function ayooSpV3WalletCoverage(PDO $pdo,int $customer,int $extra=0):void {
+ $q=$pdo->prepare("SELECT COALESCE(SUM(amount_cents),0) FROM ayoo_wallet_topups WHERE user_id=? AND livemode=? AND status='paid' AND payment_id IS NOT NULL");$q->execute([$customer,ayooFinancialLivemode()]);$verified=(int)$q->fetchColumn();
+ $q=$pdo->prepare('SELECT COALESCE(SUM(-e.amount_cents),0) FROM ayoo_wallet_entries e JOIN ayoo_wallet_accounts a ON a.id=e.account_id JOIN ayoo_wallet_events v ON v.id=e.event_id WHERE a.user_id=? AND v.livemode=? AND e.amount_cents<0');$q->execute([$customer,ayooFinancialLivemode()]);$spent=(int)$q->fetchColumn();
+ if($verified<$spent+$extra)throw new RuntimeException('verified_prepaid_required: Top up AYOO Pay through verified PayMongo payment acceptance before ordering or approving additional payment. Earnings/COD allocation alone do not prove customer prepayment.');
+}
+function ayooSpV3Initialize(PDO $pdo,array $o,array $verifiedPayment=[]):void {
+ if(ayooSpCatalogTestCheckout($pdo,(int)$o['vendor_id'])){ayooSpCatalogTestInitialize($pdo,$o,$verifiedPayment);return;}
+ $id=(int)$o['id'];if(ayooSpSandboxEnabled($pdo)){ayooSpSandboxScope($pdo,$o);if(ayooSpCents($o['subtotal'])!==2500)throw new RuntimeException('The published PayMongo sandbox QR is exactly PHP25. Order one TEST item only.');$pdo->prepare('UPDATE ayoo_sp_orders SET sandbox=1 WHERE order_id=?')->execute([$id]);}
+ $sandboxCod=$o['payment_method']==='cod'&&ayooSpSandboxCodCheckout($pdo,(int)$o['vendor_id'])&&(int)$o['financial_livemode']===0;
+ if(!$sandboxCod&&($o['payment_method']==='cod'||$o['payment_status']!=='paid'))throw new RuntimeException('prepaid_only: Model 2 COD is OFF outside the isolated TEST workflow; verified prepaid checkout required.');
+ if($sandboxCod){$reference='sandbox-cod-verified-customer';}
+ elseif($o['payment_method']==='wallet'){ayooSpV3WalletCoverage($pdo,(int)$o['customer_id']);$reference='verified-wallet-topups';}
+ else{
+  if(empty($verifiedPayment['server_verified'])||(int)($verifiedPayment['livemode']??-1)!==ayooFinancialLivemode()||trim((string)($verifiedPayment['reference']??''))==='')throw new RuntimeException('provider_payment_unverified: Server-verified payment acceptance required.');
+  $reference=$verifiedPayment['reference'];ayooWalletPost($pdo,'sp:v3:prepaid:'.$id,['system:sp_customer_provider_pending'=>-ayooSpCents($o['total']),'system:escrow'=>ayooSpCents($o['total'])],'Verified prepaid acceptance, not cleared Purchase Fund cash');
+ }
+ $s=ayooSpV3Settings($pdo,true);$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC);$areas=array_filter(array_map('trim',explode(',',$s['pilot_areas'])));
+ if(!$store||!$store['enabled']||$store['frozen']||!in_array($store['pilot_area'],$areas,true))throw new RuntimeException('pilot_branch_unavailable: Branch setup and independently approved recipient required before checkout.');
+ $contract=ayooSpOperationalSettings($pdo);
+ if($sandboxCod)$pdo->prepare("UPDATE ayoo_sp_orders SET execution_mode='secure_v3',secure_state='TEST_COD_AUTHORIZED',prepaid_provider_reference=?,prepaid_verified_at_utc=NULL,collected_cents=0,developer_share_bp=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$reference,(int)($contract['developer_share_bp']??0),$id]);
+ else $pdo->prepare("UPDATE ayoo_sp_orders SET execution_mode='secure_v3',secure_state='CUSTOMER_FUNDED',prepaid_provider_reference=?,prepaid_verified_at_utc=UTC_TIMESTAMP(6),collected_cents=?,developer_share_bp=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$reference,ayooSpCents($o['total']),(int)($contract['developer_share_bp']??0),$id]);
+ ayooSpV3Reserve($pdo,$id,ayooSpCents($o['subtotal']));$pdo->prepare("UPDATE ayoo_sp_purchase_funding SET state='company_fund_reserved' WHERE order_id=?")->execute([$id]);
+}
+function ayooSpV3PaymentEvidence(PDO $pdo,array $session,?callable $fetch=null):array {
+ require_once __DIR__.'/browser/payments/_paymongo.php';$cfg=ayooPaymongoSettings((bool)$session['livemode']);$id=(string)$session['paymongo_payment_intent_id'];
+ $r=($fetch??'ayooPaymongoApi')('GET','/v1/payment_intents/'.rawurlencode($id),null,$cfg);$a=$r['data']['attributes']??[];
+ if(!array_key_exists('livemode',$a)||($r['data']['id']??'')!==$id||($a['status']??'')!=='succeeded'||(int)($a['amount']??0)!==ayooSpCents($session['amount'])||(bool)($a['livemode']??false)!==(bool)$session['livemode'])throw new RuntimeException('provider_payment_unverified: Verified intent ID, exact amount, successful status and payment mode required.');
+ return ['server_verified'=>true,'reference'=>$id,'livemode'=>(int)$session['livemode']];
+}
+function ayooSpV3Action(PDO $pdo,array $o,array $user,array $in):array {
+ $id=(int)$o['id'];$action=(string)($in['action']??'');$rider=$user['role']==='rider';
+ if($action==='cancel_review'&&$user['role']==='customer'&&(int)$o['customer_id']===(int)$user['id']){ayooPabiliCancel($pdo,$id,(int)$user['id'],(int)$user['id'],'Cancelled by customer.');return ayooSpPayload($pdo,$id);}
+ if($rider){
+  ayooSpV3Context($pdo,$id,(int)$user['id'],(string)($in['device_hash']??''));
+  if($action==='complete_purchase'){ayooSpRequireRequestKey($in);$q=$pdo->prepare('SELECT version FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);if((int)$q->fetchColumn()!==(int)($in['version']??-1))throw new RuntimeException('Shopping list changed. Refresh before completing purchase.');ayooSpV3CompletePurchase($pdo,$o,(int)$user['id']);return ayooSpPayload($pdo,$id,'rider');}
+  if(in_array($action,['receipt','confirm_advance','transfer_return'],true))throw new RuntimeException('secure_funding_required: V3 uses company-held QR funding and order-bound camera proofs, not personal cash or gallery receipts.');
+  if(in_array($action,['found','unavailable','replacement','price','cashier_total','prepare_purchase'],true)){
+   $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status NOT IN('failed','blocked')");$q->execute([$id]);if($q->fetchColumn())throw new RuntimeException('purchase_locked: A store payment is pending/paid. Changes require an incident and merchant resolution; do not silently change the purchase.');
+   if(ayooSpV2PaidByFloat($pdo,$id))throw new RuntimeException('purchase_locked: Purchase Float already paid the store. Changes require Admin review.');
+  }
+ }
+ return ayooSpAction($pdo,$o,$user,$in,true);
+}
+function ayooSpV3Payload(PDO $pdo,int $id,string $audience):array {
+ $q=$pdo->prepare('SELECT secure_state,prepaid_verified_at_utc,secure_fee_cents FROM ayoo_sp_orders WHERE order_id=?');$q->execute([$id]);$s=$q->fetch(PDO::FETCH_ASSOC)?:[];
+ $q=$pdo->prepare('SELECT id,status,reference_number,amount_cents,fee_cents,simulated FROM ayoo_sp_v3_attempts WHERE order_id=? ORDER BY id DESC LIMIT 1');$q->execute([$id]);$s['payment']=$q->fetch(PDO::FETCH_ASSOC)?:null;
+ if(!$s['payment']&&function_exists('ayooSpV2PaidByFloat')&&ayooSpV2PaidByFloat($pdo,$id)){$q=$pdo->prepare("SELECT id,reference,amount_cents,status FROM ayoo_sp_purchase_float_transactions WHERE order_id=? AND type='purchase' ORDER BY id DESC LIMIT 1");$q->execute([$id]);$f=$q->fetch(PDO::FETCH_ASSOC);$s['payment']=$f?['id'=>$f['id'],'reference_number'=>$f['reference'],'amount_cents'=>$f['amount_cents'],'fee_cents'=>0,'status'=>'succeeded','source'=>'purchase_float','simulated'=>ayooFinancialLivemode()===0]:null;}
+ $q=$pdo->prepare('SELECT id,kind,state,uploaded_at_utc FROM ayoo_sp_v3_proofs WHERE order_id=? ORDER BY id');$q->execute([$id]);$s['proofs']=$q->fetchAll(PDO::FETCH_ASSOC);$s['simulated']=ayooSpV3Simulator($pdo);$s['protocol']=3;$s['model2_cod_enabled']=ayooSpSandboxCodOrder($pdo,$id);
+ $s['sandbox']=ayooSpSandboxOrder($pdo,$id);$s['catalog_test']=ayooSpCatalogTestOrder($pdo,$id);if($s['catalog_test'])$s['simulated']=true;
+ $s['funding_instructions']='AYOO pays the independently approved store QR from its separate Purchase Fund. Never use earnings, COD allocation or personal cash. Scan does not send payment. Receipt, pickup and drop-off camera evidence are required.';
+ $s['disclosure']='AYOO Smart Pabili — Admin-Managed Catalog. This is an assisted retail purchase; official merchant partnership is not implied. Prices are estimates. Any approved reduction is returned to AYOO Pay.';
+ if($s['sandbox']){$s['disclosure']='PAYMONGO TEST ONLY — no real merchant is paid and no real goods should be collected.';$s['funding_instructions']='PayMongo sandbox account and published PHP25 TEST MERCHANT QR only. Customer payment, store payment and earnings are TEST entries. Never use a real merchant QR or personal cash.';}
+ if($s['catalog_test']){$s['disclosure']='CATALOG TEST — no real merchant is paid. Do not collect real goods.';$s['funding_instructions']='Scan the TEST QR from Admin Payment Test. Store payment is simulated at the approved catalog total. Customer e-wallet uses PayMongo TEST payments; COD requires account verification.';}
+ return $s;
+}

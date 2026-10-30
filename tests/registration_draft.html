@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>Registration draft regression</title><h1>Registration draft regression</h1><pre id="result">Running…</pre><div id="fixture"></div><script src="../assets/registration-draft.js"></script><script>
+(async()=>{
+ const role='regression-'+Date.now(),root=document.getElementById('fixture'),result=document.getElementById('result');
+ const check=(ok,message)=>{if(!ok)throw Error(message);};
+ function form(){root.innerHTML='<form><input name="name"><input name="password" type="password"><input name="csrf" type="hidden" value="fresh"><input name="address" readonly value="Current delivery address"><input name="photo" type="file"><input type="file" data-camera="photo"></form>';return root.firstChild;}
+ function change(el,value){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));}
+ try{
+  let draft=AyooRegistrationDraft.open(role,'test'),f=form();await draft.attach(f);
+  change(f.elements.name,'Resume after reopening');change(f.elements.password,'not-persisted');
+  draft.set('pin',{latitude:8.228,longitude:124.245});
+  const transfer=new DataTransfer();transfer.items.add(new File(['synthetic photo'],'test.webp',{type:'image/webp'}));
+  const camera=f.querySelector('[data-camera]');camera.files=transfer.files;camera.dispatchEvent(new Event('change',{bubbles:true}));
+  // clear waits for pending file writes; a fresh readonly transaction waits for the prior write.
+  draft=AyooRegistrationDraft.open(role,'test');f=form();await draft.attach(f);
+  check(f.elements.name.value==='Resume after reopening','Text did not restore');
+  check(f.elements.password.value==='','Password was restored');
+  check(f.elements.csrf.value==='fresh','CSRF was overwritten');
+  check(f.elements.photo.files[0]?.name==='test.webp','Camera photo did not restore into upload field');
+  check(await f.elements.photo.files[0].text()==='synthetic photo','Photo bytes changed');
+  check(draft.get('pin').latitude===8.228,'Map pin did not restore');
+  f=form();await draft.attach(f);check(f.elements.photo.files[0]?.name==='test.webp','Photo lost when registration form is shown again');
+  check(f.elements.address.value==='Current delivery address','Readonly delivery address was overwritten');
+  check(AyooRegistrationDraft.open(role,'live').get('name')===undefined,'Environment isolation failed');
+  await draft.clear();draft=AyooRegistrationDraft.open(role,'test');f=form();await draft.attach(f);
+  check(f.elements.name.value===''&&f.elements.photo.files.length===0&&!draft.get('pin'),'Successful completion did not clear draft');
+  result.textContent='PASS: text, camera photo bytes, map pin, password/CSRF exclusion, environment isolation and completion cleanup';
+ }catch(error){result.textContent='FAIL: '+error.message;}finally{await AyooRegistrationDraft.open(role,'test').clear();root.replaceChildren();}
+})();
+</script>

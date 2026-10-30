@@ -1,0 +1,3 @@
+<?php
+declare(strict_types=1);require_once dirname(__DIR__) . '/_vendor.php';$pdo=ayooDb();$ctx=ayooVendorContext($pdo);$vid=(int)$ctx['vendor']['vendor_id'];
+$st=$pdo->prepare("SELECT sp.id,sp.media_type,sp.media_mime,sp.caption,sp.product_id,p.name product_name,sp.status,sp.views,sp.shares,sp.created_at,(SELECT COUNT(*) FROM social_likes l WHERE l.post_id=sp.id) likes,(SELECT COUNT(*) FROM social_comments c WHERE c.post_id=sp.id AND c.status='visible') comments FROM social_posts sp LEFT JOIN products p ON p.id=sp.product_id WHERE sp.vendor_id=? AND sp.status<>'deleted' AND ".ayooTrashPredicate($pdo,'social_post','sp')." ORDER BY sp.id DESC");$st->execute([$vid]);ayooJson(['success'=>true,'data'=>['posts'=>$st->fetchAll()]]);

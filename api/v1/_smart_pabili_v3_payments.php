@@ -1,0 +1,146 @@
+<?php
+declare(strict_types=1);
+function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo=true):array {
+ $q=$pdo->prepare("SELECT o.*,s.version shopping_version,s.secure_state,s.prepaid_verified_at_utc,s.purchase_authorized_total_cents,s.handling_cents,s.collected_cents,s.refunded_cents,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$order]);$o=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('order_not_found: Active-mode secure shopping order required.');
+ $q=$pdo->prepare("SELECT r.*,r.id rider_id,u.status account_status,TIMESTAMPDIFF(SECOND,r.last_location_at,NOW()) gps_age FROM riders r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=? AND u.role='rider' FOR UPDATE");$q->execute([(int)$o['rider_id'],$actor]);$r=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$r||$r['account_status']!=='active'||!in_array($r['online_status'],['online','busy'],true))throw new RuntimeException('rider_not_eligible: Assigned active online rider required.');
+ if(ayooSpSandboxOrder($pdo,$order))ayooSpSandboxScope($pdo,$o,(int)$o['rider_id']);
+ $sandboxCod=ayooSpSandboxCodOrder($pdo,$order);
+ if(!$sandboxCod&&($o['payment_status']!=='paid'||!$o['prepaid_verified_at_utc']))throw new RuntimeException('prepaid_required: Verified prepaid customer payment is required outside the isolated TEST COD workflow.');
+ if(ayooSpCatalogTestOrder($pdo,$order))ayooSpCatalogTestDevice($pdo,$o,$device);
+ else{$q=$pdo->prepare("SELECT device_hash FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([(int)$o['rider_id']]);$bound=$q->fetchColumn();if(!preg_match('/^[a-f0-9]{64}$/D',$device)||!$bound||!hash_equals((string)$bound,$device))throw new RuntimeException('device_review_required: Approved rider-device binding required.');}
+ require_once __DIR__.'/rider/_identity.php';$identity=ayooRiderIdentityState($pdo,(int)$o['rider_id']);if($identity['enabled']&&(!$identity['enrolled']||!$identity['verified_today']))throw new RuntimeException('identity_required: Complete the existing daily identity verification.');
+ if($geo){
+  require_once __DIR__.'/_phase4_handover.php';$q=$pdo->prepare('SELECT latitude,longitude FROM vendors WHERE id=?');$q->execute([(int)$o['vendor_id']]);$v=$q->fetch(PDO::FETCH_ASSOC);
+  if($r['gps_age']===null||(int)$r['gps_age']<0||(int)$r['gps_age']>60||$v['latitude']===null||$v['longitude']===null||$r['current_latitude']===null||$r['current_longitude']===null||ayooPhase4DistanceMeters((float)$r['current_latitude'],(float)$r['current_longitude'],(float)$v['latitude'],(float)$v['longitude'])>150)throw new RuntimeException('pickup_location_required: Fresh GPS within 150 meters of the branch is required. Request location review if GPS is unavailable; financial controls remain in place.');
+ }
+ return $o;
+}
+function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):void {
+ if(ayooSpCatalogTestOrder($pdo,(int)$o['id'])){
+  if(!ayooSpCatalogTestCheckout($pdo,(int)$o['vendor_id'])||(int)$o['financial_livemode']!==0||$recipient['kind']!=='sandbox_fixture'||$recipient['status']!=='approved'||(int)$recipient['vendor_id']!==(int)$o['vendor_id'])throw new RuntimeException('Active TEST catalog and TEST QR required.');
+  if($o['status']!=='rider_assigned'||($o['payment_method']!=='cod'&&(!$o['prepaid_verified_at_utc']||$o['payment_status']!=='paid')))throw new RuntimeException('Assigned order and completed customer payment required.');
+  $q=$pdo->prepare('SELECT purchase_cap_cents FROM ayoo_sp_catalog_test_branches WHERE vendor_id=? AND enabled=1 FOR UPDATE');$q->execute([(int)$o['vendor_id']]);if($amount<1||$amount>(int)$q->fetchColumn()||$fee!==0)throw new RuntimeException('TEST purchase limit exceeded.');
+  $q=$pdo->prepare('SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1');$q->execute([(int)$o['id']]);if($q->fetchColumn())throw new RuntimeException('Reconcile the existing payment attempt first.');
+  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status='open'");$q->execute([(int)$o['id']]);if($q->fetchColumn())throw new RuntimeException('Order is on incident hold.');
+  return;
+ }
+ $s=ayooSpV3Settings($pdo,true);if(empty($s['model2_enabled']))throw new RuntimeException('model2_disabled: New purchase authorizations are paused.');
+ if(ayooSpSandboxOrder($pdo,(int)$o['id'])){ayooSpSandboxScope($pdo,$o,(int)$o['rider_id']);if($amount!==2500||$recipient['kind']!=='sandbox_fixture')throw new RuntimeException('Published PHP25 TEST fixture recipient required.');}
+ elseif(!ayooSpV3Simulator($pdo))ayooSpV3LiveGate($pdo);
+ if($recipient['kind']==='sandbox_fixture'&&!ayooSpSandboxOrder($pdo,(int)$o['id']))throw new RuntimeException('TEST recipient cannot be used for ordinary or LIVE purchasing.');
+ $sandboxCod=ayooSpSandboxCodOrder($pdo,(int)$o['id']);
+ if($o['status']!=='rider_assigned'||(!$sandboxCod&&($o['payment_method']==='cod'||!$o['prepaid_verified_at_utc'])))throw new RuntimeException('prepaid_only: Verified prepaid assigned order required outside the isolated TEST COD workflow.');
+ $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_stores WHERE vendor_id=? FOR UPDATE');$q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC);$areas=array_filter(array_map('trim',explode(',',$s['pilot_areas'])));
+ if(!$store||!$store['enabled']||$store['frozen']||!in_array($store['pilot_area'],$areas,true))throw new RuntimeException('store_review_required: Branch is frozen, unverified or outside the configured pilot.');
+ if($recipient['status']!=='approved'||(int)$recipient['vendor_id']!==(int)$o['vendor_id'])throw new RuntimeException('recipient_mismatch: Independently approved branch account required.');
+ if($recipient['kind']==='personal_gcash'){
+  if(!$s['personal_enabled']||$store['classification']!=='verified_pabili_partner')throw new RuntimeException('personal_qr_disabled: Unknown personal accounts cannot be paid.');
+  $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='personal_first_use' AND status='approved' AND livemode=? AND approved_at_utc>UTC_TIMESTAMP()-INTERVAL 1 DAY");$q->execute([ayooFinancialLivemode()]);$reviewed=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $json){$p=json_decode($json,true);if((int)($p['recipient_id']??0)===(int)$recipient['id']&&(int)($p['order_id']??0)===(int)$o['id'])$reviewed=true;}if(!$reviewed)throw new RuntimeException('personal_enhanced_review_required: Order-specific independent first-use review required.');
+ }
+ $cap=$recipient['kind']==='personal_gcash'?(int)$s['personal_cap']:(int)$s['merchant_cap'];if($amount<1||$amount+$fee>$cap)throw new RuntimeException('order_cap_exceeded: Purchase and fees exceed the configured pilot limit.');
+ $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1");$q->execute([(int)$o['id']]);if($q->fetchColumn())throw new RuntimeException('existing_payment_attempt: Reconcile the existing attempt. Unknown or failed payments cannot be blindly resubmitted.');
+ foreach([['rider_id',(int)$o['rider_id'],(int)$s['rider_day_cap']],['recipient_id',(int)$recipient['id'],(int)$s['recipient_day_cap']],['',0,(int)$s['global_day_cap']]] as [$field,$value,$limit]){
+  $sql="SELECT COALESCE(SUM(amount_cents+fee_cents),0) FROM ayoo_sp_v3_attempts WHERE livemode=? AND created_at_utc>=UTC_TIMESTAMP()-INTERVAL 1 DAY AND status NOT IN('failed','blocked')".($field==='recipient_id'?' AND recipient_id IN(SELECT id FROM ayoo_sp_v3_recipients WHERE fingerprint=?)':($field!==''?' AND '.$field.'=?':''));$q=$pdo->prepare($sql);$q->execute($field!==''?[ayooFinancialLivemode(),$field==='recipient_id'?$recipient['fingerprint']:$value]:[ayooFinancialLivemode()]);if((int)$q->fetchColumn()+$amount+$fee>$limit)throw new RuntimeException('velocity_cap_exceeded: Rolling 24-hour pending and completed outgoing exposure exceeds a pilot limit.');
+ }
+ $q=$pdo->prepare("SELECT COUNT(*) FROM ayoo_sp_v3_attempts WHERE rider_id=? AND created_at_utc>UTC_TIMESTAMP()-INTERVAL 10 MINUTE");$q->execute([(int)$o['rider_id']]);if((int)$q->fetchColumn()>=10)throw new RuntimeException('split_payment_review: Repeated small payments require financial review.');
+ $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status='open'");$q->execute([(int)$o['id']]);if($q->fetchColumn())throw new RuntimeException('incident_hold: An open incident prevents new payment.');
+}
+function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr):array {
+ $o=ayooSpV3Context($pdo,$id,$actor,$device);if(ayooSpSandboxOrder($pdo,$id))ayooSpSandboxFixture($qr);$decoded=ayooSpV3Qr($qr);
+ $catalogTest=ayooSpCatalogTestOrder($pdo,$id);
+ if($catalogTest){
+  // Catalog simulation still encrypts the scanned fixture and camera evidence.
+  // Generate the same server-private TEST key used by the isolated sandbox;
+  // it is never returned to Android or stored in the database.
+  ayooSpSandboxEnsureDataKey();ayooSpV3Key($pdo);
+  ayooSpSandboxFixture($qr);
+  $pdo->prepare("INSERT INTO ayoo_sp_v3_recipients(vendor_id,kind,fingerprint,label,association_evidence,ownership_evidence,status,proposed_by,verified_at_utc) VALUES(?,'sandbox_fixture',?,'TEST SIMULATION - NO MERCHANT PAYMENT','TEST fixture only; no merchant association asserted','TEST only; no merchant ownership asserted','approved',?,UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE fingerprint=VALUES(fingerprint)")->execute([(int)$o['vendor_id'],$decoded['fingerprint'],$actor]);
+ }
+ $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_recipients WHERE vendor_id=? AND fingerprint=? AND status='approved' FOR UPDATE");$q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC);if(!$recipient)throw new RuntimeException('unknown_recipient: QR display text does not verify store ownership. Ask Finance to independently verify the branch account.');
+ $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$items=$q->fetchAll(PDO::FETCH_ASSOC);$amount=function_exists('ayooSpV2Actual')?ayooSpV2Actual($pdo,$id,$items):ayooSpAssertResolved($items);
+ $final=$amount+(int)$o['handling_cents']+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);if($o['purchase_authorized_total_cents']===null||$final>(int)$o['purchase_authorized_total_cents'])throw new RuntimeException('customer_approval_required: Review the final cashier total before requesting store payment.');
+ if(!$catalogTest&&$decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)throw new RuntimeException('dynamic_amount_mismatch: QR amount does not match the approved retail amount.');
+ $s=ayooSpV3Settings($pdo,true);$fee=$catalogTest?0:(int)$s['fee_reserve'];ayooSpV3Risk($pdo,$o,$recipient,$amount,$fee);ayooSpV3Reserve($pdo,$id,$amount);
+ $pdo->prepare("UPDATE ayoo_sp_v3_authorizations SET state='revoked' WHERE order_id=? AND state='authorized'")->execute([$id]);$authorization=bin2hex(random_bytes(16));$token=bin2hex(random_bytes(32));
+ $pdo->prepare("INSERT INTO ayoo_sp_v3_authorizations(id,order_id,rider_id,recipient_id,amount_cents,fee_cents,quote_version,device_hash,token_hash,qr_hash,qr_encrypted,expires_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 120 SECOND)")->execute([$authorization,$id,(int)$o['rider_id'],(int)$recipient['id'],$amount,$fee,(int)$o['shopping_version'],$device,hash('sha256',$token),hash('sha256',$qr),ayooSpV3Encrypt($pdo,$qr)]);
+ if(ayooSpSandboxOrder($pdo,$id))$pdo->prepare('UPDATE ayoo_sp_v3_authorizations SET sandbox=1 WHERE id=?')->execute([$authorization]);
+ $pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='PURCHASE_AUTHORIZED' WHERE order_id=?")->execute([$id]);
+ return [
+  'authorization_id'=>$authorization,
+  'authorization_token'=>$token,
+  'amount_cents'=>$amount,
+  'fee_reserve_cents'=>$fee,
+  'recipient_label'=>$recipient['label'],
+  'store_association_verified'=>!$catalogTest,
+  'provider_identity_verified'=>false,
+  'qr_mode'=>$decoded['dynamic']?'dynamic':'static',
+  'qr_amount_cents'=>$decoded['amount_cents'],
+  'amount_source'=>$decoded['amount_cents']!==null?'qr_verified':'ayoo_locked_actual_total',
+  'sandbox'=>ayooSpSandboxOrder($pdo,$id),
+  'simulated'=>$catalogTest||ayooSpV3Simulator($pdo),
+  'expires_in'=>120
+ ];
+}
+function ayooSpV3Confirm(PDO $pdo,int $id,int $actor,string $device,string $authorization,string $token):array {
+ $o=ayooSpV3Context($pdo,$id,$actor,$device);$s=ayooSpV3Settings($pdo,true);
+ $q=$pdo->prepare('SELECT *,expires_at_utc>UTC_TIMESTAMP(6) valid FROM ayoo_sp_v3_authorizations WHERE id=? AND order_id=? FOR UPDATE');$q->execute([$authorization,$id]);$a=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$a||!hash_equals($a['token_hash'],hash('sha256',$token))||!hash_equals($a['device_hash'],$device)||(int)$a['rider_id']!==(int)$o['rider_id'])throw new RuntimeException('authorization_invalid: Order-bound payment authorization required.');
+ $q=$pdo->prepare('SELECT id,status,reference_number FROM ayoo_sp_v3_attempts WHERE authorization_id=?');$q->execute([$authorization]);if($prior=$q->fetch(PDO::FETCH_ASSOC))return $prior;
+ if(!$a['valid']||$a['state']!=='authorized'||(int)$a['quote_version']!==(int)$o['shopping_version'])throw new RuntimeException('authorization_stale: Quote changed or payment authorization expired. Scan and review again.');
+ $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_recipients WHERE id=? FOR UPDATE');$q->execute([(int)$a['recipient_id']]);$recipient=$q->fetch(PDO::FETCH_ASSOC);ayooSpV3Risk($pdo,$o,$recipient,(int)$a['amount_cents'],(int)$a['fee_cents']);
+ $reference='AYM2'.strtoupper(bin2hex(random_bytes(10)));
+ $pdo->prepare('INSERT INTO ayoo_sp_v3_attempts(order_id,authorization_id,recipient_id,rider_id,livemode,reference_number,amount_cents,fee_cents,simulated) VALUES(?,?,?,?,?,?,?,?,?)')->execute([$id,$authorization,(int)$a['recipient_id'],(int)$o['rider_id'],ayooFinancialLivemode(),$reference,(int)$a['amount_cents'],(int)$a['fee_cents'],(ayooSpCatalogTestOrder($pdo,$id)||ayooSpV3Simulator($pdo))?1:0]);$attempt=(int)$pdo->lastInsertId();if(!empty($a['sandbox']))$pdo->prepare('UPDATE ayoo_sp_v3_attempts SET sandbox=1 WHERE id=?')->execute([$attempt]);
+ $pdo->prepare("UPDATE ayoo_sp_v3_authorizations SET state='consumed' WHERE id=?")->execute([$authorization]);$pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='submitted',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")->execute([$id]);$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='PAYMENT_PENDING' WHERE order_id=?")->execute([$id]);return ['id'=>$attempt,'status'=>'queued','reference_number'=>$reference];
+}
+/** Called only after a durable submitting record has committed. Never auto-retries POST. */
+function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
+ if(!empty($attempt['sandbox']))return ayooSpSandboxExecute($pdo,$attempt,$qr);
+ if((ayooSpV3Simulator($pdo)||ayooSpCatalogTestOrder($pdo,(int)$attempt['order_id']))&&(int)$attempt['livemode']===0&&$attempt['simulated']){
+  $scenario=ayooEnv('AYOO_MODEL2_SIMULATOR_SCENARIO','success');$status=match($scenario){'pending'=>'pending','failure'=>'failed',default=>'succeeded'};
+  $pdo->prepare('INSERT IGNORE INTO ayoo_sp_v3_simulated_provider(reference_number,provider_id,amount_cents,fee_cents,status) VALUES(?,?,?,?,?)')->execute([$attempt['reference_number'],'sim_'.bin2hex(random_bytes(10)),(int)$attempt['amount_cents'],ayooSpCatalogTestOrder($pdo,(int)$attempt['order_id'])?0:max(0,(int)ayooEnv('AYOO_MODEL2_SIMULATOR_FEE_CENTS','0')),$status]);
+  if($scenario==='timeout_success')throw new RuntimeException('Simulated response lost after provider success.');return ayooSpV3ProviderPoll($pdo,$attempt);
+ }
+ ayooSpV3LiveGate($pdo);require_once __DIR__.'/browser/payments/_paymongo.php';
+ $response=ayooPaymongoApi('POST','/v3/qr/mpm/execute',['qr_string'=>$qr,'amount'=>(int)$attempt['amount_cents'],'reference_number'=>$attempt['reference_number']],ayooPaymongoSettings(true),$attempt['reference_number']);
+ // No guessed status/identity mapping: an approved account-specific schema adapter is
+ // required before a live response can be promoted to authoritative success.
+ throw new RuntimeException('Live response requires approved outgoing identity/status normalization.');
+}
+function ayooSpV3ProviderPoll(PDO $pdo,array $attempt):array {
+ if(!empty($attempt['sandbox']))return ayooSpSandboxPoll($pdo,$attempt);
+ if((ayooSpV3Simulator($pdo)||ayooSpCatalogTestOrder($pdo,(int)$attempt['order_id']))&&(int)$attempt['livemode']===0&&$attempt['simulated']){
+  $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_simulated_provider WHERE reference_number=?');$q->execute([$attempt['reference_number']]);$r=$q->fetch(PDO::FETCH_ASSOC);if(!$r)throw new RuntimeException('Simulated provider has no authoritative result.');
+  return [...$r,'outgoing'=>true,'simulated'=>true,'livemode'=>0,'recipient_id'=>(int)$attempt['recipient_id']];
+ }
+ ayooSpV3LiveGate($pdo);throw new RuntimeException('provider_poll_contract_unverified: Verify the outgoing transfer/QR identifier and status mapping with PayMongo before live pilot.');
+}
+function ayooSpV3Result(PDO $pdo,int $attemptId,array $result):void {
+ if(!$pdo->inTransaction())throw new LogicException('Locked result transaction required.');$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_attempts WHERE id=? FOR UPDATE');$q->execute([$attemptId]);$a=$q->fetch(PDO::FETCH_ASSOC);if(!$a)throw new RuntimeException('Attempt not found.');
+ if((bool)($result['sandbox']??false)!==(bool)($a['sandbox']??false))throw new RuntimeException('Sandbox/ordinary outgoing result mismatch.');
+ if(empty($result['outgoing'])||$result['reference_number']!==$a['reference_number']||(int)$result['amount_cents']!==(int)$a['amount_cents']||(int)$result['recipient_id']!==(int)$a['recipient_id']||(int)$result['livemode']!==(int)$a['livemode']||(bool)($result['simulated']??false)!==(bool)$a['simulated']||($a['simulated']&&!ayooSpV3Simulator($pdo)&&!ayooSpCatalogTestOrder($pdo,(int)$a['order_id'])))throw new RuntimeException('outgoing_result_mismatch: No payment was credited.');
+ $status=(string)$result['status'];if(!in_array($status,['pending','succeeded','failed'],true))throw new RuntimeException('unknown_outgoing_status: Reconciliation hold required.');
+ if(in_array($a['status'],['succeeded','failed'],true)){if($a['status']!==$status)throw new RuntimeException('terminal_status_conflict: Investigate the authoritative provider history.');return;}
+ $fee=(int)$result['fee_cents'];if($fee<0||$fee>(int)$a['fee_cents'])throw new RuntimeException('unexpected_transfer_fee: Hold for provider fee reconciliation.');
+ $pdo->prepare('UPDATE ayoo_sp_v3_attempts SET status=?,provider_id=?,provider_status=?,fee_cents=?,updated_at_utc=UTC_TIMESTAMP(6) WHERE id=?')->execute([$status,mb_substr($result['provider_id'],0,100),$status,$fee,$attemptId]);
+ if($status==='succeeded'){
+  $amount=(int)$a['amount_cents'];ayooWalletPost($pdo,'sp:v3:merchant:'.$a['order_id'],['system:sp_purchase_fund_cash'=>-($amount+$fee),'system:sp_retail_expense'=>$amount,'system:sp_disbursement_fees'=>$fee],(!empty($a['sandbox'])?'PAYMONGO TEST ONLY · NO REAL STORE PAYMENT · ':($a['simulated']?'SIMULATED ':'')).'Verified outgoing retail payment · order #'.$a['order_id']);
+  $pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='spent',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")->execute([(int)$a['order_id']]);$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='STORE_PAID',secure_fee_cents=? WHERE order_id=?")->execute([$fee,(int)$a['order_id']]);
+  $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET authorized_cents=?,state='provider_paid',external_reference=? WHERE order_id=?")->execute([$amount,$a['reference_number'],(int)$a['order_id']]);
+ }elseif($status==='failed'){$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='PAYMENT_FAILED' WHERE order_id=?")->execute([(int)$a['order_id']]);$pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='held' WHERE order_id=?")->execute([(int)$a['order_id']]);}
+}
+function ayooSpV3Work(PDO $pdo,int $attemptId):void {
+ $pdo->beginTransaction();try{$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_attempts WHERE id=? FOR UPDATE');$q->execute([$attemptId]);$a=$q->fetch(PDO::FETCH_ASSOC);if(!$a||$a['status']!=='queued'){$pdo->commit();return;}
+  $s=ayooSpV3Settings($pdo,true);$catalogTest=ayooSpCatalogTestOrder($pdo,(int)$a['order_id']);if($catalogTest){$q=$pdo->prepare('SELECT vendor_id FROM orders WHERE id=?');$q->execute([(int)$a['order_id']]);if(!ayooSpCatalogTestCheckout($pdo,(int)$q->fetchColumn()))throw new RuntimeException('Catalog testing is paused.');}elseif(!$s['model2_enabled'])throw new RuntimeException('Purchase kill switch is active.');if(!$a['simulated']){if(!empty($a['sandbox'])){if(!ayooSpSandboxEnabled($pdo))throw new RuntimeException('Online sandbox paused.');}else ayooSpV3LiveGate($pdo);}if(!$catalogTest&&ayooSpV3Fund($pdo)['shortfall_cents']>0)throw new RuntimeException('Purchase Fund became underfunded before submission.');
+  $q=$pdo->prepare("SELECT x.*,s.version current_version,o.status order_status,r.status recipient_status FROM ayoo_sp_v3_authorizations x JOIN ayoo_sp_orders s ON s.order_id=x.order_id JOIN orders o ON o.id=x.order_id JOIN ayoo_sp_v3_recipients r ON r.id=x.recipient_id WHERE x.id=? FOR UPDATE");$q->execute([$a['authorization_id']]);$auth=$q->fetch(PDO::FETCH_ASSOC);
+  if(!$auth||$auth['state']!=='consumed'||(int)$auth['quote_version']!==(int)$auth['current_version']||$auth['order_status']!=='rider_assigned'||$auth['recipient_status']!=='approved')throw new RuntimeException('Consumed purchase authorization no longer matches the active order/recipient.');
+  $q=$pdo->prepare('SELECT u.id FROM riders r JOIN users u ON u.id=r.user_id WHERE r.id=?');$q->execute([(int)$a['rider_id']]);$workerOrder=ayooSpV3Context($pdo,(int)$a['order_id'],(int)$q->fetchColumn(),$auth['device_hash']);
+  $q=$pdo->prepare('SELECT enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=? FOR UPDATE');$q->execute([(int)$workerOrder['vendor_id']]);$branch=$q->fetch(PDO::FETCH_ASSOC);
+  if(!$catalogTest&&(!$branch||!$branch['enabled']||$branch['frozen']||!in_array($branch['pilot_area'],array_map('trim',explode(',',$s['pilot_areas'])),true)))throw new RuntimeException('Branch was frozen before submission.');
+  if((int)$auth['amount_cents']!==(int)$a['amount_cents']||(int)$auth['fee_cents']!==(int)$a['fee_cents']||$workerOrder['purchase_authorized_total_cents']===null)throw new RuntimeException('Payment authorization amount changed.');
+  $qr=ayooSpV3Decrypt($pdo,$auth['qr_encrypted']);$pdo->prepare("UPDATE ayoo_sp_v3_attempts SET status='submitting',updated_at_utc=UTC_TIMESTAMP(6) WHERE id=?")->execute([$attemptId]);$pdo->commit();
+ }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+ try{$result=ayooSpV3ProviderExecute($pdo,$a,$qr);$pdo->beginTransaction();ayooSpV3Result($pdo,$attemptId,$result);$pdo->commit();}
+ catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();$pdo->prepare("UPDATE ayoo_sp_v3_attempts SET status='unknown_status',provider_status='reconcile_required',updated_at_utc=UTC_TIMESTAMP(6) WHERE id=? AND status IN('submitting','pending')")->execute([$attemptId]);$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='PAYMENT_UNKNOWN_HOLD' WHERE order_id=? AND secure_state<>'STORE_PAID'")->execute([(int)$a['order_id']]);}
+}

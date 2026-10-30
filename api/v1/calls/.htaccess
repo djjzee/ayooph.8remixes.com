@@ -1,0 +1,3 @@
+<FilesMatch "^(schema\.sql|_.*\.php)$">
+Require all denied
+</FilesMatch>

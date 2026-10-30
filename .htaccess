@@ -1,0 +1,19 @@
+# Preserve Authorization headers for PHP/FastCGI so Bearer-token auth works.
+RewriteEngine On
+RewriteCond %{HTTP:Authorization} ^(.+)$
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+
+# Keep environment/config files from being downloaded directly.
+<FilesMatch "(?i)^(\.env(?:\..*)?|config\.php(?:\..*)?|.*\.(?:bak|backup|old|orig|save|swp|sql))$">
+    Require all denied
+</FilesMatch>
+
+# AYOO_AVIF_DELIVERY_BEGIN
+RewriteEngine On
+RewriteCond %{HTTP_ACCEPT} image/avif [NC]
+RewriteCond %{REQUEST_FILENAME}.avif -f
+RewriteRule ^(.+\.(?:jpe?g|png|webp))$ $1.avif [T=image/avif,L,NC]
+<IfModule mod_headers.c>
+Header append Vary Accept
+</IfModule>
+# AYOO_AVIF_DELIVERY_END

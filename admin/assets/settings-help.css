@@ -1,0 +1,87 @@
+/* AYOO Settings: child-friendly Tagalog help icons.
+   Isolated from pricing, remittance, forms, and other admin pages. */
+.settings-fields-grid > .settings-field {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 5px;
+  padding: 13px;
+  border: 1px solid #eaecf0;
+  background: #fcfcfd;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #344054;
+}
+.settings-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  min-height: 18px;
+  min-width: 0;
+}
+.settings-field-header > label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #344054;
+  line-height: 1.35;
+  cursor: default;
+}
+.settings-field-header > label[for] { cursor: pointer; }
+.settings-field > small,
+.settings-field.settings-toggle-row small { font-size: 9px; line-height: 1.4; color: #98a2b3; font-weight: 500; }
+.settings-field > select { width: 100%; border: 1px solid #d0d5dd; border-radius: 5px; padding: 9px 10px; background: white; color: #101828; }
+.settings-field > .input { width: 100%; }
+.ayoo-help-icon {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  min-width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 1px solid #ead3e2;
+  border-radius: 50%;
+  background: #fff2fa;
+  color: #bb207a;
+  font: 800 16px/1 system-ui,-apple-system,'Segoe UI',sans-serif;
+  cursor: help;
+  vertical-align: middle;
+  transition: background .12s, border-color .12s;
+}
+.ayoo-help-icon:hover,
+.ayoo-help-icon:focus-visible,
+.ayoo-help-icon[aria-expanded="true"] { background: #c0267e; color: #fff; border-color: #c0267e; }
+.ayoo-help-icon:focus-visible { outline: 3px solid #f5c0e2; outline-offset: 2px; }
+.ayoo-settings-tooltip {
+  position: fixed;
+  z-index: 99999;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(70vh, 400px);
+  padding: 14px 16px;
+  overflow: auto;
+  background: #fff;
+  color: #253044;
+  border: 1px solid #eed2e3;
+  border-left: 4px solid #c0267e;
+  border-radius: 9px;
+  box-shadow: 0 10px 35px rgba(30,25,48,.17);
+  text-align: left;
+  font-family: Inter,system-ui,-apple-system,'Segoe UI',sans-serif;
+  pointer-events: none;
+}
+.ayoo-settings-tooltip[hidden] { display: none !important; }
+.ayoo-settings-tooltip-title { display: block; font-size: 13px; line-height: 1.4; font-weight: 800; margin-bottom: 6px; color: #a91968; }
+.ayoo-settings-tooltip-body { display: block; white-space: pre-line; overflow-wrap: anywhere; font-size: 12px; line-height: 1.65; font-weight: 500; color: #344054; }
+.ayoo-settings-tooltip-footer { display: block; margin-top: 10px; font-size: 10px; color: #667085; font-weight: 500; }
+.settings-field.settings-toggle-row { display: grid; grid-template-columns: auto minmax(0,1fr) !important; align-items: center; }
+.settings-field.settings-toggle-row > input { width: 18px; height: 18px; accent-color: #c0267e; }
+.settings-field.settings-toggle-row > div { min-width: 0; }
+.settings-field.settings-toggle-row > div > small { display: block; margin-top: 5px; }
+@media (max-width: 760px) {
+  .ayoo-help-icon { width: 30px; height: 30px; min-width: 30px; font-size: 18px; }
+  .ayoo-settings-tooltip { width: min(340px, calc(100vw - 20px)); }
+}

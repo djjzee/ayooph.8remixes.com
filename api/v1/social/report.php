@@ -1,0 +1,4 @@
+<?php
+declare(strict_types=1);require_once __DIR__ . '/_social.php';
+if(($_SERVER['REQUEST_METHOD']??'')!=='POST') ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);$pdo=ayooDb();$u=ayooSocialCustomer($pdo);$in=ayooInput();$type=(string)($in['target_type']??'post');$reason=trim((string)($in['reason']??'Inappropriate content'));if(!in_array($type,['post','comment'],true)) ayooJson(['success'=>false,'message'=>'Invalid report target.'],422);$postId=$type==='post'?(int)($in['post_id']??0):null;$commentId=$type==='comment'?(int)($in['comment_id']??0):null;
+$pdo->prepare('INSERT INTO social_reports(reporter_user_id,target_type,post_id,comment_id,reason) VALUES(?,?,?,?,?)')->execute([(int)$u['id'],$type,$postId,$commentId,$reason]);ayooJson(['success'=>true,'message'=>'Report sent to AYOO.']);

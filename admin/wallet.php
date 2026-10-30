@@ -1,0 +1,53 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/_stage2.php';
+require_once __DIR__.'/_sidebar.php';
+$admin=requireAdminPermission('finance.manage');$pdo=adminDb();
+require_once dirname(__DIR__).'/api/v1/_phase6_settlement.php';
+require_once dirname(__DIR__).'/api/v1/wallet/_common.php';
+// _common.php uses the API bootstrap, whose default-src 'none' policy is correct
+// for JSON but would block every stylesheet and image on this HTML admin page.
+header_remove('Content-Security-Policy');
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'");
+header('Content-Type: text/html; charset=utf-8');$message='';$error='';
+if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
+ verifyCsrf();
+ try{
+  ayooWalletAssertReady($pdo);$action=(string)($_POST['wallet_action']??'');
+  if($action==='source'){
+   $number=trim((string)($_POST['number']??''));$name=trim((string)($_POST['name']??''));$bic=trim((string)($_POST['bic']??''));
+   if(!preg_match('/^[A-Za-z0-9-]{5,96}$/D',$number)||$name===''||mb_strlen($name)>160||!preg_match('/^[A-Z0-9]{8,11}$/D',$bic))throw new RuntimeException('Enter the source account number, account name and BIC exactly as payment provider provisioned them.');
+   $pdo->prepare("INSERT INTO ayoo_wallet_meta(meta_key,meta_value) VALUES('source_account',?) ON DUPLICATE KEY UPDATE meta_value=VALUES(meta_value)")->execute([json_encode(['number'=>$number,'name'=>$name,'bic'=>$bic])]);$message='AYOO source wallet saved for payment provider '.strtoupper(ayooPaymentMode()).'.';
+   adminAudit($pdo,(int)$admin['id'],'wallet.source','wallet',0,['payment_mode'=>ayooPaymentMode(),'last4'=>substr($number,-4)]);
+  }else{
+   if(!adminHasPermission('payouts.manage',$admin))throw new RuntimeException('Payout management permission is required.');
+   $id=(int)($_POST['withdrawal_id']??0);
+   if($action==='send'){ayooWalletDispatchWithdrawal($pdo,$id,(int)$admin['id']);$message='Withdrawal sent to payment provider. Status is confirmed by reconciliation.';}
+   elseif($action==='check'){ayooWalletReconcileWithdrawal($pdo,$id);$message='Withdrawal status reconciled with payment provider.';}
+   elseif($action==='bind'){
+    $tid=trim((string)($_POST['transfer_id']??''));if(!preg_match('/^[A-Za-z0-9_]+$/D',$tid))throw new RuntimeException('Enter the transfer ID from payment provider.');
+    $st=$pdo->prepare('SELECT * FROM ayoo_wallet_withdrawals WHERE id=?');$st->execute([$id]);$w=$st->fetch();if(!$w||$w['status']!=='dispatching')throw new RuntimeException('Only an ambiguous transfer needs manual reconciliation.');
+    $json=ayooPaymongoApi('GET','/v2/transfers/'.rawurlencode($tid));$t=$json['data']['attributes']??$json['data']??[];
+    if(($t['reference_number']??'')!==$w['reference']||(int)($t['amount']??0)!==(int)$w['amount_cents'])throw new RuntimeException('That payment provider transfer does not match this withdrawal.');
+    $pdo->prepare("UPDATE ayoo_wallet_withdrawals SET transfer_id=?,status='pending' WHERE id=? AND status='dispatching'")->execute([$tid,$id]);ayooWalletReconcileWithdrawal($pdo,$id);$message='Transfer matched and reconciled.';
+   }elseif($action==='reject'){
+    $pdo->beginTransaction();$st=$pdo->prepare('SELECT * FROM ayoo_wallet_withdrawals WHERE id=? FOR UPDATE');$st->execute([$id]);$w=$st->fetch();if(!$w||$w['status']!=='requested')throw new RuntimeException('Only unsent withdrawal requests can be rejected.');
+    ayooWalletPost($pdo,'withdrawal-refund:'.$id,['user:'.$w['user_id']=>(int)$w['amount_cents'],'system:withdrawals'=>-(int)$w['amount_cents']],'Withdrawal rejected · balance released');$pdo->prepare("UPDATE ayoo_wallet_withdrawals SET status='rejected',reviewed_by=? WHERE id=?")->execute([(int)$admin['id'],$id]);$pdo->commit();$message='Withdrawal rejected and balance returned.';
+   }else throw new RuntimeException('Unknown wallet action.');
+   adminAudit($pdo,(int)$admin['id'],'wallet.'.$action,'wallet_withdrawal',$id,[]);
+  }
+ }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();$error=$e->getMessage();}
+}
+$ready=ayooWalletReady($pdo);$source=[];$rows=[];$sum=0;$fees=0;
+if($ready){$mode=ayooFinancialLivemode();$source=json_decode((string)$pdo->query("SELECT meta_value FROM ayoo_wallet_meta WHERE meta_key='source_account'")->fetchColumn(),true)?:[];$st=$pdo->prepare('SELECT w.*,u.name user_name FROM ayoo_wallet_withdrawals w JOIN users u ON u.id=w.user_id WHERE w.livemode=? ORDER BY w.id DESC LIMIT 150');$st->execute([$mode]);$rows=$st->fetchAll();$st=$pdo->prepare('SELECT COALESCE(SUM(e.amount_cents),0) FROM ayoo_wallet_entries e JOIN ayoo_wallet_events ev ON ev.id=e.event_id WHERE ev.livemode=?');$st->execute([$mode]);$sum=(int)$st->fetchColumn();$st=$pdo->prepare("SELECT COALESCE(SUM(e.amount_cents),0) FROM ayoo_wallet_entries e JOIN ayoo_wallet_events ev ON ev.id=e.event_id JOIN ayoo_wallet_accounts a ON a.id=e.account_id WHERE ev.livemode=? AND a.account_key='system:fees'");$st->execute([$mode]);$fees=-(int)$st->fetchColumn();}
+function walletAdminMoney(int $cents): string{return '₱'.number_format($cents/100,2);}
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Pay · Admin</title><link rel="stylesheet" href="assets/admin.css?v=24"><link rel="stylesheet" href="../wallet/wallet.css?v=2"><style>body{background:#f6f3f8;color:#231929}.wallet-shell{max-width:1180px;margin:0 auto;padding:28px 20px}.wallet-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}.wallet-header img{width:132px;max-height:52px;object-fit:contain}.wallet-header a{color:#a4007d;font-weight:800;text-decoration:none}.wallet-shell h1{font-size:clamp(30px,5vw,48px);margin:8px 0}.wallet-shell .panel,.wallet-shell .stat{background:#fff;color:#231929;border:1px solid #eadfea;box-shadow:0 12px 30px rgba(63,24,57,.07)}.wallet-shell .muted,.wallet-shell small{color:#685d6c}.wallet-shell input{color:#231929;background:#fff;border:1px solid #b9aebb}.wallet-shell table{min-width:820px}.wallet-shell th{color:#55495a}.wallet-shell td{color:#231929}.wallet-shell button{font-size:15px;font-weight:800}.notice.error{background:#fff0f0;color:#a21b1b}@media(max-width:640px){.wallet-shell{padding:18px 12px}.wallet-header img{width:105px}}</style></head><body><div class="app-shell">
+<?=adminSidebar($admin,'wallet',[],adminRbacReady($pdo))?>
+<div class="sidebar-scrim" data-menu-close></div>
+<main class="main ayoo-main wallet-admin-page">
+  <header class="topbar ayoo-topbar"><button class="menu-btn" type="button" data-menu aria-label="Buksan ang admin menu" aria-controls="sidebar" aria-expanded="false">☰</button><div class="topbar-title"><span class="top-kicker">MONEY &amp; PAYOUTS</span></div></header>
+  <div class="wallet-shell"><header class="wallet-header"><a href="index.php"><img src="assets/ayoo-logo-full.webp" alt="AYOO"></a><a href="index.php">← Admin dashboard</a></header><span class="eyebrow">PRODUCTION DATA · PAYMENTS <?=e(strtoupper(ayooPaymentMode()))?></span><h1>AYOO Pay</h1><p class="muted">Manage wallet withdrawals and reconcile every payment provider transfer. AYOO covers the processing fee; money is marked paid only after provider confirmation.</p><?php if($message):?><div class="notice"><?=e($message)?></div><?php endif;?><?php if($error):?><div class="notice error"><?=e($error)?></div><?php endif;?><?php if(!$ready):?><div class="notice error">AYOO Pay tables are unavailable. Import database/027_ayoo_wallet.sql, then reload this page.</div><?php else:?><div class="stats-grid"><div class="stat"><small>Ledger check · should be ₱0.00</small><strong><?=walletAdminMoney($sum)?></strong></div><div class="stat"><small>Provider fees paid by AYOO</small><strong><?=walletAdminMoney($fees)?></strong></div><div class="stat"><small>Withdrawal requests</small><strong><?=count($rows)?></strong></div></div><form method="post" class="panel stack"><h2>payment provider source account</h2><p class="muted">This is the AYOO disbursement account provisioned by payment provider. TEST and LIVE configurations remain separate; API keys belong in payment provider Settings.</p><input type="hidden" name="csrf" value="<?=csrfToken()?>"><input type="hidden" name="wallet_action" value="source"><div class="form-grid"><label>Account number<input name="number" value="<?=e((string)($source['number']??''))?>" required></label><label>Account name<input name="name" value="<?=e((string)($source['name']??''))?>" required></label><label>BIC<input name="bic" value="<?=e((string)($source['bic']??'PAEYPHM2XXX'))?>" required></label></div><button class="primary">Save source account</button></form><section class="panel"><h2>Withdrawal queue</h2><div class="table-wrap"><table class="history"><thead><tr><th>Account</th><th>Amount</th><th>Destination</th><th>Status</th><th>Actions</th></tr></thead><tbody><?php foreach($rows as $w):?><tr><td><?=e($w['user_name'])?><br><small><?=e($w['role'].' · '.$w['reference'])?></small></td><td><?=walletAdminMoney((int)$w['amount_cents'])?><br><small>User fee: ₱0.00</small></td><td><?=e($w['institution_name'].' · '.$w['provider'])?><br><?=e($w['account_name'])?><br>••••<?=e(substr($w['account_number'],-4))?></td><td><?=e($w['status'])?><br><small><?=e((string)($w['error_message']??''))?></small></td><td><?php if(adminHasPermission('payouts.manage',$admin)):?><?php foreach($w['status']==='requested'?['send'=>'Approve & send','reject'=>'Reject & release']:(!empty($w['transfer_id'])&&$w['status']==='pending'?['check'=>'Check payment provider']:[]) as $action=>$label):?><form method="post" style="margin-bottom:8px"><input type="hidden" name="csrf" value="<?=csrfToken()?>"><input type="hidden" name="wallet_action" value="<?=e($action)?>"><input type="hidden" name="withdrawal_id" value="<?=$w['id']?>"><button class="secondary"><?=e($label)?></button></form><?php endforeach;?><?php if($w['status']==='dispatching'&&empty($w['transfer_id'])):?><form method="post"><input type="hidden" name="csrf" value="<?=csrfToken()?>"><input type="hidden" name="wallet_action" value="bind"><input type="hidden" name="withdrawal_id" value="<?=$w['id']?>"><label>payment provider transfer ID<input name="transfer_id" required></label><button class="secondary">Match & reconcile</button></form><?php endif;?><?php endif;?></td></tr><?php endforeach;?></tbody></table><?php if(!$rows):?><p class="muted">No wallet withdrawal requests yet.</p><?php endif;?></div></section><?php endif;?></div>
+</main>
+</div>
+<script src="assets/admin.js?v=24"></script>
+</body></html>

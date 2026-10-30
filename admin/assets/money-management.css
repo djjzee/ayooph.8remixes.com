@@ -1,0 +1,169 @@
+/* AYOO Money Management v3 · tables-first, English, slightly smaller regular-weight interface. */
+.mt-main{min-width:0;color:#282433;font-size:15px;line-height:1.5}
+.mt-main *{box-sizing:border-box}
+.mt-main h1,.mt-main h2,.mt-main h3,.mt-main p,.mt-main strong,.mt-main b,.mt-main label,.mt-main th,.mt-main td,.mt-main small,.mt-main a,.mt-main button{font-weight:400!important}
+.mt-main .topbar-title h1{font-size:27px;line-height:1.3;color:#242032}
+.mt-main .topbar-title p{font-size:15px;line-height:1.45;color:#706a7b;margin:5px 0 0}
+.mt-main .topbar-kicker{font-size:13px;color:#9b3c8b;letter-spacing:.045em}
+.mt-tabs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 0 16px;margin:7px 0 16px;border-bottom:1px solid #eee2ed}
+.mt-tab{display:inline-flex;min-height:46px;align-items:center;justify-content:center;padding:9px 20px;background:#fff;color:#615569;border:1px solid #eadfe9;border-radius:10px;text-decoration:none;font-size:15px;transition:.15s}
+.mt-tab:hover{background:#fff4fc;border-color:#e4b4db;color:#912579}.mt-tab.is-active{background:#932780;color:#fff;border-color:#932780}
+.mt-panel{background:#fff;border:1px solid #eae5ec;border-radius:16px;padding:22px;box-shadow:0 6px 21px rgba(54,32,65,.055);min-width:0}
+.mt-section-top{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin:0 0 21px}
+.mt-section-top h2{font-size:23px;color:#30283a;margin:0 0 6px}.mt-section-top p{max-width:1000px;font-size:14px;color:#6e6976;margin:0;line-height:1.55}
+.mt-env{display:inline-flex;white-space:nowrap;align-items:center;padding:6px 12px;background:#faf2fa;border:1px solid #eadae9;color:#7e3a76;border-radius:20px;font-size:12px;letter-spacing:.02em}
+.mt-env.test{background:#fff4db;color:#8a650c;border-color:#f1dcad}
+.mt-toolbar{display:flex;gap:11px;flex-wrap:wrap;align-items:flex-end;padding:16px;background:#faf8fb;border:1px solid #eee7ef;border-radius:12px;margin-bottom:16px}
+.mt-field{display:flex;flex-direction:column;gap:5px;font-size:13px;color:#665d6d;min-width:138px}.mt-field.mt-search{flex:1 1 240px;max-width:360px}.mt-field.mt-rows{min-width:90px}
+.mt-field input,.mt-field select{min-height:44px;min-width:0;width:100%;background:#fff;border:1px solid #d9d0da;color:#282131;border-radius:9px;padding:8px 11px;outline:none;font-size:15px;font-weight:400}
+.mt-field input:focus,.mt-field select:focus{border-color:#a13990;box-shadow:0 0 0 3px #93278019}
+.mt-btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;gap:5px;min-height:44px;border:1px solid #963184;border-radius:9px;padding:9px 14px;cursor:pointer;background:#fff;color:#91247b!important;white-space:nowrap;line-height:1.25;font-size:14px;font-weight:400!important}
+.mt-btn:hover{filter:brightness(.96)}.mt-primary,.mt-send{color:#fff!important;background:#902a7e;border-color:#902a7e}.mt-send{padding:9px 12px;min-height:38px;font-size:13px}
+.mt-table-count,.mt-table-footer{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap;align-items:center;font-size:13px;color:#746b7c;margin:13px 0}.mt-table-footer{margin:16px 0 0}.mt-table-footer div{display:flex;gap:8px}
+.mt-table-wrap{width:100%;max-width:100%;overflow:auto;border-radius:10px;border:1px solid #e7dfe8;scrollbar-color:#d3c2d0 #f7f4f7}
+.mt-table-wrap:focus{outline:2px solid #b781aa;outline-offset:2px}
+.mt-table{border-collapse:separate;border-spacing:0;width:100%;min-width:1340px;background:#fff;font-variant-numeric:tabular-nums}
+.mt-table th,.mt-table td{padding:15px 14px;font-size:14px;text-align:left;vertical-align:middle;border-bottom:1px solid #f0eaf0;white-space:nowrap;text-transform:none;letter-spacing:normal;font-weight:400!important;color:#403849}
+.mt-table thead th{position:sticky;top:0;z-index:2;background:#f8f3f9;color:#594a5f;line-height:1.35}
+.mt-table th small{display:block;font-size:12px;color:#82758a;margin-top:3px;white-space:nowrap;text-transform:none}
+.mt-table th:first-child,.mt-table td:first-child{position:sticky;left:0;z-index:1;background:#fff;min-width:190px;border-right:1px solid #f0eaf0}
+.mt-table thead th:first-child{z-index:3;background:#f8f3f9}
+.mt-table tbody tr:hover td,.mt-table tbody tr:hover td:first-child{background:#fcf7fc}
+.mt-table tbody tr:last-child td{border-bottom:0}
+.mt-table td.num,.mt-table th.num{text-align:right;white-space:nowrap}.mt-table .mt-net{color:#7a2771;font-size:15px}
+.mt-table td.mt-name{white-space:normal;min-width:220px;max-width:280px;overflow-wrap:anywhere;color:#292333}
+.mt-table td small{display:block;margin-top:5px;color:#837989;font-size:12px;max-width:none;overflow:visible;white-space:normal;text-overflow:clip}
+.mt-table .mt-action-col{min-width:148px}.mt-table .mt-no-data{text-align:center;padding:44px 20px;color:#766e7a}
+.mt-tag{display:inline-flex;padding:5px 11px;max-width:180px;border-radius:20px;white-space:normal;line-height:1.35;font-size:13px;border:1px solid #e6e0e7;background:#f8f6f9;color:#65606e}
+.mt-tag.good{color:#16634d;background:#e6f6ef;border-color:#bfe7d5}.mt-disabled{color:#99919d;font-size:13px}.mt-link{font-size:14px;color:#91267b;text-decoration:underline;text-underline-offset:3px}
+.mt-table form{margin:0}
+.mt-note{margin-top:17px;border-left:3px solid #bc74a8;background:#faf7fb;border-radius:8px;padding:14px 17px;display:flex;align-items:flex-start;gap:12px;color:#62536b;font-size:14px}
+.mt-note>span{font-size:21px;line-height:1}.mt-note p{margin:0;line-height:1.6}
+.mt-tools{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.mt-warning{border:1px solid #f0d9a9;background:#fff8eb;border-radius:9px;padding:11px 15px;color:#805f23;font-size:14px;margin:9px 0}
+.mt-end{margin:15px 0 0;font-size:13px;color:#82798a}
+@media(max-width:940px){.mt-panel{padding:14px}.mt-toolbar{padding:12px}.mt-tabs{gap:7px}.mt-tab{flex:1 1 130px;padding:8px 12px}}
+@media(max-width:680px){.mt-main .topbar-title h1{font-size:23px}.mt-field,.mt-field.mt-search{flex:1 1 135px;max-width:none}.mt-toolbar>.mt-btn{flex:1 1 150px}.mt-table th,.mt-table td{padding:12px;font-size:14px}.mt-section-top h2{font-size:21px}}
+
+.mt-flash{padding:12px 16px;margin:0 0 14px;background:#e9f7f1;border:1px solid #b8e4cb;color:#1c6048;border-radius:10px;font-size:15px}.mt-flash.danger{background:#fff0f0;border-color:#f0c7c7;color:#9a3232}
+
+/* AYOO Professional Money Management v5: table-first, compact, regular-weight. */
+.mt-safety{display:flex;align-items:center;gap:13px;flex-wrap:wrap;padding:11px 14px;margin:4px 0 16px;border:1px solid #edd2db;background:#fff7fa;border-radius:11px;color:#704e60;font-size:13px}
+.mt-safety span{white-space:nowrap;letter-spacing:.035em;border:1px solid #e2a8bc;background:#fce9ef;color:#943d65;border-radius:20px;padding:4px 10px;font-size:12px}
+.mt-safety p{margin:0;flex:1 1 270px;line-height:1.5}
+.mt-safety.is-test{background:#fff8e7;border-color:#edddab;color:#775b20}
+.mt-safety.is-test span{background:#fff0bf;border-color:#e8cd82;color:#715219}
+.mt-main .mt-tabs{padding-bottom:14px;margin:0 0 17px;gap:7px}
+.mt-main .mt-tab{font-size:14px;min-height:42px;padding:8px 17px}
+.mt-main .mt-panel{padding:18px}
+.mt-main .mt-section-top h2{font-size:21px}
+.mt-main .mt-table{min-width:1220px}
+.mt-main .mt-table td,.mt-main .mt-table th{font-size:13px;padding:12px 13px}
+.mt-main .mt-table th small,.mt-main .mt-table td small{font-size:11px}
+.mt-main .mt-table td.mt-name{min-width:202px}
+.mt-main .mt-table td.mt-name>a{color:#502e64;text-decoration:underline;text-decoration-color:#ccb0d1;text-underline-offset:3px}
+.mt-main .mt-table .mt-net{font-size:14px}
+.mt-main .mt-field input,.mt-main .mt-field select{font-size:14px;min-height:40px}
+.mt-main .mt-btn{font-size:13px;min-height:39px}
+.mt-details{margin-top:20px;padding:16px;border-radius:12px;border:1px solid #e6dce8;background:#fefcff}
+.mt-details-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:13px}
+.mt-details-header h3{margin:0 0 4px;font-size:17px;color:#3d3144;font-weight:400}
+.mt-details-header p{margin:0;color:#786d80;font-size:12px;line-height:1.5}
+.mt-main .mt-detail-table{min-width:750px}
+.mt-main .mt-short-table{min-width:750px}
+.mt-inline-notice{margin:0 0 12px;padding:9px 12px;background:#f7f3fa;border:1px solid #e4dbe7;border-radius:8px;font-size:13px;color:#67566e}
+.mt-inline-notice a{color:#923281;text-underline-offset:3px}
+.mt-main .mt-tag{font-size:11px;padding:4px 9px}
+.mt-main .mt-warning{font-size:13px}
+.mt-main .mt-note{font-size:13px}
+@media(max-width:680px){.mt-main .mt-panel{padding:11px}.mt-main .mt-details{padding:11px}.mt-main .mt-tab{flex:1 1 120px;font-size:13px}.mt-main .mt-table td,.mt-main .mt-table th{padding:10px 11px}.mt-safety{align-items:flex-start}}
+.mt-sop{display:flex;flex-wrap:wrap;gap:7px;margin:11px 0 18px}
+.mt-sop span{font-size:12px;color:#68596d;background:#faf5fb;border:1px solid #e7dce8;border-radius:8px;padding:8px 11px;white-space:normal}
+
+/* AYOO Money Management v6 — compact type, flat buttons, light data tables.
+   CSS ONLY. Scoped to this page so other Admin screens and payout handlers stay unchanged. */
+.mt-main{font-size:13px;line-height:1.42}
+.mt-main .topbar-title h1{font-size:24px;line-height:1.25}
+.mt-main .topbar-title p{font-size:12px}
+.mt-main .topbar-kicker{font-size:11px}
+.mt-main .mt-section-top h2{font-size:18px}
+.mt-main .mt-section-top p{font-size:12px;line-height:1.45}
+.mt-main .mt-details-header h3{font-size:15px}
+.mt-main .mt-details-header p{font-size:11px}
+.mt-main .mt-tab{font-size:12px;min-height:36px;padding:7px 13px}
+.mt-main .mt-field{font-size:11px}
+.mt-main .mt-field input,.mt-main .mt-field select{font-size:12px;min-height:35px;padding:6px 9px}
+.mt-main .mt-btn{font-size:12px;min-height:35px;padding:7px 11px}
+.mt-main .mt-btn.mt-send{font-size:11px;min-height:32px;padding:6px 9px}
+.mt-main .mt-table-count,.mt-main .mt-table-footer,.mt-main .mt-end{font-size:11px}
+.mt-main .mt-table th,.mt-main .mt-table td{font-size:12px;padding:10px 11px;line-height:1.4}
+.mt-main .mt-table th small,.mt-main .mt-table td small{font-size:10px;line-height:1.4}
+.mt-main .mt-table .mt-net{font-size:12px}
+.mt-main .mt-table td.mt-name{min-width:188px}
+.mt-main .mt-tag{font-size:10px;padding:3px 7px}
+.mt-main .mt-link,.mt-main .mt-disabled{font-size:11px}
+.mt-main .mt-env,.mt-main .mt-safety,.mt-main .mt-inline-notice,.mt-main .mt-sop span,.mt-main .mt-flash{font-size:11px}
+.mt-main .mt-safety span{font-size:10px}
+.mt-main .mt-warning,.mt-main .mt-note{font-size:11px}
+.mt-main .mt-note>span{font-size:17px}
+
+/* Square corners on ALL clickable controls in this finance page, including tabs and the mobile menu. */
+.mt-main button,.mt-main input[type=button],.mt-main input[type=submit],
+.mt-main input[type=reset],.mt-main .mt-tab,.mt-main .mt-btn,
+.mt-main a.mt-btn,.mt-main .menu-btn{border-radius:0!important}
+
+/* Light data tables: lavender header, soft blue alternate rows, pale rose hover.
+   Sticky first column follows the row background, never a mismatched white strip. */
+.mt-main .mt-table-wrap{border:1px solid #dcd9e8}
+.mt-main .mt-table{background:#fff;border-spacing:0}
+.mt-main .mt-table thead th,
+.mt-main .mt-table thead th:first-child{background:#f0e8f7;color:#40344e;border-bottom:1px solid #d7c8e3}
+.mt-main .mt-table thead th:not(:last-child){border-right:1px solid #e4d9ec}
+.mt-main .mt-table tbody tr:nth-child(odd) td,
+.mt-main .mt-table tbody tr:nth-child(odd) td:first-child{background:#fffdfd}
+.mt-main .mt-table tbody tr:nth-child(even) td,
+.mt-main .mt-table tbody tr:nth-child(even) td:first-child{background:#f2f7ff}
+.mt-main .mt-table tbody tr:hover td,
+.mt-main .mt-table tbody tr:hover td:first-child{background:#fff0f7}
+.mt-main .mt-table tbody td{border-bottom:1px solid #e7e6ee;color:#382f40}
+.mt-main .mt-table tbody td:first-child{border-right:1px solid #deddea}
+.mt-main .mt-table tbody tr:last-child td{border-bottom:0}
+.mt-main .mt-table td.mt-name a{color:#73376c}
+.mt-main .mt-table .mt-net{color:#742c70}
+.mt-main .mt-table tbody .mt-no-data{background:#fffdfd}
+@media(max-width:680px){
+  .mt-main .topbar-title h1{font-size:22px}
+  .mt-main .mt-section-top h2{font-size:17px}
+  .mt-main .mt-tab{font-size:12px;min-height:35px;padding:6px 10px}
+  .mt-main .mt-table th,.mt-main .mt-table td{font-size:12px;padding:9px 10px}
+}
+
+/* v7 account-level finance drilldown – compact, square controls, same pastel table system. */
+.mt-main .mt-drill{background:#fff;border-radius:0;padding:15px;margin:2px 0 16px;border-color:#dedce8}
+.mt-main .mt-drill-heading{padding:0 0 12px;border-bottom:1px solid #e3dfea}
+.mt-main .mt-crumb{font-size:11px;color:#847b8d;margin:0 0 7px}
+.mt-main .mt-crumb a{color:#764072;text-decoration:underline;text-underline-offset:2px}
+.mt-main .mt-crumb span{padding:0 5px;color:#aea4b4}
+.mt-main .mt-drill-heading h3{font-size:17px;color:#352c3b}
+.mt-main .mt-subhead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;margin:18px 0 9px}
+.mt-main .mt-subhead h4{font-size:13px;font-weight:400;margin:0;color:#4b3450}
+.mt-main .mt-subhead p{font-size:11px;color:#777182;margin:0;line-height:1.45}
+.mt-main .mt-drill-table{min-width:880px}
+.mt-main .mt-drill-table .mt-wrap-cell{min-width:190px;max-width:330px;white-space:normal;overflow-wrap:anywhere}
+.mt-main .mt-drill-table .mt-item-name{min-width:200px;max-width:340px;white-space:normal;overflow-wrap:anywhere}
+.mt-main .mt-small-note{font-size:11px;color:#775d7c;margin:9px 0 0}
+.mt-main .mt-drill .mt-table th:first-child,.mt-main .mt-drill .mt-table td:first-child{min-width:120px}
+@media(max-width:680px){.mt-main .mt-drill{padding:10px}.mt-main .mt-subhead{display:block}.mt-main .mt-subhead p{margin-top:4px}}
+
+
+/* v8 account-visibility switch. Only affects the Finance & Operations table filter. */
+.mt-main .mt-account-toggle{display:inline-flex;align-items:center;gap:9px;min-height:35px;padding:4px 9px;border:1px solid #ded8e7;background:#f8f6fc;color:#50485b;cursor:pointer;font-size:11px;font-weight:400!important;white-space:nowrap;user-select:none;border-radius:0!important;align-self:end}
+.mt-main .mt-account-toggle input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.mt-main .mt-toggle-track{width:32px;height:18px;flex:none;display:inline-block;border:1px solid #a49eb2;background:#e7e5ed;position:relative;border-radius:0!important;transition:background .12s ease}
+.mt-main .mt-toggle-track::before{content:"";width:12px;height:12px;position:absolute;top:2px;left:2px;background:#fff;border:1px solid #aeabb6;transition:transform .12s ease}
+.mt-main .mt-account-toggle input:checked+.mt-toggle-track{background:#9b5a92;border-color:#8a487f}
+.mt-main .mt-account-toggle input:checked+.mt-toggle-track::before{transform:translateX(14px);border-color:#f1e6f1}
+.mt-main .mt-account-toggle input:focus-visible+.mt-toggle-track{outline:2px solid #672259;outline-offset:3px}
+.mt-main .mt-account-toggle:hover{background:#f1edf8}
+.mt-main .mt-no-activity{display:inline-block;margin-left:7px;padding:1px 5px;color:#716579;background:#f1edf4;border:1px solid #e2dce8;font-size:10px;font-weight:400!important}
+@media(max-width:680px){.mt-main .mt-account-toggle{min-height:35px}}

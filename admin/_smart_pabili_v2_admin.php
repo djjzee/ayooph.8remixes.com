@@ -1,0 +1,35 @@
+<?php
+declare(strict_types=1);
+
+function adminSpV2Action(PDO $pdo,array $admin,array $in):void {
+ if(!ayooSpV2Ready($pdo))throw new RuntimeException('Apply the Shop & Deliver V2 SQL update first.');
+ $action=(string)($in['action']??'');$actor=(int)$admin['id'];$pdo->beginTransaction();
+ try{
+  if($action==='v2_settings'){
+   $markup=(int)round((float)($in['markup_percent']??20)*100);$absorb=ayooSpCents($in['absorb_variance']??0);$major=ayooSpCents($in['major_variance']??0);$float=!empty($in['purchase_float_enabled'])?1:0;
+   if($markup<0||$markup>10000||$major<$absorb)throw new RuntimeException('Enter valid markup and variance amounts.');
+   $pdo->prepare('UPDATE ayoo_sp_v2_settings SET markup_basis_points=?,absorb_variance_cents=?,major_variance_cents=?,purchase_float_enabled=?,revision=revision+1,updated_by=? WHERE livemode=?')->execute([$markup,$absorb,$major,$float,$actor,ayooFinancialLivemode()]);
+  }elseif(in_array($action,['v2_float_credit','v2_float_freeze'],true)){
+   $rider=(int)($in['rider_id']??0);$q=$pdo->prepare('SELECT id FROM riders WHERE id=? FOR UPDATE');$q->execute([$rider]);if(!$q->fetchColumn())throw new RuntimeException('Rider not found.');
+   $q=$pdo->prepare('SELECT * FROM ayoo_sp_purchase_float_accounts WHERE rider_id=? AND livemode=? FOR UPDATE');$q->execute([$rider,ayooFinancialLivemode()]);$old=$q->fetch(PDO::FETCH_ASSOC);
+   if($action==='v2_float_credit'){
+    $amount=ayooSpCents($in['amount']??null);$limit=ayooSpCents($in['limit']??null);if($amount<1||$limit<1)throw new RuntimeException('Enter the confirmed Float credit and per-purchase limit.');
+    $pdo->prepare("INSERT INTO ayoo_sp_purchase_float_accounts(rider_id,livemode,balance_cents,authorized_limit_cents,status,updated_by) VALUES(?,?,?,?,'active',?) ON DUPLICATE KEY UPDATE balance_cents=balance_cents+VALUES(balance_cents),authorized_limit_cents=VALUES(authorized_limit_cents),status='active',revision=revision+1,updated_by=VALUES(updated_by)")->execute([$rider,ayooFinancialLivemode(),$amount,$limit,$actor]);
+    $request='ADMIN-FLOAT-'.bin2hex(random_bytes(16));$pdo->prepare("INSERT INTO ayoo_sp_purchase_float_transactions(order_id,rider_id,livemode,amount_cents,type,status,request_key,reference,actor_user_id) VALUES(0,?,?,?,'credit','recorded',?,?,?)")->execute([$rider,ayooFinancialLivemode(),$amount,$request,mb_substr(trim((string)($in['reference']??'')),0,120),$actor]);
+   }else{$pdo->prepare("UPDATE ayoo_sp_purchase_float_accounts SET status='frozen',revision=revision+1,updated_by=? WHERE rider_id=? AND livemode=?")->execute([$actor,$rider,ayooFinancialLivemode()]);}
+  }else throw new RuntimeException('Unknown Shop & Deliver setting.');
+  $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,entity_id,details_json,ip_address) VALUES(?,?,?,?,?,?)')->execute([$actor,$action,'purchase_float',isset($rider)?$rider:null,json_encode(['livemode'=>ayooFinancialLivemode(),'amount'=>$in['amount']??null,'reference'=>$in['reference']??null],JSON_THROW_ON_ERROR),$_SERVER['REMOTE_ADDR']??'']);
+  $pdo->commit();
+ }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+}
+
+function adminSpV2Panel(PDO $pdo):void {
+ if(!ayooSpV2Ready($pdo)){echo '<section class="panel"><h2>Shop &amp; Deliver V2</h2><p>Import AYOO_SHOP_DELIVER_V2_2026-10-26.sql.</p></section>';return;}
+ $cfg=ayooSpV2Settings($pdo);$accounts=$pdo->query('SELECT a.*,u.name FROM ayoo_sp_purchase_float_accounts a JOIN riders r ON r.id=a.rider_id JOIN users u ON u.id=r.user_id WHERE a.livemode='.ayooFinancialLivemode().' ORDER BY a.updated_at_utc DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC);
+ $attempts=$pdo->query("SELECT a.id,a.order_id,a.status,a.amount_cents,a.fee_cents,a.reference_number,a.provider_status,a.created_at_utc FROM ayoo_sp_v3_attempts a WHERE a.livemode=".ayooFinancialLivemode()." ORDER BY a.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+ ?>
+ <section class="panel"><h2>Shop &amp; Deliver pricing</h2><p>Markup is calculated once from the actual cashier total. A small configured difference may be absorbed by AYOO; larger unfunded differences stay blocked.</p><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="v2_settings"><label>Markup (%)<input type="number" name="markup_percent" min="0" max="100" step="0.01" value="<?=e(number_format((int)$cfg['markup_basis_points']/100,2,'.',''))?>" required></label><label>AYOO absorbs up to (₱)<input type="number" name="absorb_variance" min="0" step="0.01" value="<?=e(number_format((int)$cfg['absorb_variance_cents']/100,2,'.',''))?>" required></label><label>Major difference warning (₱)<input type="number" name="major_variance" min="0" step="0.01" value="<?=e(number_format((int)$cfg['major_variance_cents']/100,2,'.',''))?>" required></label><label><input type="checkbox" name="purchase_float_enabled" value="1" <?=!empty($cfg['purchase_float_enabled'])?'checked':''?>> Allow authorized Purchase Float backup</label><button class="btn primary">Save settings</button></form></section>
+ <section class="panel"><h2>Purchase Float</h2><p>Separate from COD allocation and rider earnings. Credit only confirmed company funds.</p><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="v2_float_credit"><label>Rider ID<input type="number" name="rider_id" min="1" required></label><label>Confirmed credit (₱)<input type="number" name="amount" min="0.01" step="0.01" required></label><label>Per-purchase limit (₱)<input type="number" name="limit" min="0.01" step="0.01" required></label><label>Funding reference<input name="reference" maxlength="120" required></label><button class="btn primary">Credit Purchase Float</button></form><div style="overflow:auto"><table><thead><tr><th>Rider</th><th>Balance / limit</th><th>Status</th><th></th></tr></thead><tbody><?php foreach($accounts as $a):?><tr><td><?=e($a['name'].' · '.$a['rider_id'])?></td><td>₱<?=number_format((int)$a['balance_cents']/100,2)?> / ₱<?=number_format((int)$a['authorized_limit_cents']/100,2)?></td><td><?=e($a['status'])?></td><td><?php if($a['status']==='active'):?><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="v2_float_freeze"><input type="hidden" name="rider_id" value="<?=(int)$a['rider_id']?>"><button class="btn danger">Freeze</button></form><?php endif;?></td></tr><?php endforeach;?></tbody></table></div></section>
+ <section class="panel"><h2>QR reconciliation monitor</h2><p>Pending or unknown payments remain locked and must never be resent.</p><div style="overflow:auto"><table><thead><tr><th>Order / reference</th><th>Amount</th><th>Status</th><th>Provider</th><th>Time</th></tr></thead><tbody><?php foreach($attempts as $a):?><tr><td>#<?=(int)$a['order_id']?> · <?=e($a['reference_number'])?></td><td>₱<?=number_format((int)$a['amount_cents']/100,2)?></td><td><?=e($a['status'])?></td><td><?=e((string)$a['provider_status'])?></td><td><?=e($a['created_at_utc'])?> UTC</td></tr><?php endforeach;?></tbody></table></div></section>
+ <?php
+}

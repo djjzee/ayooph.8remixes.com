@@ -1,0 +1,6 @@
+<?php
+declare(strict_types=1);
+require_once dirname(__DIR__,2) . '/_bootstrap.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);
+$pdo=ayooDb();$user=ayooAuthUser($pdo);if(($user['role']??'')!=='customer')ayooJson(['success'=>false,'message'=>'Customer account required.'],403);$uid=(int)$user['id'];$id=(int)(ayooInput()['id']??0);if($id<=0)ayooJson(['success'=>false,'message'=>'Invalid address.'],422);
+try{$pdo->beginTransaction();$q=$pdo->prepare('SELECT is_default FROM user_addresses WHERE id=? AND user_id=? FOR UPDATE');$q->execute([$id,$uid]);$row=$q->fetch();if(!$row){$pdo->rollBack();ayooJson(['success'=>false,'message'=>'Address not found.'],404);} $pdo->prepare('DELETE FROM user_addresses WHERE id=? AND user_id=?')->execute([$id,$uid]);if((int)$row['is_default']===1){$n=$pdo->prepare('SELECT id FROM user_addresses WHERE user_id=? ORDER BY id ASC LIMIT 1');$n->execute([$uid]);$next=$n->fetchColumn();if($next!==false)$pdo->prepare('UPDATE user_addresses SET is_default=1 WHERE id=? AND user_id=?')->execute([(int)$next,$uid]);}$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();ayooJson(['success'=>false,'message'=>'Unable to delete address.'],500);}ayooJson(['success'=>true,'message'=>'Address deleted.']);

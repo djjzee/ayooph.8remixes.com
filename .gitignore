@@ -1,0 +1,48 @@
+.env
+.env.*
+!.env.example
+/vendor/
+*.log
+
+# AYOO production secrets and runtime data
+/.well-known/
+/config/
+/database/
+/uploads/
+/storage/
+
+# Environment and credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.keystore
+
+# Database dumps and backups
+*.sql
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+*.zip
+*.bak
+*.backup
+*.log
+
+# Generated catalog snapshots
+/admin/*snapshot*.json
+
+# Development caches
+/.git-old/
+/node_modules/
+/.idea/
+/.vscode/
+admin/apks/rider/ayoo-rider.apk
+admin/apks/rider/ayoo-rider.apk
+admin/apks/rider/ayoo-rider.apk
+release-packages/AyooRider-auto-earnings-COD-offset-2026-10-30.apk
+release-packages/AyooRider-final-COD-cashflow-2026-10-30.apk
+release-packages/AyooRider-pay-COD-balance-2026-10-30.apk
+admin/apks/rider/ayoo-rider.apk
+*.apk

@@ -1,0 +1,73 @@
+package __PACKAGE__.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import __PACKAGE__.core.config.AppEnvironment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Single-use wallet link; Android bearer tokens stay in API headers. */
+@Composable
+internal fun WalletLaunchButton(token: String?) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth()) {
+        OutlinedButton(enabled = !loading && !token.isNullOrBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
+            loading = true
+            error = null
+            scope.launch {
+                try {
+                    val destination = withContext(Dispatchers.IO) {
+                        val base = AppEnvironment.apiBaseUrl.trimEnd('/') + "/"
+                        val connection = URL(base + "wallet/handoff.php").openConnection() as HttpURLConnection
+                        try {
+                            connection.requestMethod = "POST"
+                            connection.connectTimeout = 15000
+                            connection.readTimeout = 30000
+                            connection.setRequestProperty("Authorization", "Bearer $token")
+                            connection.setRequestProperty("Content-Type", "application/json")
+                            if (!AppEnvironment.isProduction) connection.setRequestProperty("Host", "ayoo.test")
+                            connection.doOutput = true
+                            connection.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
+                            val status = connection.responseCode
+                            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                            val json = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
+                            if (status !in 200..299 || !json.optBoolean("success")) throw IllegalStateException(json.optString("message", "Unable to open AYOO Pay."))
+                            val returned = URL(json.getJSONObject("data").getString("url"))
+                            val api = URL(base)
+                            if (AppEnvironment.isProduction) {
+                                check(returned.protocol == "https" && returned.host == api.host) { "Invalid wallet destination." }
+                                returned.toString()
+                            } else {
+                                val prefix = api.path.substringBefore("/api/v1").ifBlank { "/ayoo" }
+                                URL(api.protocol, api.host, api.port, prefix + "/wallet/entry.php?" + returned.query).toString()
+                            }
+                        } finally { connection.disconnect() }
+                    }
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(destination)))
+                } catch (e: Exception) { error = e.message ?: "Unable to open AYOO Pay." }
+                finally { loading = false }
+            }
+        }) { Text(if (loading) "Opening wallet…" else "AYOO Pay · Top up & manage your balance") }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}

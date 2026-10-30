@@ -1,0 +1,50 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/_catalog.php';
+/** Caller authenticates; the optional vendor scope is always checked against the physical branch. */
+function ayooSoSaveBranchProduct(PDO $p,string $branchKey,int $assignment,array $input,int $actor,?int $vendorScope=null):void {
+    if(!$p->inTransaction())throw new LogicException('Branch catalog changes require a transaction.');
+    $q=$p->prepare('SELECT a.*,m.product_id,m.price_known master_price_known,b.vendor_id,b.model FROM ayoo_so_assignments a JOIN ayoo_so_products m ON m.id=a.master_id JOIN ayoo_so_branches b ON b.branch_key=a.branch_key WHERE a.id=? AND a.branch_key=? FOR UPDATE');$q->execute([$assignment,$branchKey]);$a=$q->fetch(PDO::FETCH_ASSOC);
+    if(!$a||($vendorScope!==null&&((int)$a['vendor_id']!==$vendorScope||$a['model']!=='partner_vendor')))throw new OutOfBoundsException('This product does not belong to your branch.');
+    if((int)($input['revision']??0)!==(int)$a['revision'])throw new RuntimeException('This branch product changed. Reload before saving.');
+    $availability=(string)($input['availability']??$a['availability']);if(!in_array($availability,['available','out_of_stock','hidden','not_sold'],true))throw new InvalidArgumentException('Choose a valid branch availability.');
+    $minor=$a['price_override_minor']===null?null:(int)$a['price_override_minor'];
+    if(array_key_exists('price',$input))$minor=ayooSoOverrideAmount($input['price'],false);
+    $config=ayooSoJson($a['configuration_overrides_json']);$detail=ayooCatalogDetail($p,(int)$a['product_id'],null,false);
+    $preserveInherited=!empty($input['preserve_inherited']);if($preserveInherited&&$a['price_override_minor']===null&&$minor===(int)round($detail['product']['price']*100))$minor=null;
+    foreach(['variant_prices','variant_status','option_prices','option_status','bundle_prices'] as $field)if(isset($input[$field])&&!is_array($input[$field]))throw new InvalidArgumentException('Invalid branch configuration override.');
+    $variants=[];$options=[];$components=[];$defaults=[];$statuses=[];
+    foreach($detail['variants'] as $v){$variants[$v['id']]=ayooSoVariantKey($v);$defaults['variant_prices'][$v['id']]=$v['price_minor'];$statuses['variant_status'][$v['id']]=$v['status'];}
+    foreach($detail['modifier_groups'] as $g)foreach($g['options'] as $o){$options[$o['id']]=ayooSoOptionKey($g['name'],$o['name']);$defaults['option_prices'][$o['id']]=$o['price_delta_minor'];$statuses['option_status'][$o['id']]=$o['status'];}
+    foreach($detail['bundle_groups'] as $g)foreach($g['components'] as $c){$components[$c['id']]=hash('sha256',json_encode([$g['name'],$c['product_name'],$c['variant_title']],JSON_UNESCAPED_UNICODE));$defaults['bundle_prices'][$c['id']]=$c['price_delta_minor'];}
+    foreach(['variant_prices'=>[$variants,'variants','price_minor',false],'option_prices'=>[$options,'options','price_delta_minor',true],'bundle_prices'=>[$components,'bundles','price_delta_minor',true]] as $field=>[$keys,$section,$priceField,$zero]){
+        foreach($input[$field]??[] as $id=>$value){if(!isset($keys[(int)$id]))throw new InvalidArgumentException('An override references another product configuration.');$key=$keys[(int)$id];$amount=ayooSoOverrideAmount($value,$zero);if($preserveInherited&&!isset($config[$section][$key][$priceField])&&$amount===$defaults[$field][(int)$id])$amount=null;if($amount===null)unset($config[$section][$key][$priceField]);else $config[$section][$key][$priceField]=$amount;}
+    }
+    foreach(['variant_status'=>[$variants,'variants'],'option_status'=>[$options,'options']] as $field=>[$keys,$section])foreach($input[$field]??[] as $id=>$value){if(!isset($keys[(int)$id])||!in_array($value,['inherit','active','unavailable'],true))throw new InvalidArgumentException('Invalid branch option availability.');$key=$keys[(int)$id];if($preserveInherited&&!isset($config[$section][$key]['status'])&&$value===$statuses[$field][(int)$id])$value='inherit';if($value==='inherit')unset($config[$section][$key]['status']);else $config[$section][$key]['status']=$value;}
+    $source=trim((string)($input['price_source']??''));if(mb_strlen($source)>1000)throw new InvalidArgumentException('Price review is too long.');
+    if($source!==''&&$source!==($config['price_review']['source']??''))$config['price_review']=['source'=>$source,'actor_id'=>$actor,'at_utc'=>gmdate('c')];
+    if($availability==='available'&&$detail['product']['service_type']==='pharmacy'&&$detail['product']['regulatory_status']!=='approved')throw new InvalidArgumentException('Admin compliance approval is required for this pharmacy product.');
+    $inventory=ayooSoUpdateLegacyInventory($p,$a,$input,$availability);
+    $config=ayooSoNormalizeOverrides($config);if(!$inventory&&$availability===$a['availability']&&$minor===($a['price_override_minor']===null?null:(int)$a['price_override_minor'])&&$config===ayooSoNormalizeOverrides(ayooSoJson($a['configuration_overrides_json'])))return;
+    $revision=ayooSoRevision($p);$p->prepare('UPDATE ayoo_so_assignments SET availability=?,price_override_minor=?,price_known=?,configuration_overrides_json=?,revision=? WHERE id=?')->execute([$availability,$minor,$minor!==null?1:0,json_encode($config,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$revision,$assignment]);
+    $p->prepare('UPDATE ayoo_pabili_catalog_stores SET revision=revision+1 WHERE branch_key=?')->execute([$branchKey]);
+    $p->prepare('INSERT INTO ayoo_brand_directory_audit(actor_id,action,branch_key,details_json) VALUES(?,?,?,?)')->execute([$actor,'organizer.branch_product.saved',$branchKey,json_encode(['assignment_id'=>$assignment,'vendor_scope'=>$vendorScope,'before'=>['price_override_minor'=>$a['price_override_minor'],'availability'=>$a['availability'],'configuration'=>ayooSoJson($a['configuration_overrides_json'])],'after'=>['price_override_minor'=>$minor,'availability'=>$availability,'configuration'=>$config],'inventory'=>$inventory,'revision'=>$revision],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+}
+function ayooSoStockInput(mixed $value,bool $fractional):?string {
+    if($value===null||$value==='')return null;if(!is_scalar($value))throw new InvalidArgumentException('Invalid stock quantity.');$raw=trim((string)$value);if(!preg_match($fractional?'/^\d{1,7}(?:\.\d{1,3})?$/D':'/^\d{1,7}$/D',$raw))throw new InvalidArgumentException('Invalid stock quantity.');$qty=number_format((float)$raw,$fractional?3:0,'.','');if((float)$qty>1000000)throw new InvalidArgumentException('Stock quantity is too high.');return $qty;
+}
+function ayooSoNormalizeOverrides(array $config):array {foreach($config as $key=>$value)if(is_array($value)){$config[$key]=ayooSoNormalizeOverrides($value);if(!$config[$key])unset($config[$key]);}ksort($config);return $config;}
+function ayooSoUpdateLegacyInventory(PDO $p,array $assignment,array $input,string $availability):array {
+    $q=$p->prepare('SELECT p.id,p.stock_quantity,p.is_available,p.publication_status FROM ayoo_so_legacy_products l JOIN products p ON p.id=l.legacy_product_id WHERE l.assignment_id=? AND p.vendor_id=? ORDER BY p.id FOR UPDATE');$q->execute([$assignment['id'],$assignment['vendor_id']]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);$changes=[];
+    $quantity=array_key_exists('stock_quantity',$input)?ayooSoStockInput($input['stock_quantity'],false):null;
+    if(!$rows&&$quantity!==null)throw new InvalidArgumentException('This shared item uses branch availability. A numeric stock counter has not been configured for this branch.');
+    foreach($rows as $row){$stock=array_key_exists('stock_quantity',$input)?$quantity:$row['stock_quantity'];$enabled=$availability==='available'&&($stock===null||(float)$stock>0);$status=in_array($row['publication_status'],['draft','archived'],true)?$row['publication_status']:($enabled?'published':'unavailable');$enabled=$enabled&&!in_array($status,['draft','archived'],true);if(($stock===null?null:(float)$stock)===($row['stock_quantity']===null?null:(float)$row['stock_quantity'])&&$enabled===(bool)$row['is_available']&&$status===$row['publication_status'])continue;$p->prepare('UPDATE products SET stock_quantity=?,is_available=?,publication_status=?,catalog_version=catalog_version+1 WHERE id=?')->execute([$stock,$enabled?1:0,$status,$row['id']]);$changes[]=['product_id'=>(int)$row['id'],'before'=>$row,'stock_quantity'=>$stock,'available'=>$enabled];}
+    if(isset($input['variant_stock'])&&!is_array($input['variant_stock']))throw new InvalidArgumentException('Invalid SKU inventory.');
+    foreach($input['variant_stock']??[] as $master=>$value){$qty=ayooSoStockInput($value,true);$q=$p->prepare('SELECT v.* FROM ayoo_so_variant_links l JOIN product_variants v ON v.id=l.legacy_variant_id JOIN products p ON p.id=v.product_id WHERE l.assignment_id=? AND l.master_variant_id=? AND p.vendor_id=? FOR UPDATE');$q->execute([$assignment['id'],(int)$master,$assignment['vendor_id']]);$v=$q->fetch(PDO::FETCH_ASSOC);if(!$v){if($qty!==null)throw new InvalidArgumentException('This SKU uses branch availability; it has no branch stock counter.');continue;}
+        $status=$qty!==null&&(float)$qty<=0?'unavailable':($v['status']==='archived'?'archived':'active');if(($qty===null?null:(float)$qty)===($v['stock_quantity']===null?null:(float)$v['stock_quantity'])&&($qty!==null)===(bool)$v['track_inventory']&&$status===$v['status'])continue;$p->prepare('UPDATE product_variants SET stock_quantity=?,track_inventory=?,status=? WHERE id=?')->execute([$qty,$qty!==null?1:0,$status,$v['id']]);$changes[]=['variant_id'=>(int)$v['id'],'before_stock'=>$v['stock_quantity'],'stock_quantity'=>$qty];
+    }return $changes;
+}
+function ayooSoOverrideAmount(mixed $value,bool $zero):?int {
+    if(!is_scalar($value)&&$value!==null)throw new InvalidArgumentException('Invalid override price.');if(trim((string)$value)==='')return null;
+    $minor=ayooCatalogMoneyMinor($value,'branch price');if($minor<($zero?0:1)||$minor>10000000)throw new InvalidArgumentException($zero?'Use an amount from PHP 0 to 100,000.':'Use a positive price up to PHP 100,000.');return $minor;
+}

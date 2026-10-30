@@ -1,0 +1,642 @@
+{
+  "about": {
+    "title": "Get to Know AYOO",
+    "subtitle": "Discover what AYOO is, who it serves, and how the service works.",
+    "category": "general",
+    "symbol": "✦",
+    "label": "About AYOO",
+    "sections": [
+      {
+        "title": "What is AYOO?",
+        "items": [
+          {
+            "type": "p",
+            "text": "AYOO is a local ordering and delivery platform that connects customers, stores, and delivery riders. You can find food, everyday essentials, and other available services in one place."
+          },
+          {
+            "type": "note",
+            "text": "What you can order depends on your location, which stores are open, and whether delivery riders are available."
+          }
+        ]
+      },
+      {
+        "title": "What services are available?",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Food — meals and drinks from participating food vendors.",
+              "Mart — groceries and everyday essentials from participating stores.",
+              "Pharmacy — eligible pharmacy-related items from participating sellers, subject to applicable rules.",
+              "Pabili — requests to purchase items on your behalf, where the service is available."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "How does AYOO work?",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "The customer selects a service and enters a delivery address.",
+              "The customer browses available stores or services.",
+              "The customer places an order and chooses a payment option.",
+              "The vendor accepts the order and prepares the items.",
+              "The assigned rider picks up the order and delivers it to the customer.",
+              "Everyone can check the order status and any required actions in their respective app or website."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Who is AYOO for?",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Customers — convenient ordering and delivery.",
+              "Vendors — accepting and preparing online orders.",
+              "Riders — receiving delivery bookings and checking delivery earnings.",
+              "AYOO staff — helping with operations, payments, and customer concerns."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Important information",
+        "items": [
+          {
+            "type": "p",
+            "text": "This is a general guide. Actual delivery fees, service availability, refund rules, COD policies, and other terms depend on current AYOO information and approved company policies."
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Explore available services",
+      "href": "/"
+    }
+  },
+  "customer": {
+    "title": "Customer Guide",
+    "subtitle": "How to find products, place orders, pay, track deliveries, and request help.",
+    "category": "customer",
+    "symbol": "▣",
+    "label": "Customer Guide",
+    "sections": [
+      {
+        "title": "1. Set your delivery address",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Open the AYOO website or Customer App.",
+              "Enter your address in the “Deliver to” field.",
+              "Choose the correct address suggestion and check the map pin.",
+              "Make sure the barangay, street, and exact location are correct before ordering."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "An incorrect map pin may delay delivery or change the delivery quote before you confirm the order."
+          }
+        ]
+      },
+      {
+        "title": "2. Browse and place an order",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Select Food, Mart, Pharmacy, or Pabili, if available.",
+              "Browse participating stores and their products.",
+              "Add the items you want to your cart.",
+              "Review your items, quantities, delivery fee, and total amount.",
+              "Choose a payment method and confirm the order."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "3. Payment methods",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Cash on Delivery (COD) — pay the rider when the order arrives, if COD is offered for your order.",
+              "Online payment — follow the secure payment options shown at checkout.",
+              "AYOO Pay — use it only when the relevant wallet feature is active and supported in your app or on the website."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Pay only the final amount shown on your confirmed order. Never share your OTP, PIN, or password with a rider or anyone claiming to be support staff."
+          }
+        ]
+      },
+      {
+        "title": "4. Track your order",
+        "items": [
+          {
+            "type": "p",
+            "text": "Your order details may show when the vendor accepts the order, prepares it, hands it to the rider, or when delivery is underway or completed. Exact status names may differ depending on the current version of AYOO."
+          }
+        ]
+      },
+      {
+        "title": "5. If something goes wrong",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "If an item is missing or incorrect, report it through an official AYOO support channel or the order support feature.",
+              "If you cannot reach the rider or the order has not arrived, contact support and do not incorrectly confirm delivery.",
+              "If you have a payment or refund problem, provide the order number and correct transaction details.",
+              "Never send your account password, PIN, or one-time code."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "6. Ordering from more than one store",
+        "items": [
+          {
+            "type": "p",
+            "text": "Each store may have its own preparation time, rider assignment, delivery fee, and arrival time. Always check the itemized checkout breakdown before confirming."
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Start ordering",
+      "href": "/"
+    }
+  },
+  "rider": {
+    "title": "AYOO Rider Academy",
+    "subtitle": "Public learning guide: bookings, pickups, deliveries, COD, earnings, and rider rules.",
+    "category": "rider",
+    "symbol": "➜",
+    "label": "Rider Academy",
+    "sections": [
+      {
+        "title": "Lesson 1 — Get ready before going online",
+        "items": [
+          {
+            "type": "p",
+            "text": "After your rider account has been approved and activated, sign in to the AYOO Rider App. Set yourself to ONLINE or AVAILABLE only when you are ready to work."
+          },
+          {
+            "type": "list",
+            "values": [
+              "Make sure your motorcycle, helmet, and delivery bag are in good condition.",
+              "Have a working internet connection, enough battery, and the correct GPS/location permissions.",
+              "Make sure you can travel to the pickup and delivery locations.",
+              "Do not let another person use your verified rider account."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Lesson 2 — Accepting a booking",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "When a booking request arrives, review the pickup point, delivery destination, and payment method.",
+              "Check the estimated earnings and any special instructions.",
+              "If you are ready and able to complete the trip, tap Accept.",
+              "Follow the order status and official instructions in the app."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Do not accept a booking if you are not ready to travel or if you are not the authorized rider."
+          }
+        ]
+      },
+      {
+        "title": "Lesson 3 — Picking up from the vendor",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Go to the correct vendor location.",
+              "Identify yourself as an AYOO rider and provide the order number, such as AY-1042.",
+              "Allow the vendor to confirm that you are the currently assigned rider.",
+              "Check the number of bags and drinks; do not open sealed items.",
+              "Wait for the handover to be confirmed in AYOO before leaving."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "An order number is only a reference. The vendor must still verify the assigned rider. Never take an order assigned to someone else."
+          }
+        ]
+      },
+      {
+        "title": "Lesson 4 — Deliver safely",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Check the correct destination on the map.",
+              "Secure all items properly in your delivery bag.",
+              "Follow traffic laws, and do not use your phone while driving.",
+              "Politely introduce yourself as an AYOO Rider when you arrive.",
+              "Confirm the required payment and actual handover before marking the order Delivered."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Lesson 5 — What is COD?",
+        "items": [
+          {
+            "type": "p",
+            "text": "COD (Cash on Delivery) means the customer pays when the order arrives. Money collected for COD is not automatically the rider’s personal earnings."
+          },
+          {
+            "type": "example",
+            "title": "Example COD order",
+            "text": "Food ₱500 + Delivery ₱70 + Platform Fee ₱10 = ₱580 to collect. If the rider earns ₱63, that amount is separate from the ₱580 customer payment that must be accounted for under the approved remittance procedure."
+          },
+          {
+            "type": "list",
+            "values": [
+              "Collect only the amount displayed on the confirmed order.",
+              "Do not add unauthorized charges or subtract your own earnings from the COD money.",
+              "If the payment is short or disputed, contact AYOO Support.",
+              "Do not mark an order Paid unless payment has actually been collected or verified."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Lesson 6 — COD limits and remittance",
+        "items": [
+          {
+            "type": "p",
+            "text": "AYOO may set a COD limit for riders. This is the maximum COD exposure a rider may be permitted to handle; it is not money deposited in the rider’s wallet. The limit, payment deadline, remittance method, and restrictions follow official AYOO policy and should be visible in the rider account once enabled."
+          },
+          {
+            "type": "steps",
+            "values": [
+              "Check COD Outstanding and the deadline in the Rider App.",
+              "Use only an official AYOO remittance channel.",
+              "Submit the transaction reference if required.",
+              "Wait for Finance verification before treating the obligation as settled."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "A 24-hour remittance deadline is only an example of a proposed rule, not a guarantee of final policy. Follow the actual deadline shown in the app and your rider agreement."
+          }
+        ]
+      },
+      {
+        "title": "Lesson 7 — Earnings and wallet",
+        "items": [
+          {
+            "type": "p",
+            "text": "Delivery earnings, incentives, deductions, and payouts may appear in the Earnings or Wallet screen, where supported. Rider earnings, unremitted COD, and money actually disbursed to the rider are different balances."
+          },
+          {
+            "type": "example",
+            "title": "Example earnings",
+            "text": "Delivery Fee ₱70 − Rider Commission ₱7 = ₱63 base rider earnings. Actual earnings depend on approved AYOO rates and any applicable incentives."
+          }
+        ]
+      },
+      {
+        "title": "Lesson 8 — Rules and responsibilities",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Never falsely mark a delivery as completed before handing over the order.",
+              "Never take another rider’s order or use a false identity.",
+              "Never keep, hide, or misreport COD funds collected from customers.",
+              "Do not demand extra fees or mandatory tips that AYOO has not authorized.",
+              "Do not open, consume, reduce, or replace food or sealed items.",
+              "No fake GPS, fraudulent remittance proofs, or collusion involving fake bookings.",
+              "Never disclose private customer information.",
+              "No dangerous driving, threats, or harassment.",
+              "Report accidents, vehicle breakdowns, missing items, and customer disputes promptly."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Any disciplinary action should follow a fair review and the approved AYOO rider agreement. A complaint does not automatically mean a fine or earnings deduction."
+          }
+        ]
+      },
+      {
+        "title": "How do official training and exams work?",
+        "items": [
+          {
+            "type": "p",
+            "text": "This guide is public so applicants can read it before applying. If AYOO requires formal orientation or a final exam, it should take place in the rider’s verified account so progress and test results are recorded correctly."
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Apply to become an AYOO Rider",
+      "href": "/partners/rider.php"
+    }
+  },
+  "vendor": {
+    "title": "Vendor Guide",
+    "subtitle": "Practical steps for accepting, preparing, and handing over orders.",
+    "category": "vendor",
+    "symbol": "▤",
+    "label": "Vendor Guide",
+    "sections": [
+      {
+        "title": "1. Prepare your store",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "Complete business registration and any required documents.",
+              "Make sure your store address and map location are accurate.",
+              "Set up your store logo, banner, menu, product photos, and prices.",
+              "Configure accurate store hours and availability.",
+              "Regularly mark unavailable or out-of-stock items."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "2. When a new order arrives",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Check new order notifications in the Vendor App or Portal.",
+              "Review the items, quantities, special requests, and availability.",
+              "Accept if you can prepare the order, or use the proper rejection or unavailable-item process.",
+              "Prepare the food or products safely and correctly.",
+              "Mark the order Ready for Pickup only when it is ready for the rider."
+            ]
+          }
+        ]
+      },
+      {
+        "title": "3. Verify the rider before handover",
+        "items": [
+          {
+            "type": "steps",
+            "values": [
+              "Check the order number and currently assigned rider in the Vendor system.",
+              "Ask the rider to confirm the reference, such as AY-1042.",
+              "Verify the rider in the system before releasing the order.",
+              "Check the bag count and any important handling instructions.",
+              "Tap Handed to Rider only after you have physically handed over the order."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "Do not release an order based only on someone knowing its reference number. The person must match the current rider assignment."
+          }
+        ]
+      },
+      {
+        "title": "4. Earnings, commission, and payouts",
+        "items": [
+          {
+            "type": "p",
+            "text": "The Vendor Portal shows orders and associated sales or earnings records. AYOO commissions depend on agreed business rates. A payout should only be marked Paid after the actual disbursement is verified."
+          },
+          {
+            "type": "example",
+            "title": "Example vendor earnings",
+            "text": "If the food subtotal is ₱500 and the vendor commission is 15%, the commission is ₱75 and the vendor’s net earnings are ₱425 before any other authorized adjustments."
+          }
+        ]
+      },
+      {
+        "title": "5. If you encounter a problem",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "If stock is unavailable, use the proper order workflow rather than substituting items without approval.",
+              "If preparation is delayed, update the order and contact support when needed.",
+              "If the rider does not match the assignment, do not hand over the order.",
+              "For returns, cancellations, or payout disputes, use the official support or Finance process."
+            ]
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Become an AYOO Partner",
+      "href": "/partners/merchant.php"
+    }
+  },
+  "payments": {
+    "title": "Payments, COD & Earnings",
+    "subtitle": "A simple guide to customer payments, where money goes, and why COD is different from earnings.",
+    "category": "payments",
+    "symbol": "₱",
+    "label": "Payments & COD",
+    "sections": [
+      {
+        "title": "What is COD?",
+        "items": [
+          {
+            "type": "p",
+            "text": "With Cash on Delivery, the rider collects the customer’s payment when the order arrives. This cash must be recorded and remitted according to AYOO’s operating rules. A rider holding the cash does not mean all platform obligations have already been settled."
+          }
+        ]
+      },
+      {
+        "title": "What is online payment?",
+        "items": [
+          {
+            "type": "p",
+            "text": "Online payments use the available payment methods shown at checkout. A payment should only be considered successful after it is verified. Pending, failed, or mismatched transaction references require review."
+          },
+          {
+            "type": "note",
+            "text": "Never give your GCash or Maya PIN, banking password, card CVV, or OTP to a rider, vendor, or support agent."
+          }
+        ]
+      },
+      {
+        "title": "Example payment breakdown",
+        "items": [
+          {
+            "type": "example",
+            "title": "Illustrative order",
+            "text": "Food ₱500 + Delivery ₱70 + Platform Fee ₱10 = ₱580 paid by the customer. At a 15% vendor commission, the vendor’s net is ₱425. At a 10% rider commission on the delivery fee, the rider’s base earnings are ₱63. AYOO gross revenue is ₱92 before rider incentives, processing costs, and other expenses."
+          },
+          {
+            "type": "p",
+            "text": "Fees and commission percentages depend on AYOO’s actual approved settings. Example numbers are not an official price list."
+          }
+        ]
+      },
+      {
+        "title": "Why is COD different from rider earnings?",
+        "items": [
+          {
+            "type": "p",
+            "text": "COD is the customer’s payment for the order. Rider earnings are compensation for the delivery service. A rider must not simply deduct their own earnings from collected COD unless the approved settlement process specifically allows it."
+          }
+        ]
+      },
+      {
+        "title": "What are remittance and payout?",
+        "items": [
+          {
+            "type": "list",
+            "values": [
+              "COD remittance — returning and verifying customer cash held by a rider.",
+              "Vendor payout — sending verified net earnings to the vendor.",
+              "Rider payout — disbursing approved delivery earnings to the rider.",
+              "Refund — returning eligible funds to a customer under the approved policy and after transaction verification."
+            ]
+          },
+          {
+            "type": "note",
+            "text": "A payout request or approval is not proof that the money was sent. Look for a verified Paid status."
+          }
+        ]
+      },
+      {
+        "title": "AYOO Pay",
+        "items": [
+          {
+            "type": "p",
+            "text": "If AYOO Pay is available for your account, use only the payment and top-up options officially shown in the AYOO app or website. Wallet availability, bank linking, and cash-out features depend on the current rollout and payment service provider."
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "View Customer Guide",
+      "href": "/help/customer.php"
+    }
+  },
+  "faq": {
+    "title": "Frequently Asked Questions",
+    "subtitle": "Quick answers to common questions from customers, vendors, and riders.",
+    "category": "general",
+    "symbol": "?",
+    "label": "FAQs",
+    "sections": [
+      {
+        "title": "For Customers",
+        "items": [
+          {
+            "type": "faq",
+            "values": [
+              [
+                "How do I know if AYOO serves my area?",
+                "Set your correct delivery address and check the stores or services available on the website or app."
+              ],
+              [
+                "Why does the delivery fee change?",
+                "It may depend on the actual route, distance, and current delivery settings. Review the final fee before confirming."
+              ],
+              [
+                "Can I pay with COD?",
+                "If COD is allowed for your order and service area, it will appear as a checkout payment option."
+              ],
+              [
+                "What if my order never arrives?",
+                "Check the order status and report the issue through the official AYOO support feature or channel, including the order number."
+              ],
+              [
+                "What should I do if I see an incorrect charge?",
+                "Do not immediately pay again. Keep the transaction reference and ask official support to review it."
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "For Riders",
+        "items": [
+          {
+            "type": "faq",
+            "values": [
+              [
+                "Do I need an account to read Rider Academy?",
+                "No. Reading materials are public. A verified login may be required for official exams and training records."
+              ],
+              [
+                "What is a COD limit?",
+                "It is the maximum COD exposure AYOO may allow a rider under approved policy. It is not a free wallet balance."
+              ],
+              [
+                "Can I subtract my earnings from COD?",
+                "Not automatically. Follow the official accounting and remittance instructions."
+              ],
+              [
+                "What if my motorcycle breaks down during a delivery?",
+                "Stop in a safe place and report the problem promptly so the booking can be handled correctly."
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "For Vendors",
+        "items": [
+          {
+            "type": "faq",
+            "values": [
+              [
+                "When should I hand the order to a rider?",
+                "When the order is Ready for Pickup and the currently assigned rider has been verified."
+              ],
+              [
+                "What if an item is out of stock?",
+                "Update availability and follow the official order adjustment or cancellation procedure."
+              ],
+              [
+                "When does a payout become Paid?",
+                "Only after the actual payment or transfer has been verified."
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Privacy, accounts, and support",
+        "items": [
+          {
+            "type": "p",
+            "text": "For privacy and account deletion, use AYOO’s official pages. For order-specific concerns, the support feature linked to the order or account is usually best because it provides the correct reference."
+          },
+          {
+            "type": "links",
+            "values": [
+              [
+                "Privacy Policy",
+                "/privacy/"
+              ],
+              [
+                "Request Account Deletion",
+                "/delete-account/"
+              ],
+              [
+                "Back to AYOO",
+                "/"
+              ]
+            ]
+          }
+        ]
+      }
+    ],
+    "cta": {
+      "text": "Back to Help Center",
+      "href": "/help/"
+    }
+  }
+}

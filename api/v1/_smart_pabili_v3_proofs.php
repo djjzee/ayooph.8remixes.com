@@ -1,0 +1,114 @@
+<?php
+declare(strict_types=1);
+function ayooSpV3Incident(PDO $pdo,int $order,int $actor,string $kind,string $note):int {
+ $q=$pdo->prepare("SELECT id FROM ayoo_sp_v3_incidents WHERE order_id=? AND kind=? AND status='open' LIMIT 1");$q->execute([$order,$kind]);if($id=$q->fetchColumn())return (int)$id;
+ $pdo->prepare('INSERT INTO ayoo_sp_v3_incidents(order_id,kind,note,opened_by) VALUES(?,?,?,?)')->execute([$order,mb_substr($kind,0,48),mb_substr($note,0,1000),$actor?:null]);return (int)$pdo->lastInsertId();
+}
+function ayooSpV3ProofChallenge(PDO $pdo,int $order,int $actor,string $device,string $kind):array {
+ if(!in_array($kind,['receipt','pickup_items','dropoff_package'],true))throw new RuntimeException('Unsupported proof type.');
+ $o=ayooSpV3Context($pdo,$order,$actor,$device,$kind!=='dropoff_package');
+ if(!ayooSpV2StorePaid($pdo,$order))throw new RuntimeException('store_not_paid: Confirmed store payment is required before purchase evidence.');
+ if($kind==='dropoff_package'){
+  if(!in_array($o['status'],['picked_up','on_the_way'],true))throw new RuntimeException('Start delivery before capturing the drop-off package.');ayooSpV3DropoffGps($pdo,$o);
+ }elseif($o['status']!=='rider_assigned')throw new RuntimeException('Pickup proof is only available before departure.');
+ $token=bin2hex(random_bytes(32));$pdo->prepare('INSERT INTO ayoo_sp_v3_proof_challenges(token_hash,order_id,rider_id,kind,expires_at_utc) VALUES(?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 180 SECOND)')->execute([hash('sha256',$token),$order,(int)$o['rider_id'],$kind]);return ['challenge'=>$token,'kind'=>$kind,'expires_in'=>180,'capture'=>'camera_only','guidance'=>'Photograph the receipt or package only. Avoid faces, IDs, children and private interiors.'];
+}
+function ayooSpV3DropoffGps(PDO $pdo,array $o):void {
+ require_once __DIR__.'/_phase4_handover.php';$q=$pdo->prepare('SELECT current_latitude,current_longitude,TIMESTAMPDIFF(SECOND,last_location_at,NOW()) age FROM riders WHERE id=?');$q->execute([(int)$o['rider_id']]);$r=$q->fetch(PDO::FETCH_ASSOC);
+ $liveGpsValid=$r&&$r['age']!==null&&(int)$r['age']>=0&&(int)$r['age']<=60&&$r['current_latitude']!==null&&$r['current_longitude']!==null&&$o['delivery_latitude']!==null&&$o['delivery_longitude']!==null&&ayooPhase4DistanceMeters((float)$r['current_latitude'],(float)$r['current_longitude'],(float)$o['delivery_latitude'],(float)$o['delivery_longitude'])<=100;
+ if($liveGpsValid)return;
+ // A successful order-bound drop-off upload already passed the live 100 m GPS check.
+ // Reuse that trusted result when completing delivery so a briefly stale GPS update
+ // cannot block the rider after the package photo has already been accepted.
+ if(!empty($o['id'])&&!empty($o['rider_id'])){$q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_proofs WHERE order_id=? AND rider_id=? AND kind='dropoff_package' AND state IN('uploaded','reviewed') LIMIT 1");$q->execute([(int)$o['id'],(int)$o['rider_id']]);if($q->fetchColumn())return;}
+ throw new RuntimeException('dropoff_location_required: Move closer to the customer location, then take the drop-off photo.');
+}
+function ayooSpV3Upload(PDO $pdo,int $order,int $actor,string $device,array $in):array {
+ $kind=(string)($in['kind']??'');$o=ayooSpV3Context($pdo,$order,$actor,$device,$kind!=='dropoff_package');$token=(string)($in['challenge']??'');$hash=hash('sha256',$token);
+ $q=$pdo->prepare('SELECT *,expires_at_utc>UTC_TIMESTAMP(6) valid FROM ayoo_sp_v3_proof_challenges WHERE token_hash=? AND order_id=? AND rider_id=? FOR UPDATE');$q->execute([$hash,$order,(int)$o['rider_id']]);$c=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$c||$c['kind']!==$kind||!$c['valid']||($in['source']??'')!=='camera')throw new RuntimeException('camera_challenge_required: Capture a new camera image using this order-bound challenge. Gallery substitution needs separate review.');
+ if($c['used_at_utc']!==null){$q=$pdo->prepare('SELECT id,state FROM ayoo_sp_v3_proofs WHERE challenge_hash=?');$q->execute([$hash]);return $q->fetch(PDO::FETCH_ASSOC)?:[];}
+ if($kind==='dropoff_package'){if(!in_array($o['status'],['picked_up','on_the_way'],true))throw new RuntimeException('Delivery state changed. Capture a new drop-off photo after review.');ayooSpV3DropoffGps($pdo,$o);}
+ elseif($o['status']!=='rider_assigned')throw new RuntimeException('Pickup state changed. Refresh before uploading.');
+ if(!ayooSpV2StorePaid($pdo,$order))throw new RuntimeException('Confirmed store payment required.');
+ $text=(string)($in['image_base64']??'');if(strlen($text)>8000000)throw new RuntimeException('proof_too_large: Choose a camera image below 6 MB.');$bytes=base64_decode($text,true);$info=$bytes?@getimagesizefromstring($bytes):false;
+ if(!$info||!in_array($info['mime'],['image/jpeg','image/png','image/webp'],true)||min($info[0],$info[1])<128||$info[0]*$info[1]>20000000)throw new RuntimeException('proof_invalid: Valid camera photo dimensions and image bytes required.');
+ $originalHash=hash('sha256',$bytes);$q=$pdo->prepare('SELECT id FROM ayoo_sp_v3_proofs WHERE original_sha256=? LIMIT 1');$q->execute([$originalHash]);if($q->fetchColumn())throw new RuntimeException('proof_reused: This image has already been submitted. Capture a new package/receipt photo or request review.');
+ $image=@imagecreatefromstring($bytes);if(!$image)throw new RuntimeException('Unreadable proof image.');ob_start();$ok=imagewebp($image,null,85);$webp=ob_get_clean();imagedestroy($image);if(!$ok)throw new RuntimeException('Unable to optimize proof.');
+ $dir=dirname(__DIR__,2).'/storage/private/model2-proofs';if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('Private proof storage unavailable.');file_put_contents($dir.'/.htaccess',"Require all denied\n");$stem=$order.'-'.$kind.'-'.bin2hex(random_bytes(12));$original=$stem.'-original.enc';$optimized=$stem.'.enc';
+ if(file_put_contents($dir.'/'.$original,ayooSpV3Encrypt($pdo,$bytes),LOCK_EX)===false||file_put_contents($dir.'/'.$optimized,ayooSpV3Encrypt($pdo,$webp),LOCK_EX)===false)throw new RuntimeException('Unable to save protected evidence.');
+ $q=$pdo->prepare('SELECT current_latitude,current_longitude FROM riders WHERE id=?');$q->execute([(int)$o['rider_id']]);$gps=$q->fetch(PDO::FETCH_ASSOC);
+ $pdo->prepare('INSERT INTO ayoo_sp_v3_proofs(order_id,rider_id,kind,original_path,optimized_path,original_sha256,sha256,challenge_hash,latitude,longitude) VALUES(?,?,?,?,?,?,?,?,?,?)')->execute([$order,(int)$o['rider_id'],$kind,$original,$optimized,$originalHash,hash('sha256',$webp),$hash,round((float)$gps['current_latitude'],6),round((float)$gps['current_longitude'],6)]);$id=(int)$pdo->lastInsertId();
+ $pdo->prepare('UPDATE ayoo_sp_v3_proof_challenges SET used_at_utc=UTC_TIMESTAMP(6) WHERE token_hash=?')->execute([$hash]);
+ if($kind==='dropoff_package')$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='DROPOFF_PROVED' WHERE order_id=?")->execute([$order]);return ['id'=>$id,'kind'=>$kind,'state'=>'uploaded','privacy'=>'private_encrypted','simulated'=>ayooSpV3Simulator($pdo)];
+}
+function ayooSpV3HasProof(PDO $pdo,int $order,string $kind,bool $reviewed=false):bool {
+ $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_proofs WHERE order_id=? AND kind=? AND state IN(".($reviewed?"'reviewed'":"'uploaded','reviewed'").") LIMIT 1");$q->execute([$order,$kind]);return (bool)$q->fetchColumn();
+}
+function ayooSpV3CodDue(array $shopping,int $final):int {
+ return max(0,$final-max(0,(int)($shopping['collected_cents']??0)-(int)($shopping['refunded_cents']??0)));
+}
+function ayooSpV3SyncCodReservation(PDO $pdo,int $order,int $rider,int $actor,int $due):void {
+ require_once __DIR__.'/_phase5_cod.php';
+ $q=$pdo->prepare("SELECT * FROM ayoo_phase5_cod_obligations WHERE service='order' AND service_id=? FOR UPDATE");$q->execute([$order]);$ob=$q->fetch(PDO::FETCH_ASSOC);
+ if($due<=0){if($ob&&$ob['state']==='reserved'){$pdo->prepare("UPDATE ayoo_phase5_cod_obligations SET outstanding_amount=0,state='released',released_at_utc=UTC_TIMESTAMP(6) WHERE id=?")->execute([(int)$ob['id']]);ayooP5Audit($pdo,$rider,'cod.released',(int)$ob['id'],null,'rider',$actor,['service'=>'order','service_id'=>$order,'reason'=>'fully prepaid']);}return;}
+ if(!ayooP5Enabled())throw new RuntimeException('COD collection is unavailable. Ask AYOO support to review this delivery.');
+ if(!$ob||$ob['state']==='released'){ayooP5Reserve($pdo,'order',$order,$rider,ayooP5Php($due),$actor);return;}
+ if((int)$ob['rider_id']!==$rider)throw new RuntimeException('COD reservation belongs to a different rider.');
+ $current=ayooP5Money($ob['approved_amount']);
+ if($ob['state']==='reserved'&&$current!==$due){if($due>$current){$summary=ayooP5Summary($pdo,$rider);if($due-$current>ayooP5Money($summary['available_cod_capacity']))throw new RuntimeException('The final COD balance exceeds the rider COD capacity. Ask AYOO support to review.');}$pdo->prepare('UPDATE ayoo_phase5_cod_obligations SET approved_amount=?,outstanding_amount=? WHERE id=?')->execute([ayooP5Php($due),ayooP5Php($due),(int)$ob['id']]);ayooP5Audit($pdo,$rider,'cod.approved_amount_repriced',(int)$ob['id'],null,'rider',$actor,['before'=>ayooP5Php($current),'after'=>ayooP5Php($due)]);return;}
+ if($current!==$due)throw new RuntimeException('COD balance is already financially locked. Ask AYOO support to review.');
+}
+function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {
+ $id=(int)$o['id'];$q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded'");$q->execute([$id]);$paid=$q->fetch(PDO::FETCH_ASSOC);if(!$paid&&ayooSpV2PaidByFloat($pdo,$id)){$q=$pdo->prepare("SELECT amount_cents FROM ayoo_sp_purchase_float_transactions WHERE order_id=? AND type='purchase' AND status='recorded'");$q->execute([$id]);$paid=['amount_cents'=>(int)$q->fetchColumn()];}if(!$paid)throw new RuntimeException('store_not_paid: Confirmed QR or Purchase Float payment required. Pending or unknown is not paid.');
+ $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$items=$q->fetchAll(PDO::FETCH_ASSOC);$actual=ayooSpV2Actual($pdo,$id,$items);
+ if($actual!==(int)$paid['amount_cents'])throw new RuntimeException('purchase_discrepancy: Cashier total differs from the paid amount. Request an investigated merchant refund/recovery.');
+ $receipt=ayooSpV3HasProof($pdo,$id,'receipt');
+ if(!$receipt){$q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='receiptless' AND status='approved' AND livemode=?");$q->execute([ayooFinancialLivemode()]);foreach($q->fetchAll(PDO::FETCH_COLUMN) as $json){$p=json_decode($json,true);if((int)($p['order_id']??0)===$id&&(int)($p['actual_cents']??-1)===$actual)$receipt=true;}}
+ if(!$receipt||!ayooSpV3HasProof($pdo,$id,'pickup_items'))throw new RuntimeException('pickup_evidence_required: Receipt or independently approved itemized exception plus packed-items photo required.');
+ $q=$pdo->prepare('SELECT * FROM ayoo_sp_orders WHERE order_id=?');$q->execute([$id]);$s=$q->fetch(PDO::FETCH_ASSOC);$final=$actual+(int)$s['handling_cents']+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);
+ if(!ayooSpSandboxCodOrder($pdo,$id))ayooSpV3CustomerReconcile($pdo,$o,$final,false);
+ $q=$pdo->prepare('SELECT collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);$money=$q->fetch(PDO::FETCH_ASSOC)?:[];$codDue=ayooSpV3CodDue($money,$final);ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
+ $pdo->prepare("UPDATE ayoo_sp_orders SET state='purchase_completed',secure_state='PICKUP_PROVED',actual_cents=?,final_total_cents=?,adjustment_cents=?-original_total_cents,financial_state='awaiting_clearance',version=version+1 WHERE order_id=?")->execute([$actual,$final,$final,$id]);
+ $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET actual_cents=?,unused_cents=0,state='purchase_reconciled' WHERE order_id=?")->execute([$actual,$id]);$pdo->prepare("UPDATE ayoo_sp_items SET status='purchased' WHERE order_id=? AND status<>'removed'")->execute([$id]);
+ $pdo->prepare("UPDATE orders SET total=?,payment_status=?,status='picked_up' WHERE id=? AND status='rider_assigned'")->execute([number_format($final/100,2,'.',''),$codDue>0?'unpaid':'paid',$id]);$pdo->prepare("INSERT INTO order_status_history(order_id,status,actor_user_id,note) VALUES(?,'picked_up',?,'Model 2: confirmed store payment and private pickup evidence; no vendor handover.')")->execute([$id,$actor]);
+}
+function ayooSpV3CustomerReconcile(PDO $pdo,array $o,int $final,bool $explicitApproval):void {
+ $id=(int)$o['id'];$q=$pdo->prepare('SELECT collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);$s=$q->fetch(PDO::FETCH_ASSOC);$delta=$final-((int)$s['collected_cents']-(int)$s['refunded_cents']);if(!$delta)return;
+ if($delta>0)return; // The uncovered balance is collected as exact COD at drop-off.
+ ayooWalletInit($pdo,(int)$o['customer_id']);ayooWalletPost($pdo,'sp:v3:customer:'.$id.':'.$s['collected_cents'].':'.$s['refunded_cents'].':'.$final,['user:'.$o['customer_id']=>-$delta,'system:escrow'=>$delta],$delta>0?'Explicit customer-approved extra purchase payment':'Disclosed purchase reduction returned to AYOO Pay');
+ $pdo->prepare('UPDATE ayoo_sp_orders SET collected_cents=collected_cents+?,refunded_cents=refunded_cents+? WHERE order_id=?')->execute([max(0,$delta),max(0,-$delta),$id]);
+}
+function ayooSpV3Settle(PDO $pdo,int $id):bool {
+ $q=$pdo->prepare('SELECT o.*,s.actual_cents,s.final_total_cents,s.handling_cents,s.customer_received_at_utc,s.settled_at_utc,s.collected_cents,s.refunded_cents,s.developer_share_bp,s.secure_fee_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE');$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('Active payment mode required.');if($o['settled_at_utc'])return true;
+ if($o['status']!=='delivered'||!$o['customer_received_at_utc']||!ayooSpV3HasProof($pdo,$id,'pickup_items',true)||!ayooSpV3HasProof($pdo,$id,'dropoff_package',true))return false;
+ $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status<>'closed'");$q->execute([$id]);if($q->fetchColumn())return false;
+ if(!ayooSpV3HasProof($pdo,$id,'receipt',true)){ $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='receiptless' AND status='approved'");$q->execute();$receiptless=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $j){$p=json_decode($j,true);if((int)($p['order_id']??0)===$id)$receiptless=true;}if(!$receiptless)return false; }
+ if((int)$o['collected_cents']-(int)$o['refunded_cents']!==(int)$o['final_total_cents'])return false;
+ $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded' AND amount_cents=?");$q->execute([$id,(int)$o['actual_cents']]);if(!$q->fetchColumn()&&!ayooSpV2PaidByFloat($pdo,$id))return false;
+ $q=$pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM ayoo_phase2_operating_expenses WHERE order_id=?');$q->execute([$id]);$incentive=ayooSpCents($q->fetchColumn());
+ $a=ayooSpSettlementAllocation((int)$o['actual_cents'],(int)$o['handling_cents'],ayooSpCents($o['delivery_fee']),ayooSpCents($o['tip_amount']),ayooSpCents($o['rider_earning']),$incentive,(int)$o['developer_share_bp']);$fee=(int)$o['secure_fee_cents'];$a['disbursement_fee_cents']=$fee;$a['platform_net_cents']-=$fee;
+ $q=$pdo->prepare('SELECT user_id FROM riders WHERE id=?');$q->execute([(int)$o['rider_id']]);$uid=(int)$q->fetchColumn();
+ // Preserve the existing rider COD debt/earnings application and withdrawal policy.
+ ayooWalletInit($pdo,$uid);ayooWalletCreditRiderSettlement($pdo,(int)$o['rider_id'],$a['rider_earning_cents'],'order',$id);
+ ayooWalletPost($pdo,'sp:v3:settlement:'.$id,['system:escrow'=>-(int)$o['final_total_cents'],'system:sp_retail_recovery'=>$a['retail_cents'],'system:sp_fee_recovery'=>$fee,'system:rider-earnings'=>$a['rider_earning_cents'],'system:platform'=>$a['platform_net_cents'],'system:developer_payable'=>$a['developer_share_cents']],'Reconciled Model 2 delivery and outgoing purchase; no vendor payout');
+ $pdo->prepare("UPDATE ayoo_sp_orders SET state='completed',secure_state='RECONCILED',financial_state='settled',settled_at_utc=UTC_TIMESTAMP(6),settlement_json=? WHERE order_id=?")->execute([json_encode($a,JSON_THROW_ON_ERROR),$id]);return true;
+}
+function ayooSpV3Cancel(PDO $pdo,array $o,int $actor):void {
+ $id=(int)$o['id'];if($o['status']==='cancelled')return;$q=$pdo->prepare("SELECT status FROM ayoo_sp_v3_attempts WHERE order_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE");$q->execute([$id]);$status=$q->fetchColumn();
+ if(ayooSpV2PaidByFloat($pdo,$id)){ayooSpV3Incident($pdo,$id,$actor,'cancel_after_float_purchase','Cancellation requested after Purchase Float paid the store. Preserve evidence and recover/refund only after review.');$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='CANCELLED_AFTER_PURCHASE_REVIEW',state='cancellation_review' WHERE order_id=?")->execute([$id]);return;}
+ if($status&&!in_array($status,['failed','blocked'],true)){
+  ayooSpV3Incident($pdo,$id,$actor,'cancel_after_payment_request','Cancellation after submitted/pending/confirmed store payment. Preserve outflow and recover/refund only on verified evidence.');$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='CANCELLED_AFTER_PURCHASE_REVIEW',state='cancellation_review' WHERE order_id=?")->execute([$id]);return;
+ }
+ $q=$pdo->prepare('SELECT collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=?');$q->execute([$id]);$s=$q->fetch(PDO::FETCH_ASSOC);$net=(int)$s['collected_cents']-(int)$s['refunded_cents'];
+ if($net>0){ayooWalletInit($pdo,(int)$o['customer_id']);ayooWalletPost($pdo,'sp:v3:cancel:'.$id,['user:'.$o['customer_id']=>$net,'system:escrow'=>-$net],'Unpurchased prepaid cancellation returned to AYOO Pay');$pdo->prepare('UPDATE ayoo_sp_orders SET refunded_cents=refunded_cents+? WHERE order_id=?')->execute([$net,$id]);}
+ $pdo->prepare("UPDATE ayoo_sp_v3_authorizations SET state='revoked' WHERE order_id=? AND state='authorized'")->execute([$id]);$pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='released' WHERE order_id=?")->execute([$id]);
+ if(ayooSpSandboxCodOrder($pdo,$id)&&!empty($o['rider_id'])){require_once __DIR__.'/_phase5_cod.php';$q=$pdo->prepare("SELECT state FROM ayoo_phase5_cod_obligations WHERE service='order' AND service_id=? AND rider_id=? FOR UPDATE");$q->execute([$id,(int)$o['rider_id']]);if($q->fetchColumn()==='reserved')ayooP5Release($pdo,'order',$id,(int)$o['rider_id'],$actor);}
+ $pdo->prepare("UPDATE orders SET status='cancelled',payment_status=? WHERE id=?")->execute([$o['payment_method']==='cod'?'unpaid':($net>0?'refunded':$o['payment_status']),$id]);$pdo->prepare("UPDATE ayoo_sp_orders SET state='cancelled',secure_state='REFUNDED',financial_state='cancelled_reconciled',version=version+1 WHERE order_id=?")->execute([$id]);
+ require_once __DIR__.'/_catalog.php';if(ayooCatalogReady($pdo))ayooCatalogRestoreOrderStock($pdo,$id,'sp:v3:cancel:'.$id);
+ else{$q=$pdo->prepare('SELECT product_id,quantity FROM order_items WHERE order_id=?');$q->execute([$id]);foreach($q->fetchAll(PDO::FETCH_ASSOC) as $i)$pdo->prepare('UPDATE products SET stock_quantity=stock_quantity+?,is_available=1 WHERE id=? AND vendor_id=? AND stock_quantity IS NOT NULL')->execute([(int)$i['quantity'],(int)$i['product_id'],(int)$o['vendor_id']]);}
+ $pdo->prepare("UPDATE ayoo_sp_requests SET status='cancelled' WHERE order_id=? AND status='pending'")->execute([$id]);
+ $pdo->prepare("INSERT INTO order_status_history(order_id,status,actor_user_id,note) VALUES(?,'cancelled',?,'Unpurchased Model 2 cancellation refunded to AYOO Pay.')")->execute([$id,$actor?:null]);
+ if(!empty($o['rider_id'])){require_once __DIR__.'/_smart_dispatch.php';ayooSmartDispatchHandleActiveFailure($pdo,'order',$id,(int)$o['rider_id'],$actor);ayooPabiliRiderAvailable($pdo,(int)$o['rider_id']);}
+}

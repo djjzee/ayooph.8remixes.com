@@ -1,0 +1,13 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/_pabili.php';
+require_once dirname(__DIR__) . '/_rider_eligibility.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);
+$pdo=ayooDb();$user=ayooPabiliCustomer($pdo);$id=(int)($_GET['id']??0);
+$st=$pdo->prepare(ayooPabiliBaseQuery().' WHERE p.id=? AND p.customer_id=? AND '.ayooTrashPredicate($pdo,'pabili','p').' LIMIT 1');$st->execute([$id,(int)$user['id']]);$row=$st->fetch();
+if(!$row)ayooJson(['success'=>false,'message'=>'Pabili request not found.'],404);
+$payload=ayooPabiliPayload($row);
+$gpsAge=ayooRiderGpsAgeSeconds($pdo,(int)($row['rider_id']??0));
+$payload['rider_location_fresh']=$gpsAge!==null && $gpsAge<=90;
+$payload['rider_location_age_seconds']=$gpsAge;
+ayooJson(['success'=>true,'data'=>['request'=>$payload]]);
