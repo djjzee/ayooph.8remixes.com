@@ -30,6 +30,25 @@ for rel in "${FILES[@]}"; do
   php -l "$SOURCE/$rel" >/dev/null
 done
 
+# Fail closed if the live entrypoint has diverged from the audited pre-fix baseline.
+# This prevents accidentally overwriting other, possibly newer, live patches.
+EXPECTED_OLD_DISPATCH="c43e65614ad2cb900f9853b15c978e4d0b1d4faa"
+oldhash="$(git hash-object "$LIVE/api/v1/_smart_dispatch.php")"
+approvedhash="$(git hash-object "$SOURCE/api/v1/_smart_dispatch.php")"
+if [[ "$oldhash" != "$EXPECTED_OLD_DISPATCH" && "$oldhash" != "$approvedhash" ]]; then
+  echo "ERROR: Live dispatch differs from reviewed GitHub baseline. Review the diff before deployment."
+  echo "Actual live Git blob hash: $oldhash"
+  exit 1
+fi
+if [[ -f "$LIVE/api/v1/_smart_dispatch_reconciliation.php" ]]; then
+  livehelperhash="$(git hash-object "$LIVE/api/v1/_smart_dispatch_reconciliation.php")"
+  repohelperhash="$(git hash-object "$SOURCE/api/v1/_smart_dispatch_reconciliation.php")"
+  if [[ "$livehelperhash" != "$repohelperhash" ]]; then
+    echo "ERROR: Existing live reconciliation helper differs from audited GitHub code."
+    exit 1
+  fi
+fi
+
 mkdir -p "$BACKUP_ROOT"
 chmod 700 "$BACKUP_ROOT"
 REV="$(git rev-parse --short=12 HEAD)"
