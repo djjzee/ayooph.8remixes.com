@@ -6,6 +6,7 @@ function adminNavHelp(string $key): string {
         'commandcenter' => 'Live monitoring ng ongoing bookings, rider locations, online vendors at mga order na kailangang asikasuhin agad.',
         'dashboard' => 'Pangkalahatang buod ng orders, customers, vendors, riders at kinita ng AYOO. Dito unang titingin ng business performance.',
         'orders' => 'Lahat ng normal na Food, Mart at store orders. Makikita ang customer, tindahan, rider, bayad at status ng delivery.',
+        'transactionmonitor' => 'Isang read-only view ng order, rider, timeline, COD, payment at uploaded evidence. Walang manual approval sa page na ito.',
         'pabili' => 'Mga request na bibili ang rider ng item para sa customer. Dito makikita ang listahan, resibo at status.',
         'pharmacy' => 'Mga order o request ng gamot at pharmacy items, kasama ang reseta kung mayroon at delivery status.',
         'brandbranches' => 'Mga branch, pickup pin at hiwalay na menu at presyo bawat brand. Model 1 muna.',
@@ -80,6 +81,7 @@ function adminSidebar(array $admin,string $section,array $counts,bool $rbacReady
 ],in_array($section,['dashboard','commandcenter'],true))?>
 <?=adminNavGroup('bookings','BOOKINGS & DELIVERY',[
     navLinkIf($admin,'orders.view','orders','Orders','OR',$section,$counts['active_orders']),
+    adminHasPermission('orders.view',$admin)?adminNavItem('transactionmonitor','Transaction Monitor','TM','transaction_monitor.php',$section==='transactionmonitor'):'',
     navLinkIf($admin,'pabili.view','pabili','Pabili','PB',$section,$counts['active_pabili']),
     navLinkIf($admin,'pharmacy.view','pharmacy','Pharmacy','PH',$section,$counts['active_pharmacy']),
 ],in_array($section,['orders','pabili','pharmacy'],true))?>
