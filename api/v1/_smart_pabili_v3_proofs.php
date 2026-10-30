@@ -82,9 +82,11 @@ function ayooSpV3CustomerReconcile(PDO $pdo,array $o,int $final,bool $explicitAp
 function ayooSpV3Settle(PDO $pdo,int $id):bool {
  $q=$pdo->prepare('SELECT o.*,s.actual_cents,s.final_total_cents,s.handling_cents,s.customer_received_at_utc,s.settled_at_utc,s.collected_cents,s.refunded_cents,s.developer_share_bp,s.secure_fee_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE');$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('Active payment mode required.');if($o['settled_at_utc'])return true;
- if($o['status']!=='delivered'||!$o['customer_received_at_utc']||!ayooSpV3HasProof($pdo,$id,'pickup_items',true)||!ayooSpV3HasProof($pdo,$id,'dropoff_package',true))return false;
+ // A verified order-bound camera upload is sufficient evidence in the normal path.
+ // Never treat an image as proof of payment or customer receipt; those have separate independent gates.
+ if($o['status']!=='delivered'||!$o['customer_received_at_utc']||!ayooSpV3HasProof($pdo,$id,'pickup_items')||!ayooSpV3HasProof($pdo,$id,'dropoff_package'))return false;
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status<>'closed'");$q->execute([$id]);if($q->fetchColumn())return false;
- if(!ayooSpV3HasProof($pdo,$id,'receipt',true)){ $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='receiptless' AND status='approved'");$q->execute();$receiptless=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $j){$p=json_decode($j,true);if((int)($p['order_id']??0)===$id)$receiptless=true;}if(!$receiptless)return false; }
+ if(!ayooSpV3HasProof($pdo,$id,'receipt')){ $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='receiptless' AND status='approved'");$q->execute();$receiptless=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $j){$p=json_decode($j,true);if((int)($p['order_id']??0)===$id)$receiptless=true;}if(!$receiptless)return false; }
  if((int)$o['collected_cents']-(int)$o['refunded_cents']!==(int)$o['final_total_cents'])return false;
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded' AND amount_cents=?");$q->execute([$id,(int)$o['actual_cents']]);if(!$q->fetchColumn()&&!ayooSpV2PaidByFloat($pdo,$id))return false;
  $q=$pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM ayoo_phase2_operating_expenses WHERE order_id=?');$q->execute([$id]);$incentive=ayooSpCents($q->fetchColumn());
