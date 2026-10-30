@@ -140,6 +140,8 @@ function ayooSmartDispatchRating(PDO $pdo,int $riderId):float {
     return round(max(0.0,min(100.0,$stars/5.0*100.0)),3);
 }
 
+require_once __DIR__.'/_smart_dispatch_reconciliation.php';
+
 function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $s,?array $branchPreflight=null):array {
     require_once __DIR__.'/_pabili_catalog.php';
     require_once __DIR__.'/_store_organizer_dispatch.php';
@@ -152,10 +154,9 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
         if($km>5.000000001)throw new RuntimeException('This pickup is outside your 5 km nearby jobs radius.');
         $s['max_pickup_radius_km']=5.0;
     }
-    if(ayooSpOperationalReady($pdo)){
-        $clearing=$pdo->prepare("SELECT 1 FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.rider_id=? AND o.id<>? AND s.execution_mode IN ('operational','secure_v3') AND s.settled_at_utc IS NULL AND o.status='delivered' LIMIT 1");$clearing->execute([$rid,($booking['service']??'')==='order'?(int)$booking['id']:0]);
-        if($clearing->fetchColumn())throw new RuntimeException('shopping_funds_or_cod_reconciliation_pending');
-    }
+    if(ayooSpOperationalReady($pdo)
+       && ayooSmartDispatchHasShoppingRisk($pdo,$rid,(string)($booking['service']??''),(int)($booking['id']??0)))
+        throw new RuntimeException('shopping_funds_or_cod_reconciliation_pending');
     if($branchPreflight===null)ayooSpDispatchEligible($pdo,$booking,$rid);$status=(string)$rider['online_status'];
     if(!in_array($status,['online','busy'],true))throw new RuntimeException('rider_offline');
     $elig=ayooRiderEligibility($pdo,$rider,false);if(!$elig['eligible'])throw new RuntimeException((string)$elig['reason']);

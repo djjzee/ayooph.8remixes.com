@@ -1,0 +1,29 @@
+name: PHP syntax check (safe PR validation)
+
+on:
+  pull_request:
+    paths:
+      - "admin/**"
+      - "api/v1/**"
+      - ".github/workflows/php-syntax.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  php-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_sqlite, sqlite3
+      - name: Run isolated rider dispatch COD regression tests
+        run: php tests/rider_dispatch_reconciliation_test.php
+      - name: Syntax-check Admin and API PHP files
+        shell: bash
+        run: |
+          set -euo pipefail
+          find admin api/v1 -type f -name '*.php' -print0 | xargs -0 -r -n1 php -l
