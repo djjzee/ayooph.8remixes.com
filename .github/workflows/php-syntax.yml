@@ -3,6 +3,8 @@ name: PHP syntax check (safe PR validation)
 on:
   pull_request:
     paths:
+      - ".cpanel.yml"
+      - "deployment/**"
       - "admin/**"
       - "api/v1/**"
       - ".github/workflows/php-syntax.yml"
@@ -22,6 +24,14 @@ jobs:
           extensions: pdo_sqlite, sqlite3
       - name: Run isolated rider dispatch COD regression tests
         run: php tests/rider_dispatch_reconciliation_test.php
+      - name: Check deployment script syntax and allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n deployment/deploy-verified-cod-fix.sh
+          grep -Fq "LIVE=\"/home/vremetxe/ayooph.8remixes.com\"" deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_smart_dispatch_reconciliation.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_smart_dispatch.php' deployment/deploy-verified-cod-fix.sh
       - name: Syntax-check Admin and API PHP files
         shell: bash
         run: |
