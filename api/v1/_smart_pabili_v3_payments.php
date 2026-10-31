@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo=true):array {
- $q=$pdo->prepare("SELECT o.*,s.version shopping_version,s.secure_state,s.prepaid_verified_at_utc,s.purchase_authorized_total_cents,s.handling_cents,s.collected_cents,s.refunded_cents,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$order]);$o=$q->fetch(PDO::FETCH_ASSOC);
+ $q=$pdo->prepare("SELECT o.*,s.version shopping_version,s.secure_state,s.prepaid_verified_at_utc,s.purchase_authorized_total_cents,s.handling_cents,s.original_total_cents,s.estimated_cents,s.collected_cents,s.refunded_cents,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$order]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('order_not_found: Active-mode secure shopping order required.');
  $q=$pdo->prepare("SELECT r.*,r.id rider_id,u.status account_status,TIMESTAMPDIFF(SECOND,r.last_location_at,NOW()) gps_age FROM riders r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=? AND u.role='rider' FOR UPDATE");$q->execute([(int)$o['rider_id'],$actor]);$r=$q->fetch(PDO::FETCH_ASSOC);
  if(!$r||$r['account_status']!=='active'||!in_array($r['online_status'],['online','busy'],true))throw new RuntimeException('rider_not_eligible: Assigned active online rider required.');
@@ -60,7 +60,7 @@ function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr
  }
  $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_recipients WHERE vendor_id=? AND fingerprint=? AND status='approved' FOR UPDATE");$q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC);if(!$recipient)throw new RuntimeException('unknown_recipient: QR display text does not verify store ownership. Ask Finance to independently verify the branch account.');
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$items=$q->fetchAll(PDO::FETCH_ASSOC);$amount=function_exists('ayooSpV2Actual')?ayooSpV2Actual($pdo,$id,$items):ayooSpAssertResolved($items);
- $final=$amount+(int)$o['handling_cents']+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);if($o['purchase_authorized_total_cents']===null||$final>(int)$o['purchase_authorized_total_cents'])throw new RuntimeException('customer_approval_required: Review the final cashier total before requesting store payment.');
+ $final=$amount+ayooSpV2CheckoutHandling($o,$o)+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);if($o['purchase_authorized_total_cents']===null||$final>(int)$o['purchase_authorized_total_cents'])throw new RuntimeException('customer_approval_required: Review the final cashier total before requesting store payment.');
  if(!$catalogTest&&$decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)throw new RuntimeException('dynamic_amount_mismatch: QR amount does not match the approved retail amount.');
  $s=ayooSpV3Settings($pdo,true);$fee=$catalogTest?0:(int)$s['fee_reserve'];ayooSpV3Risk($pdo,$o,$recipient,$amount,$fee);ayooSpV3Reserve($pdo,$id,$amount);
  $pdo->prepare("UPDATE ayoo_sp_v3_authorizations SET state='revoked' WHERE order_id=? AND state='authorized'")->execute([$id]);$authorization=bin2hex(random_bytes(16));$token=bin2hex(random_bytes(32));
