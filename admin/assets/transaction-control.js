@@ -1,6 +1,112 @@
-(()=>{'use strict';const root=document.querySelector('.tc-shell');if(!root)return;const api=root.dataset.api,csrf=root.dataset.csrf;const post=async data=>{const r=await fetch(api,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({...data,csrf})});const j=await r.json();if(!r.ok||!j.success)throw new Error(j.message||'Request failed.');return j};
-const modeForm=document.querySelector('#modeForm'),modePhrase=document.querySelector('#modePhrase');modeForm.mode.addEventListener('change',()=>modePhrase.textContent=modeForm.mode.value==='live'?'ENABLE LIVE':'ENABLE TEST');modeForm.addEventListener('submit',async e=>{e.preventDefault();const b=modeForm.querySelector('button');b.disabled=true;try{const j=await post({action:'mode',mode:modeForm.mode.value,confirmation:modeForm.confirmation.value.trim(),password:modeForm.password.value});alert(j.message);location.reload()}catch(x){alert(x.message);b.disabled=false}});
-const dlg=document.querySelector('#resetDialog'),start=document.querySelector('#startReset');let operation='test',timer=null;document.querySelectorAll('[data-open-reset]').forEach(b=>b.addEventListener('click',()=>{operation='test';document.querySelector('#dialogTitle').textContent='Delete all TEST transactions';document.querySelector('#dialogText').textContent='All TEST transactions will be removed. Registered accounts and catalog data remain. Rider COD allocation returns to ₱2,000.';document.querySelector('#resetAck').checked=false;document.querySelector('#resetPassword').value='';let left=3;start.disabled=true;start.textContent=`Wait ${left} seconds`;document.querySelector('#countdownText').textContent='Safety countdown before this destructive action is enabled.';clearInterval(timer);timer=setInterval(()=>{left--;start.textContent=left>0?`Wait ${left} seconds`:'Start secure reset';if(left<=0){clearInterval(timer);start.disabled=false}},1000);dlg.showModal()}));
-const panel=document.querySelector('#progressPanel'),bar=document.querySelector('#progressBar'),num=document.querySelector('#progressNumber'),status=document.querySelector('#progressStatus'),steps=[...document.querySelectorAll('#progressSteps li')];const paint=j=>{const x=j.job;panel.hidden=false;bar.style.width=x.progress+'%';num.textContent=x.progress+'%';document.querySelector('#progressTitle').textContent=x.status==='completed'?'Reset completed':x.status==='failed'?'Reset stopped':x.message;status.textContent=x.error||x.message;document.querySelector('#backupName').textContent=x.backup_prefix?'Backup prefix: '+x.backup_prefix:'';steps.forEach((li,i)=>{li.classList.toggle('done',i<x.step);li.classList.toggle('active',i===x.step&&x.status==='running')});return x};const run=async id=>{try{let x;do{x=paint(await post({action:'step',job_id:id}));if(x.status==='running')await new Promise(r=>setTimeout(r,350))}while(x.status==='running'||x.status==='queued');if(x.status==='completed')alert('Transaction reset completed successfully.')}catch(e){status.textContent=e.message;alert(e.message)}};
-start.addEventListener('click',async()=>{const password=document.querySelector('#resetPassword').value,ack=document.querySelector('#resetAck').checked;if(!ack||!password){alert('Check the confirmation box and enter your Admin password.');return}const confirmation='DELETE TEST TRANSACTIONS';start.disabled=true;try{const j=await post({action:'start',operation:'test',confirmation,password});dlg.close();await run(j.job_id)}catch(e){alert(e.message);start.disabled=false}});if(root.dataset.resumeJob)run(root.dataset.resumeJob);
+(()=>{
+'use strict';
+const root=document.querySelector('.tc-shell');
+if(!root)return;
+const api=root.dataset.api,csrf=root.dataset.csrf;
+const post=async data=>{
+  const response=await fetch(api,{method:'POST',credentials:'same-origin',headers:{
+    'Content-Type':'application/json','X-CSRF-Token':csrf
+  },body:JSON.stringify({...data,csrf})});
+  const result=await response.json();
+  if(!response.ok||!result.success)throw Error(result.message||'Request failed.');
+  return result;
+};
+
+// Exactly two visible choices. Password modal is a required security control,
+// not another settings workflow. Never claim a mode changed until API confirms.
+const modeDialog=document.querySelector('#modeDialog');
+const modeConfirm=document.querySelector('#confirmMode');
+let selectedMode='';
+document.querySelectorAll('[data-set-mode]').forEach(button=>{
+  button.addEventListener('click',()=>{
+    selectedMode=button.dataset.setMode;
+    document.querySelector('#modeDialogTitle').textContent=
+      selectedMode==='live'?'Enable Live Mode?':'Enable Sandbox Mode?';
+    document.querySelector('#modeDialogMessage').textContent=
+      selectedMode==='live'
+       ?'Real payments may be charged. Only switch when PayMongo LIVE credentials and safety requirements are verified.'
+       :'New payments will use the PayMongo TEST environment. Existing LIVE records remain stored.';
+    document.querySelector('#modePassword').value='';
+    modeDialog.showModal();
+  });
+});
+document.querySelector('#cancelMode').addEventListener('click',()=>modeDialog.close());
+modeConfirm.addEventListener('click',async()=>{
+  const password=document.querySelector('#modePassword').value;
+  if(!password){alert('Enter your Admin password.');return;}
+  modeConfirm.disabled=true;
+  try {
+    const res=await post({action:'mode',mode:selectedMode,
+      confirmation:selectedMode==='live'?'ENABLE LIVE':'ENABLE TEST',password});
+    modeDialog.close();alert(res.message);window.location.reload();
+  }catch(err){alert(err.message)}
+  finally{modeConfirm.disabled=false;}
+});
+
+// Existing server-side two-step authenticated, audited TEST reset only.
+const resetDialog=document.querySelector('#resetDialog');
+const start=document.querySelector('#startReset');
+let timer=null;
+document.querySelectorAll('[data-open-reset]').forEach(button=>
+  button.addEventListener('click',()=>{
+    document.querySelector('#resetAck').checked=false;
+    document.querySelector('#resetPassword').value='';
+    clearInterval(timer);
+    let seconds=3;
+    start.disabled=true;
+    start.textContent='Confirm in '+seconds+'s';
+    document.querySelector('#countdownText').textContent=
+      'TEST records will be backed up before deletion. LIVE records must be protected.';
+    timer=setInterval(()=>{
+      seconds--;
+      if(seconds<=0){clearInterval(timer);start.disabled=false;start.textContent='Reset Sandbox Data';}
+      else start.textContent='Confirm in '+seconds+'s';
+    },1000);
+    resetDialog.showModal();
+  })
+);
+const panel=document.querySelector('#progressPanel');
+const bar=document.querySelector('#progressBar');
+const number=document.querySelector('#progressNumber');
+const status=document.querySelector('#progressStatus');
+const steps=[...document.querySelectorAll('#progressSteps li')];
+const paint=res=>{
+  const job=res.job;panel.hidden=false;
+  bar.style.width=job.progress+'%';
+  number.textContent=job.progress+'%';
+  document.querySelector('#progressTitle').textContent=
+    job.status==='completed'?'Sandbox reset complete':
+    job.status==='failed'?'Reset stopped':job.message;
+  status.textContent=job.error||job.message;
+  document.querySelector('#backupName').textContent=
+    job.backup_prefix?'Database backup prefix: '+job.backup_prefix:'';
+  steps.forEach((li,i)=>{
+    li.classList.toggle('done',i<job.step);
+    li.classList.toggle('active',i===job.step&&job.status==='running');
+  });
+  return job;
+};
+const run=async id=>{
+  try{
+    let job;
+    do {
+      job=paint(await post({action:'step',job_id:id}));
+      if(job.status==='running')await new Promise(resolve=>setTimeout(resolve,350));
+    }while(job.status==='running'||job.status==='queued');
+    if(job.status==='completed')alert('Sandbox TEST reset completed.');
+  }catch(e){status.textContent=e.message;alert(e.message);}
+};
+start.addEventListener('click',async()=>{
+  const password=document.querySelector('#resetPassword').value;
+  if(!document.querySelector('#resetAck').checked||!password){
+    alert('Check the confirmation and enter your Admin password.');return;
+  }
+  start.disabled=true;
+  try{
+    const res=await post({action:'start',operation:'test',
+      confirmation:'DELETE TEST TRANSACTIONS',password});
+    resetDialog.close();await run(res.job_id);
+  }catch(e){alert(e.message);start.disabled=false;}
+});
+if(root.dataset.resumeJob)run(root.dataset.resumeJob);
 })();
