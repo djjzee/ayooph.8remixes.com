@@ -37,6 +37,10 @@ jobs:
           grep -Fq 'admin/_financial_allocation.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'admin/_financial_flow.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'admin/index.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_smart_pabili_cod_readiness.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_smart_pabili_v3_proofs.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_wallet_paymongo.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'cli/smart_pabili_maintenance.php' deployment/deploy-verified-cod-fix.sh
       - name: Test Admin finance null and malformed settlement handling
         run: php tests/admin_financial_allocation_test.php
       - name: Test TEST-only automatic COD settlement gates
