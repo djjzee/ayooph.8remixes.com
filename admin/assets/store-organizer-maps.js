@@ -6,6 +6,7 @@
   const mapNode=form.querySelector('[data-pin-map]'),status=form.querySelector('[data-map-status]'),fallback=form.querySelector('[data-map-fallback]');
   const lat=form.elements.latitude,lng=form.elements.longitude,address=form.elements.address,city=form.elements.city,province=form.elements.province;
   const manualLat=form.querySelector('[data-manual-lat]'),manualLng=form.querySelector('[data-manual-lng]');
+  const credit=document.createElement('small');credit.innerHTML='Address search powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> · Map © OpenStreetMap contributors';mapNode.insertAdjacentElement('afterend',credit);
   const say=(msg,error=false)=>{if(status){status.textContent=msg;status.dataset.error=error?'1':'0';}if(error&&fallback)fallback.hidden=false;};
   const valid=()=>lat.value!==''&&lng.value!==''&&isFinite(Number(lat.value))&&isFinite(Number(lng.value))&&Number(lat.value)>=4&&Number(lat.value)<=22&&Number(lng.value)>=116&&Number(lng.value)<=127;
   const point=()=>({lat:Number(lat.value),lng:Number(lng.value)});
