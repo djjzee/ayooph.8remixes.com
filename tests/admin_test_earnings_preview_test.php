@@ -4,7 +4,6 @@ declare(strict_types=1);
 // Isolated read-only TEST dashboard simulator; no live DB or payment provider.
 $GLOBALS['mode']=0;
 function ayooFinancialLivemode():int{return (int)$GLOBALS['mode'];}
-function ayooSpOperationalReady(PDO $p):bool{return true;}
 function adminTableExists(PDO $p,string $table):bool{return false;}
 function ayooSpCents(mixed $amount):int {
  if(!is_numeric($amount)||(float)$amount<0)throw new RuntimeException('Invalid amount');
@@ -18,6 +17,8 @@ function ensure(bool $ok,string $msg):void{
 }
 $pdo=new PDO('sqlite::memory:');$pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);
 $pdo->sqliteCreateFunction('CONCAT',static fn(...$a)=>implode('',$a),-1);
+$pdo->exec('CREATE TABLE ayoo_sp_schema_versions(schema_version INTEGER)');
+$pdo->exec('INSERT INTO ayoo_sp_schema_versions VALUES(2)');
 $pdo->exec("CREATE TABLE orders(id INTEGER,status TEXT,payment_status TEXT,financial_livemode INTEGER,delivery_fee TEXT,rider_earning TEXT,tip_amount TEXT)");
 $pdo->exec("CREATE TABLE ayoo_sp_orders(order_id INTEGER,execution_mode TEXT,financial_state TEXT,settlement_json TEXT,actual_cents INTEGER,handling_cents INTEGER,final_total_cents INTEGER,developer_share_bp INTEGER,secure_fee_cents INTEGER,settled_at_utc TEXT)");
 $pdo->exec("CREATE TABLE ayoo_wallet_events(event_key TEXT,livemode INTEGER)");
