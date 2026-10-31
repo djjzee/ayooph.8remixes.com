@@ -17,9 +17,12 @@ function verify(bool $value,string $message):void {
  echo "PASS: $message\n";
 }
 $pdo=new PDO('sqlite::memory:');$pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);
+$pdo->sqliteCreateFunction('CONCAT',fn(...$v)=>implode('',$v),-1);
+$pdo->sqliteCreateFunction('CHAR_LENGTH',fn($v)=>strlen((string)$v),1);
 foreach([
  "CREATE TABLE ayoo_phase5_cod_obligations(id INT,service TEXT,service_id INT,rider_id INT,approved_amount TEXT,outstanding_amount TEXT,state TEXT)",
- "CREATE TABLE ayoo_phase5_cod_remittances(id INT,rider_id INT,status TEXT,request_key TEXT)",
+ "CREATE TABLE ayoo_phase5_cod_remittances(id INT,rider_id INT,status TEXT,request_key TEXT,transaction_reference TEXT)",
+ "CREATE TABLE ayoo_wallet_topups(reference TEXT,request_key TEXT,status TEXT,livemode INT,payment_id TEXT)",
  "CREATE TABLE ayoo_phase5_cod_allocations(remittance_id INT,obligation_id INT,allocated_amount TEXT)",
  "CREATE TABLE ayoo_sp_v3_incidents(order_id INT,status TEXT)",
  "CREATE TABLE ayoo_order_receipts(order_id INT,status TEXT)",
@@ -28,7 +31,8 @@ foreach([
  "CREATE TABLE test_proofs(order_id INT,kind TEXT)"
 ] as $sql)$pdo->exec($sql);
 $pdo->exec("INSERT INTO ayoo_phase5_cod_obligations VALUES(11,'order',131,3,'567.40','0.00','settled')");
-$pdo->exec("INSERT INTO ayoo_phase5_cod_remittances VALUES(21,3,'confirmed','gateway-COD-123')");
+$pdo->exec("INSERT INTO ayoo_phase5_cod_remittances VALUES(21,3,'confirmed','gateway-COD-123','pi_TEST123')");
+$pdo->exec("INSERT INTO ayoo_wallet_topups VALUES('COD-123','codremit_3_test','paid',0,'pi_TEST123')");
 $pdo->exec("INSERT INTO ayoo_phase5_cod_allocations VALUES(21,11,'567.40')");
 $pdo->exec("INSERT INTO test_store_paid VALUES(131)");
 foreach(['receipt','pickup_items','dropoff_package'] as $kind)$pdo->prepare("INSERT INTO test_proofs VALUES(131,?)")->execute([$kind]);
@@ -60,6 +64,16 @@ verify(!ayooSpAutoCodReady($pdo,$order),'Unconfirmed GCash payment held');
 $pdo->exec("UPDATE ayoo_phase5_cod_remittances SET status='confirmed',request_key='manual-test'");
 verify(!ayooSpAutoCodReady($pdo,$order),'Manual/unverified payment is not gateway verified');
 $pdo->exec("UPDATE ayoo_phase5_cod_remittances SET request_key='gateway-COD-123'");
+$pdo->exec("UPDATE ayoo_wallet_topups SET status='pending'");
+verify(!ayooSpAutoCodReady($pdo,$order),'A gateway request without a paid PayMongo topup is held');
+$pdo->exec("UPDATE ayoo_wallet_topups SET status='paid',payment_id='pi_DIFFERENT'");
+verify(!ayooSpAutoCodReady($pdo,$order),'Provider payment ID mismatch is held');
+$pdo->exec("UPDATE ayoo_wallet_topups SET payment_id='pi_TEST123',request_key='codremit_77_other'");
+verify(!ayooSpAutoCodReady($pdo,$order),'Wrong rider COD topup is held');
+$pdo->exec("UPDATE ayoo_wallet_topups SET request_key='codremit_3_test',livemode=1");
+verify(!ayooSpAutoCodReady($pdo,$order),'LIVE topup cannot fund TEST order earnings');
+$pdo->exec("UPDATE ayoo_wallet_topups SET livemode=0");
+verify(ayooSpAutoCodReady($pdo,$order),'Fully provider-confirmed and linked test COD passes');
 $pdo->exec("DELETE FROM test_proofs WHERE kind='receipt'");
 verify(!ayooSpAutoCodReady($pdo,$order),'Missing receipt holds earnings');
 $pdo->exec("INSERT INTO test_proofs VALUES(131,'receipt')");
