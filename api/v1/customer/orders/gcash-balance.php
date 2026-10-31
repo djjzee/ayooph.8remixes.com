@@ -64,24 +64,29 @@ try{
     $check=$pdo->prepare('SELECT * FROM ayoo_wallet_topups WHERE request_key=? AND user_id=? AND livemode=0 LIMIT 1');
     $check->execute([$requestKey,(int)$customer['id']]);$topup=$check->fetch(PDO::FETCH_ASSOC);
     if(!$topup){
-        $pending=$pdo->prepare("SELECT reference FROM ayoo_wallet_topups
+        $pending=$pdo->prepare("SELECT * FROM ayoo_wallet_topups
                WHERE user_id=? AND livemode=0 AND request_key LIKE ?
                   AND reference LIKE 'ORDERPAY-%' AND status IN ('pending','created')
                LIMIT 1");
         $pending->execute([(int)$customer['id'],'orderpay_'.$id.'_%']);
-        if($pending->fetchColumn())
-            throw new RuntimeException('An earlier GCash payment is still pending. Check its status before paying again.');
-        // One outstanding payment can be initiated at once; user cannot
-        // choose a larger amount or overpay on purpose.
-        $amount=(int)($input['amount_cents']??$remaining);
-        if($amount<100 || $amount>$remaining)
-            throw new RuntimeException('Pay ₱1.00 or more, up to the verified remaining balance.');
-        $reference='ORDERPAY-'.bin2hex(random_bytes(12));
-        $pdo->prepare("INSERT INTO ayoo_wallet_topups
-             (reference,user_id,amount_cents,livemode,request_key,status)
-             VALUES(?,?,?,0,?,'pending')")
-            ->execute([$reference,(int)$customer['id'],$amount,$requestKey]);
-        $topup=['reference'=>$reference,'amount_cents'=>$amount];
+        $pendingTopup=$pending->fetch(PDO::FETCH_ASSOC);
+        if($pendingTopup){
+            // Reopening Order Details / restarting Android must reuse the
+            // original pending PayMongo transaction, never charge twice.
+            $topup=$pendingTopup;
+        }else{
+            // One outstanding payment can be initiated at once; no arbitrary
+            // overpayment can be requested by the client.
+            $amount=(int)($input['amount_cents']??$remaining);
+            if($amount<100 || $amount>$remaining)
+                throw new RuntimeException('Pay ₱1.00 or more, up to the verified remaining balance.');
+            $reference='ORDERPAY-'.bin2hex(random_bytes(12));
+            $pdo->prepare("INSERT INTO ayoo_wallet_topups
+                 (reference,user_id,amount_cents,livemode,request_key,status)
+                 VALUES(?,?,?,0,?,'pending')")
+                ->execute([$reference,(int)$customer['id'],$amount,$requestKey]);
+            $topup=['reference'=>$reference,'amount_cents'=>$amount];
+        }
     }
     $pdo->commit();
     if(($topup['status']??'')==='paid'){
