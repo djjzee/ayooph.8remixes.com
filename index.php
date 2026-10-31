@@ -208,7 +208,7 @@ $googleMapsApiKey = trim((string)($googleMapsConfig['api_key'] ?? ''));
     </div>
 
     <button class="primary-modal-btn" id="saveAddressBtn" type="button">Use this location <span>→</span></button>
-    <div class="location-credit">Address suggestions © Geoapify · Map data © OpenStreetMap contributors</div>
+    <div class="location-credit">Address search powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> · Map data © OpenStreetMap contributors</div>
     <div class="or"><span>or</span></div>
     <button class="gps-btn" id="gpsBtn" type="button"><span>⌖</span><div><b>Use current location</b><small>Use phone GPS, then adjust the pin if needed</small></div></button>
     <p class="modal-status" id="locationStatus"></p>
