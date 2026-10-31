@@ -35,6 +35,11 @@ ensure($preview['count']===2,'Two unposted TEST simulations included');
 ensure($preview['gross_cents']===18940,'Handling plus rider commission equals PHP 189.40');
 ensure($preview['handling_cents']===17540,'TEST handling estimate PHP 175.40');
 ensure($preview['rider_commission_cents']===1400,'TEST rider commissions PHP 14.00');
+ensure($preview['customer_total_cents']===116640,'TEST customer order totals sum PHP 1,166.40');
+ensure($preview['retail_cents']===87700,'TEST store retail purchase costs PHP 877.00');
+ensure($preview['delivery_fee_cents']===11400,'Gross rider delivery fees PHP 114.00');
+ensure($preview['rider_earning_cents']===10000,'TEST rider earnings PHP 100.00');
+ensure($preview['retail_cents']+$preview['handling_cents']+$preview['delivery_fee_cents']+$preview['tip_cents']===$preview['customer_total_cents'],'Retail, handling and delivery reconcile to total');
 ensure($preview['estimated_net_cents']===18940,'Net estimate without additional recorded costs');
 $tz=new DateTimeZone('Asia/Manila');
 $fri=new DateTimeImmutable('2026-10-30 00:00:00',$tz);
@@ -48,6 +53,10 @@ ensure($yesterday['count']===1&&$yesterday['estimated_net_cents']===9800,'Yester
 ensure($today['count']===1&&$today['estimated_net_cents']===9140,'Today Oct 31 has PHP 91.40');
 ensure($week['count']===2&&$week['estimated_net_cents']===18940,'This week aggregates both dates');
 ensure($month['count']===2&&$month['estimated_net_cents']===18940,'This month aggregates both dates');
+ensure($yesterday['customer_total_cents']===59900&&$yesterday['retail_cents']===45500,'Reports date filter includes correct Oct 30 TEST money flow');
+ensure($today['customer_total_cents']===56740&&$today['retail_cents']===42200,'Reports date filter includes correct Oct 31 TEST money flow');
+ensure($month['customer_total_cents']===116640&&count($month['rows'])===2,'Monthly detailed TEST reports include both orders');
+ensure($month['rider_commission_cents']+$month['handling_cents']===$month['gross_cents'],'Gross commission and fees reconcile in period reports');
 ensure($today['gross_cents']===$today['estimated_net_cents'],'Period gross/net consistent with zero recorded deductions');
 ensure($yesterday['count']+$today['count']===$preview['count'],'No daily double counting');
 
