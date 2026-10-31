@@ -15,6 +15,14 @@ $explained=ayooOrderPricingBreakdown($example,53800);
 check($explained['reconciled']&&$explained['service_fee_cents']===53800,
     'Real recorded ₱538 Smart Pabili handling fee can explain total');
 check($explained['high_service_fee'],'Exceptionally high service fee warns Admin/customer');
+$actualStore=ayooOrderPricingBreakdown($example,0,96000);
+check($actualStore['reconciled']&&$actualStore['store_adjustment_cents']===53800
+    &&$actualStore['service_fee_cents']===0,
+    '₱538 can be an actual cashier adjustment (₱422 estimate to ₱960 actual), not a fake AYOO fee');
+$split=ayooOrderPricingBreakdown($example,11600,84400);
+check($split['reconciled']&&$split['store_adjustment_cents']===42200&&$split['service_fee_cents']===11600,
+    'Actual store adjustment and recorded service fee are itemized independently');
+
 $normal=ayooOrderPricingBreakdown([
   'subtotal'=>422,'delivery_fee'=>51,'tip_amount'=>0,
   'discount_amount'=>0,'total'=>473],0);
