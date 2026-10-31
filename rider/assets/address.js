@@ -1,109 +1,124 @@
 (() => {
   'use strict';
-  const input=document.getElementById('address'), list=document.getElementById('suggestions'), status=document.getElementById('status');
-  let map, marker, geocoder, places, token, seq=0, revision=0, timer, resolveTimer, selected=null, pendingSelection=null, restoredNative=null;
-  const draftRole=new URLSearchParams(location.search).get('draft');const safeDraft=draftRole&&/^[a-z0-9-]{1,50}$/i.test(draftRole)?draftRole:'rider';const draftKey='ayoo.'+safeDraft+'.address.v1';
-  try{input.value=JSON.parse(localStorage.getItem(draftKey)||'null')?.text || '';}catch(_){}
-  function saveAddress(){try{localStorage.setItem(draftKey,JSON.stringify({text:input.value,selected}));}catch(_){}}
-  function publish(value) { parent.postMessage({type:'ayoo-rider-address',...value},location.origin); if(window.RiderAddress) window.RiderAddress.selected(JSON.stringify(value)); }
-  function invalidate() { revision++; selected=null; publish({address:input.value,lat:null,lng:null}); }
-  function select(lat,lng,address) {
-    invalidate(); const version=revision; status.textContent=''; list.replaceChildren();clearTimeout(timer);seq++;
-    const point={lat,lng}; marker.setPosition(point); map.panTo(point); map.setZoom(16);
-    pendingSelection=(async()=>{
-      try {
-        if(!address) { const result=await geocoder.geocode({location:point,region:'PH'}); address=result.results.find(place=>place.address_components?.some(part=>part.types.includes('country')&&part.short_name==='PH'))?.formatted_address; }
-        if(version!==revision)return null;
-        if(!address)throw Error('Choose a nearby address.');
-        input.value=address;selected={address,lat,lng};publish(selected);saveAddress();return selected;
-      }catch(e){if(version===revision)status.textContent='Unable to find this address. Try another pin.';return null;}
-    })();
-    return pendingSelection;
+  const input=document.getElementById('address'),list=document.getElementById('suggestions'),status=document.getElementById('status');
+  const nativeMode=new URLSearchParams(location.search).get('native')==='1';
+  if(nativeMode)document.body.classList.add('native-address-ui');
+  const role=new URLSearchParams(location.search).get('draft');
+  const safeRole=role&&/^[a-z0-9-]{1,50}$/i.test(role)?role:'rider';
+  const draftKey='ayoo.'+safeRole+'.address.v1',endpoint='/api/v1/location/address_lookup.php';
+  let map=null,marker=null,selected=null,rows=[],revision=0,seq=0,timer=0,pendingSelection=null,restoredNative=null;
+  try{input.value=JSON.parse(localStorage.getItem(draftKey)||'null')?.text||'';}catch(_){}
+  const valid=(lat,lng)=>Number.isFinite(Number(lat))&&Number.isFinite(Number(lng))&&lat>=4&&lat<=22&&lng>=116&&lng<=127;
+  function save(){try{localStorage.setItem(draftKey,JSON.stringify({text:input.value,selected}));}catch(_){}}
+  function publish(data){
+    const payload={...data,revision};
+    if(parent!==window)parent.postMessage({type:'ayoo-rider-address',...payload},location.origin);
+    try{window.RiderAddress?.selected(JSON.stringify(payload));}catch(_){}
   }
+  function message(msg){status.textContent=msg;publish({address:input.value,lat:selected?.lat??null,lng:selected?.lng??null,status:msg,suggestions:rows.map(r=>r.formatted)});}
+  function invalidate(){selected=null;revision++;rows=[];publish({address:input.value,lat:null,lng:null,suggestions:[]});}
+  async function lookup(mode,params={}){
+    const url=new URL(endpoint,location.origin);url.searchParams.set('mode',mode);
+    for(const [key,value] of Object.entries(params))if(value!==null&&value!==undefined)url.searchParams.set(key,String(value));
+    const response=await fetch(url,{credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store'});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||!data.ok)throw Error(data.message||'Address search unavailable. Move the map pin manually.');
+    return Array.isArray(data.results)?data.results:[];
+  }
+  async function place(lat,lng,address=null){
+    if(!valid(lat,lng))throw Error('Choose a location in the Philippines.');
+    const ticket=++seq;clearTimeout(timer);
+    const point={lat:Number(lat),lng:Number(lng)};
+    if(map&&marker){marker.setLngLat([point.lng,point.lat]);map.easeTo({center:[point.lng,point.lat],zoom:16,duration:260});}
+    if(!address){
+      try{const found=await lookup('reverse',point);address=found[0]?.formatted||null;}catch(_){}
+    }
+    if(ticket!==seq)return null;
+    address=String(address||input.value.trim()||('Pinned location '+point.lat.toFixed(6)+', '+point.lng.toFixed(6)));
+    input.value=address;selected={address,...point};rows=[];list.replaceChildren();status.textContent='';
+    save();publish({...selected,suggestions:[]});return selected;
+  }
+  function showRows(found,ticket){
+    if(ticket!==seq)return;
+    rows=found;list.replaceChildren();
+    found.forEach((row,index)=>{
+      const button=document.createElement('button');button.type='button';button.textContent=row.formatted;
+      button.onclick=()=>{void window.selectAddressSuggestion(index);};
+      list.append(button);
+    });
+    publish({address:input.value,lat:null,lng:null,suggestions:rows.map(r=>r.formatted),status:found.length?'':'No matching address. Tap map to place a pin.'});
+  }
+  async function findSuggestions(value,ticket){
+    try{const found=await lookup('autocomplete',{text:value});
+      if(ticket!==seq)return;showRows(found,ticket);
+    }catch(e){if(ticket===seq){rows=[];list.replaceChildren();message(e.message||'Address search unavailable. Tap map to place a pin.');}}
+  }
+  function onText(value,externalRevision=null){
+    input.value=String(value||'');invalidate();save();clearTimeout(timer);
+    if(externalRevision!==null)revision=Math.max(revision,Number(externalRevision)||0);
+    const q=input.value.trim(),ticket=++seq;
+    if(q.length<3)return;
+    timer=setTimeout(()=>findSuggestions(q,ticket),500);
+  }
+  window.setAddressText=onText;
+  window.selectAddressSuggestion=async(index)=>{
+    const row=rows[index];if(!row||!valid(row.lat,row.lng))return;
+    rows=[];list.replaceChildren();await place(row.lat,row.lng,row.formatted);
+  };
   window.resolveRiderAddress=async()=>{
     if(selected)return selected;
     if(pendingSelection)await pendingSelection;
     if(selected)return selected;
-    if(!geocoder || !map)throw Error('The map is still loading. Please try again.');
-    const query=input.value.trim(), version=revision;
-    if(!query)throw Error('Enter your address or choose a map pin.');
-    clearTimeout(timer);seq++;list.replaceChildren();status.textContent='Checking address…';
-    try {
-      const result=await geocoder.geocode({address:query,componentRestrictions:{country:'PH'},region:'PH',bounds:map.getBounds()});
-      if(version!==revision){if(pendingSelection)await pendingSelection;if(selected)return selected;throw Error('Address changed. Please try Next again.');}
-      const place=result.results[0];
-      if(!place)throw Error('Address not found. Choose an address suggestion or map pin.');
-      const point=place.geometry.location;
-      const value=await select(point.lat(),point.lng(),place.formatted_address);
-      if(!value)throw Error('Choose an address suggestion or map pin.');
-      return value;
-    }catch(e){status.textContent='Address not found. Choose a suggestion or map pin.';throw Error(e.message?.startsWith('Address') ? e.message : status.textContent);}
+    if(!map)throw Error('Map is still loading. Please try again.');
+    if(input.value.trim().length<3)throw Error('Enter an address or choose an exact map pin.');
+    const ticket=++seq;clearTimeout(timer);list.replaceChildren();
+    try{
+      const found=await lookup('search',{text:input.value.trim()});
+      if(ticket!==seq){if(selected)return selected;throw Error('Address changed. Choose again.');}
+      if(!found.length)throw Error('Address not found. Select a suggestion or map pin.');
+      return await place(found[0].lat,found[0].lng,found[0].formatted);
+    }catch(e){message(e.message||'Choose a suggestion or map pin.');throw e;}
+  };
+  window.confirmRiderAddress=async()=>{
+    try{const value=await window.resolveRiderAddress();window.RiderAddress?.resolved(JSON.stringify(value));}
+    catch(e){window.RiderAddress?.resolved(JSON.stringify({error:e.message}));}
+  };
+  window.setRiderLocation=(lat,lng)=>{void place(lat,lng).catch(e=>message(e.message));};
+  window.restoreRiderAddress=value=>{
+    if(map){if(valid(value?.lat,value?.lng))void place(value.lat,value.lng,value.address);else if(value?.address)onText(value.address);}
+    else restoredNative=value;
   };
   window.addEventListener('message',async event=>{
-    if(event.origin!==location.origin || event.source!==parent)return;
-    if(event.data?.type==='ayoo-clear-address'){localStorage.removeItem(draftKey);return;}
+    if(event.origin!==location.origin||event.source!==parent)return;
+    if(event.data?.type==='ayoo-clear-address'){try{localStorage.removeItem(draftKey);}catch(_){}return;}
     if(event.data?.type!=='ayoo-resolve-address')return;
     const requestId=event.data.requestId;
     try{const value=await window.resolveRiderAddress();parent.postMessage({type:'ayoo-rider-address-result',requestId,...value},location.origin);}
     catch(e){parent.postMessage({type:'ayoo-rider-address-result',requestId,error:e.message},location.origin);}
   });
-  // Android uses the same resolver and receives the completed result on its bridge.
-  window.confirmRiderAddress=async()=>{
-    try{const value=await window.resolveRiderAddress();window.RiderAddress?.resolved(JSON.stringify(value));}
-    catch(e){window.RiderAddress?.resolved(JSON.stringify({error:e.message}));}
-  };
-  async function restore(value){if(Number.isFinite(value.lat)&&Number.isFinite(value.lng))return select(value.lat,value.lng,value.address);invalidate();input.value=value.address||'';saveAddress();if(input.value.trim())try{await window.resolveRiderAddress();}catch(_){};}
-  window.restoreRiderAddress=value=>{if(map)restore(value);else restoredNative=value;};
-  window.initRiderMap=async () => {
-    try {
-      const [maps,geo,lib]=await Promise.all([google.maps.importLibrary('maps'),google.maps.importLibrary('geocoding'),google.maps.importLibrary('places')]);
-      places=lib; geocoder=new geo.Geocoder(); map=new maps.Map(document.getElementById('map'),{center:{lat:8.228,lng:124.245},zoom:13,mapTypeControl:false,streetViewControl:false,fullscreenControl:false});
-      marker=new google.maps.Marker({map,position:map.getCenter(),draggable:true});
-      marker.addListener('dragstart',invalidate);
-      marker.addListener('dragend',()=>select(marker.getPosition().lat(),marker.getPosition().lng()));
-      map.addListener('click',e=>select(e.latLng.lat(),e.latLng.lng()));
-      try{const saved=restoredNative ? {selected:restoredNative} : JSON.parse(localStorage.getItem(draftKey)||'null');if(saved?.selected)await restore(saved.selected);else if(saved?.text)input.value=saved.text;}catch(_){}
-    }catch(e){status.textContent='Unable to load the map. Please reload.';}
-  };
-  input.addEventListener('input',()=>{
-    invalidate();saveAddress(); clearTimeout(timer);list.replaceChildren(); const requestId=++seq;
-    clearTimeout(resolveTimer);
-    const typedAddress=input.value.trim();
-    if(typedAddress.length>=7 && geocoder && map){
-      // A complete typed address should move the pin without requiring a second tap.
-      // A stale result is ignored if the vendor keeps typing or chooses a suggestion.
-      resolveTimer=setTimeout(async()=>{
-        if(requestId!==seq)return;
-        try{
-          status.textContent='Finding address…';
-          const result=await geocoder.geocode({address:typedAddress,componentRestrictions:{country:'PH'},region:'PH',bounds:map.getBounds()});
-          if(requestId!==seq)return;
-          const place=result.results[0];
-          if(place)await select(place.geometry.location.lat(),place.geometry.location.lng(),place.formatted_address);
-        }catch(_){
-          if(requestId===seq)status.textContent='Choose an address suggestion or map pin.';
-        }
-      },900);
-    }
-    if(input.value.trim().length<3 || !places)return;
-    timer=setTimeout(async()=>{try{
-      token ||= new places.AutocompleteSessionToken();
-      const result=await places.AutocompleteSuggestion.fetchAutocompleteSuggestions({input:input.value,sessionToken:token,includedRegionCodes:['ph'],region:'ph',language:'en'});
-      if(requestId!==seq)return;
-      list.replaceChildren();
-      for(const suggestion of result.suggestions.slice(0,5)){
-        const prediction=suggestion.placePrediction;if(!prediction)continue;
-        const button=document.createElement('button');button.type='button';button.textContent=prediction.text.toString();
-        button.onclick=async()=>{const version=++seq;invalidate();list.replaceChildren();try{const place=prediction.toPlace();await place.fetchFields({fields:['formattedAddress','location']});if(version!==seq)return;token=null;await select(place.location.lat(),place.location.lng(),place.formattedAddress);}catch(e){status.textContent='Unable to select address. Try again.';}};
-        list.append(button);
-      }
-    }catch(e){if(requestId===seq)status.textContent='Address search unavailable. Choose your location on the map.';}},300);
-  });
+  input.addEventListener('input',()=>onText(input.value));
+  input.addEventListener('blur',()=>setTimeout(()=>{if(!nativeMode)list.replaceChildren();},250));
   document.getElementById('current').onclick=()=>{
-    if(!map)return;
     if(window.RiderAddress){window.RiderAddress.currentLocation();return;}
-    navigator.geolocation?.getCurrentPosition(p=>select(p.coords.latitude,p.coords.longitude),()=>{status.textContent='Allow location access or choose an address.';},{enableHighAccuracy:true,timeout:20000});
+    navigator.geolocation?.getCurrentPosition(p=>window.setRiderLocation(p.coords.latitude,p.coords.longitude),()=>message('Allow location access or choose a map pin.'),{enableHighAccuracy:true,timeout:20000});
   };
-  window.setRiderLocation=(lat,lng)=>{if(map)select(lat,lng);};
-  if(window.AYOO_MAP_KEY){const script=document.createElement('script');script.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(window.AYOO_MAP_KEY)+'&loading=async&v=weekly&callback=initRiderMap';script.onerror=()=>{status.textContent='Unable to load Google Maps.';};document.head.append(script);}else status.textContent='Google Maps is not configured.';
+  function init(){
+    if(!window.maplibregl){message('Map display unavailable. Check your connection and retry.');return;}
+    try{
+      map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',
+        center:[124.2452,8.228],zoom:12,attributionControl:true});
+      map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
+      marker=new maplibregl.Marker({draggable:true,color:'#d42b82'}).setLngLat([124.2452,8.228]).addTo(map);
+      marker.on('dragend',()=>{const p=marker.getLngLat();void place(p.lat,p.lng).catch(e=>message(e.message));});
+      map.on('click',e=>void place(e.lngLat.lat,e.lngLat.lng).catch(err=>message(err.message)));
+      map.on('load',()=>{
+        const saved=restoredNative?{selected:restoredNative}:(()=>{try{return JSON.parse(localStorage.getItem(draftKey)||'null')}catch(_){return null}})();
+        if(saved?.selected&&valid(saved.selected.lat,saved.selected.lng))void place(saved.selected.lat,saved.selected.lng,saved.selected.address);
+        else if(saved?.text)onText(saved.text);
+        else publish({address:input.value,lat:null,lng:null});
+        setTimeout(()=>map.resize(),200);
+      });
+    }catch(_){message('Map could not initialize. Please retry.');}
+  }
+  init();
 })();
