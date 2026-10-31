@@ -647,7 +647,7 @@
     $$('input[name="payment"]',$('#checkoutContent')).forEach(input=>input.onchange=()=>{
       if(state.selectedPayment!==input.value)state.phase3CheckoutKey=ayooCheckoutUuid();
       state.selectedPayment=input.value;
-      $$('.payment-option',$('#checkoutContent')).forEach(label=>{const radio=$('input',label);const on=!!radio?.checked;label.classList.toggle('selected',on);$('em',label).textContent=on?'✓':''});
+      $$('.payment-option',$('#checkoutContent')).forEach(label=>{const radio=$('input',label);const on=!!radio?.checked;label.classList.toggle('selected',on);const indicator=$('em',label);if(indicator)indicator.textContent=on?'✓':''});
     });
     const lockedCod=$('[data-cod-locked="1"]',$('#checkoutContent'));
     if(lockedCod)lockedCod.onclick=async()=>{
@@ -839,7 +839,7 @@
       const data=j.data||{};
       if(data.paid&&data.order){
         stopPaymentPolling();localStorage.removeItem('ayoo_pending_payment_ref');
-        sessionStorage.removeItem('ayoo_sp_checkout_hash');sessionStorage.removeItem('ayoo_sp_checkout_key');spRequestHash='';spRequestKey='';spAlternatives={};sessionStorage.removeItem('ayoo_sp_alternatives');
+        sessionStorage.removeItem('ayoo_sp_checkout_hash');sessionStorage.removeItem('ayoo_sp_checkout_key');spRequestHash='';spRequestKey='';sessionStorage.removeItem('ayoo_sp_alternatives');
       state.cart=[];state.phase3CheckoutKey=null;state.cartQuote=null;localStorage.removeItem('ayoo_web_cart');updateCartCount();
         renderOrderSuccess(data.order);openCheckout();return true;
       }
