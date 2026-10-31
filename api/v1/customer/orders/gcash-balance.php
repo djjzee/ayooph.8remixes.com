@@ -63,6 +63,12 @@ try{
         $topup=['reference'=>$reference,'amount_cents'=>$amount];
     }
     $pdo->commit();
+    if(($topup['status']??'')==='paid'){
+        ayooJson(['success'=>true,'data'=>[
+            'order_id'=>$id,'reference'=>$topup['reference'],'status'=>'paid',
+            'already_processed'=>true,'livemode'=>0
+        ]]);
+    }
 
     // Use the existing hardened PayMongo GCash intent + user-linked metadata.
     // No payment state is inferred until provider-side polling/webhook verifies.
