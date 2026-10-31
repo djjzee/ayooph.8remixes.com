@@ -156,7 +156,7 @@ function tcSandboxPreflight(PDO $pdo):void {
 }
 
 function tcSandboxBackupTables():array {
- return explode(' ','orders pabili_requests pharmacy_requests order_items order_item_configuration_rows order_messages order_reviews order_issues order_status_history rider_job_events ayoo_sp_orders ayoo_sp_purchase_funding ayoo_sp_stock_reports ayoo_sp_events ayoo_sp_items ayoo_sp_requests ayoo_sp_checkout_requests ayoo_sp_v3_reservations ayoo_sp_v3_authorizations ayoo_sp_v3_attempts ayoo_sp_v3_risk_events ayoo_sp_v3_incidents ayoo_sp_v3_proofs ayoo_sp_v3_proof_challenges ayoo_pabili_catalog_order_snapshots ayoo_pabili_order_flow ayoo_phase4_pickup_events ayoo_phase4_pickup_state ayoo_phase3_checkout_requests ayoo_phase3_order_financials ayoo_phase2_operating_expenses ayoo_phase2_order_financials ayoo_phase2_dispatch ayoo_order_receipts ayoo_so_order_branches pabili_status_history rider_pabili_job_events pharmacy_request_history rider_pharmacy_job_events ayoo_phase6_ledger_lines ayoo_phase6_events ayoo_phase6_settlements ayoo_phase6_payout_batches ayoo_phase6_vendor_pending ayoo_phase6_vendor_protection financial_adjustments vendor_payout_requests rider_payout_requests ayoo_phase5_cod_allocations ayoo_phase5_cod_audit ayoo_phase5_cod_alerts ayoo_phase5_cod_incidents ayoo_phase5_cod_remittances ayoo_phase5_cod_obligations rider_cod_remittances ayoo_wallet_entries ayoo_wallet_events ayoo_wallet_accounts ayoo_wallet_handoffs ayoo_wallet_legacy_deliveries ayoo_wallet_topups ayoo_wallet_withdrawals browser_payment_sessions paymongo_webhook_events ayoo_sp_purchase_float_transactions ayoo_sp_v2_cashier_totals ayoo_sp_v3_webhooks ayoo_sp_v3_fund_snapshots ayoo_sp_fund_transfers promotion_redemptions ayoo_dispatch_assignments ayoo_dispatch_offers ayoo_dispatch_logs ayoo_call_signals ayoo_call_locks ayoo_call_qa_bookings ayoo_calls ayoo_sp_purchase_float_accounts ayoo_order_display_sequence ayoo_rider_cod_policy ayoo_phase5_rider_cod_accounts riders system_settings');
+ return explode(' ','orders pabili_requests pharmacy_requests order_items order_item_configuration_rows order_messages order_reviews order_issues order_status_history rider_job_events ayoo_sp_orders ayoo_sp_purchase_funding ayoo_sp_stock_reports ayoo_sp_events ayoo_sp_items ayoo_sp_requests ayoo_sp_checkout_requests ayoo_sp_v3_reservations ayoo_sp_v3_authorizations ayoo_sp_v3_attempts ayoo_sp_v3_risk_events ayoo_sp_v3_incidents ayoo_sp_v3_proofs ayoo_sp_v3_proof_challenges ayoo_order_item_selection_snapshots ayoo_pabili_catalog_order_snapshots ayoo_pabili_order_flow ayoo_phase4_pickup_events ayoo_phase4_pickup_state ayoo_phase3_checkout_requests ayoo_phase3_order_financials ayoo_phase2_operating_expenses ayoo_phase2_order_financials ayoo_phase2_dispatch ayoo_order_receipts ayoo_so_order_branches pabili_status_history rider_pabili_job_events pharmacy_request_history rider_pharmacy_job_events ayoo_phase6_ledger_lines ayoo_phase6_events ayoo_phase6_settlements ayoo_phase6_payout_batches ayoo_phase6_vendor_pending ayoo_phase6_vendor_protection financial_adjustments vendor_payout_requests rider_payout_requests ayoo_phase5_cod_allocations ayoo_phase5_cod_audit ayoo_phase5_cod_alerts ayoo_phase5_cod_incidents ayoo_phase5_cod_remittances ayoo_phase5_cod_obligations rider_cod_remittances ayoo_wallet_entries ayoo_wallet_events ayoo_wallet_accounts ayoo_wallet_handoffs ayoo_wallet_legacy_deliveries ayoo_wallet_topups ayoo_wallet_withdrawals browser_payment_sessions paymongo_webhook_events ayoo_sp_purchase_float_transactions ayoo_sp_v2_cashier_totals ayoo_sp_v3_webhooks ayoo_sp_v3_fund_snapshots ayoo_sp_fund_transfers promotion_redemptions ayoo_dispatch_assignments ayoo_dispatch_offers ayoo_dispatch_logs ayoo_call_signals ayoo_call_locks ayoo_call_qa_bookings ayoo_calls ayoo_sp_purchase_float_accounts ayoo_order_display_sequence ayoo_rider_cod_policy ayoo_phase5_rider_cod_accounts riders system_settings');
 }
 
 function tcDeleteDirect(PDO $pdo, string $table, string $operation): int
@@ -237,6 +237,16 @@ function tcDeleteOrderChildren(PDO $pdo, string $operation): int
         :"DELETE FROM `$next`";
       $n+=(int)$pdo->exec($sql);
       unset($eligible[$next]);
+    }
+    // Selection snapshots reference order_items without cascade-delete.
+    // They have no livemode marker: scope through their owning TEST order.
+    if(tcTableExists($pdo,'ayoo_order_item_selection_snapshots')
+       &&tcTableExists($pdo,'order_items')){
+        $n+=(int)$pdo->exec($test
+          ?'DELETE v FROM ayoo_order_item_selection_snapshots v
+              JOIN order_items i ON i.id=v.order_item_id
+              JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=0'
+          :'DELETE FROM ayoo_order_item_selection_snapshots');
     }
     // Item configurations must be deleted before the order_items parent.
     if(tcTableExists($pdo,'order_item_configuration_rows')&&tcTableExists($pdo,'order_items')){
@@ -323,7 +333,14 @@ function tcRunStep(PDO $pdo, array $job): array
             }
         }
     }elseif($step===5){$message='Clearing AYOO Pay and payment-provider records';if($operation==='test')$affected+=tcDeleteTestMoneyChildren($pdo);foreach(['ayoo_wallet_entries','ayoo_wallet_events','ayoo_wallet_handoffs','ayoo_wallet_legacy_deliveries','ayoo_wallet_topups','ayoo_wallet_withdrawals','ayoo_wallet_accounts','browser_payment_sessions','paymongo_webhook_events'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);if($operation==='test')$affected+=tcRecalculateWalletAccounts($pdo);
-    }elseif($step===6){$message='Clearing shopping funds, proofs and operational history';foreach(['ayoo_sp_purchase_float_transactions','ayoo_sp_v2_cashier_totals','ayoo_sp_v3_webhooks','ayoo_sp_v3_fund_snapshots','ayoo_sp_v3_proof_challenges','ayoo_sp_v3_proofs','ayoo_sp_v3_incidents','ayoo_sp_v3_risk_events','ayoo_sp_v3_attempts','ayoo_sp_v3_authorizations','ayoo_sp_v3_reservations','ayoo_sp_fund_transfers','ayoo_sp_purchase_funding','ayoo_sp_stock_reports','ayoo_sp_events','ayoo_sp_items','ayoo_sp_requests','ayoo_sp_checkout_requests','ayoo_sp_orders','ayoo_pabili_catalog_order_snapshots','ayoo_pabili_order_flow','promotion_redemptions','ayoo_dispatch_assignments','ayoo_dispatch_offers','ayoo_dispatch_logs','rider_job_events','rider_pabili_job_events','rider_pharmacy_job_events','ayoo_call_signals','ayoo_call_locks','ayoo_call_qa_bookings','ayoo_calls'] as $t){
+    }elseif($step===6){$message='Clearing shopping funds, proofs and operational history';
+      if($operation==='test'&&tcTableExists($pdo,'ayoo_sp_v3_webhooks')
+          &&tcTableExists($pdo,'ayoo_sp_v3_attempts')){
+        // Webhook receipts have only attempt_id (no livemode or order_id).
+        // Delete through their TEST payment attempt before deleting attempts.
+        $affected+=(int)$pdo->exec('DELETE w FROM ayoo_sp_v3_webhooks w
+          JOIN ayoo_sp_v3_attempts a ON a.id=w.attempt_id WHERE a.livemode=0');
+      }foreach(['ayoo_sp_purchase_float_transactions','ayoo_sp_v2_cashier_totals','ayoo_sp_v3_webhooks','ayoo_sp_v3_fund_snapshots','ayoo_sp_v3_proof_challenges','ayoo_sp_v3_proofs','ayoo_sp_v3_incidents','ayoo_sp_v3_risk_events','ayoo_sp_v3_attempts','ayoo_sp_v3_authorizations','ayoo_sp_v3_reservations','ayoo_sp_fund_transfers','ayoo_sp_purchase_funding','ayoo_sp_stock_reports','ayoo_sp_events','ayoo_sp_items','ayoo_sp_requests','ayoo_sp_checkout_requests','ayoo_sp_orders','ayoo_pabili_catalog_order_snapshots','ayoo_pabili_order_flow','promotion_redemptions','ayoo_dispatch_assignments','ayoo_dispatch_offers','ayoo_dispatch_logs','rider_job_events','rider_pabili_job_events','rider_pharmacy_job_events','ayoo_call_signals','ayoo_call_locks','ayoo_call_qa_bookings','ayoo_calls'] as $t){
         // Per-order TEST tables require a JOIN to orders and child-first FK
         // deletion. Their livemode marker alone must not bypass dependencies.
         if($operation==='test'&&tcTableExists($pdo,$t)&&tcColumnExists($pdo,$t,'order_id'))continue;
