@@ -2,6 +2,7 @@
 window.AyooAddressSync=async function({input,onPin,onStatus=()=>{}}){
   let version=0,pending=false,valid=false,timer=0,suggestionsTimer=0;
   const list=document.createElement('div');list.className='ayoo-address-suggestions';input.insertAdjacentElement('afterend',list);
+  const credit=document.createElement('small');credit.innerHTML='Address search powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a>';list.insertAdjacentElement('afterend',credit);
   list.style.cssText='position:relative;z-index:10;max-height:200px;overflow-y:auto;background:white;box-shadow:0 5px 16px #0002;border-radius:10px';
   function status(msg,ok=false){pending=false;valid=ok;onStatus(msg);}
   async function lookup(mode,params){
