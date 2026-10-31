@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AYOO controlled deployment: reviewed Rider fixes, Admin dashboard, and guarded TEST-only COD earnings and read-only TEST simulation preview.
+# AYOO controlled deployment: reviewed Rider fixes, Admin dashboards, and disabled-by-default TEST order-linked GCash pilot.
 # Launch from cPanel Git Version Control via repository-root .cpanel.yml.
 set -Eeuo pipefail
 umask 077
@@ -16,7 +16,9 @@ FILES=(
   "admin/index.php"
   "api/v1/_smart_pabili_cod_readiness.php"
   "api/v1/_smart_pabili_v3_proofs.php"
+  "api/v1/_smart_pabili_order_gcash.php"
   "api/v1/_wallet_paymongo.php"
+  "api/v1/customer/orders/gcash-balance.php"
   "cli/smart_pabili_maintenance.php"
 )
 
@@ -65,6 +67,7 @@ for rel in "admin/_financial_flow.php" "admin/index.php"; do
   expected_recent=""
   expected_deployed=""
   expected_current=""
+  expected_latest=""
   case "$rel" in
     "admin/_financial_flow.php")
       expected_old="41c70d3da2df375bc4694b579aab2ee0354dcea1"
@@ -76,11 +79,12 @@ for rel in "admin/_financial_flow.php" "admin/index.php"; do
       expected_recent="0c8beed91f35205e65e1a3e13d82dba5b71d9634"
       expected_deployed="eb9b2cffa3e20dc3a068af32d5a0741382ee232c"
       expected_current="5976a72b0c34f1124fb126e81710cc789da845dc"
+      expected_latest="675d4678ac1e514ff5c9db2db43a0402b5048a84"
       ;;
   esac
   livehash="$(git hash-object "$LIVE/$rel")"
   wantedhash="$(git hash-object "$SOURCE/$rel")"
-  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$expected_recent" && "$livehash" != "$expected_deployed" && "$livehash" != "$expected_current" && "$livehash" != "$wantedhash" ]]; then
+  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$expected_recent" && "$livehash" != "$expected_deployed" && "$livehash" != "$expected_current" && "$livehash" != "$expected_latest" && "$livehash" != "$wantedhash" ]]; then
     echo "ERROR: Live $rel differs from reviewed GitHub baseline. Nothing deployed."
     echo "Actual Git blob hash: $livehash"
     exit 1
@@ -93,9 +97,13 @@ if [[ ! -d "$LIVE/cli" ]]; then
   exit 1
 fi
 for rel in "api/v1/_smart_pabili_v3_proofs.php" "api/v1/_wallet_paymongo.php" "cli/smart_pabili_maintenance.php"; do
+  reviewed_recent=""
   case "$rel" in
     "api/v1/_smart_pabili_v3_proofs.php") reviewed_old="63cd0f1ce0fa499ea84a4f8a3d77a1b7e6b359e1" ;;
-    "api/v1/_wallet_paymongo.php") reviewed_old="0df924cd6f01327c3babfa12c9af47700e29b408" ;;
+    "api/v1/_wallet_paymongo.php")
+      reviewed_old="0df924cd6f01327c3babfa12c9af47700e29b408"
+      reviewed_recent="08e3a9b50eb5f0579cc425178b174628b2498449"
+      ;;
     "cli/smart_pabili_maintenance.php") reviewed_old="69ce4d328a58f5a4ba07e704ddcccc522ebd5d24" ;;
   esac
   if [[ ! -f "$LIVE/$rel" ]]; then
@@ -104,7 +112,7 @@ for rel in "api/v1/_smart_pabili_v3_proofs.php" "api/v1/_wallet_paymongo.php" "c
   fi
   livehash="$(git hash-object "$LIVE/$rel")"
   wantedhash="$(git hash-object "$SOURCE/$rel")"
-  if [[ "$livehash" != "$reviewed_old" && "$livehash" != "$wantedhash" ]]; then
+  if [[ "$livehash" != "$reviewed_old" && "$livehash" != "$reviewed_recent" && "$livehash" != "$wantedhash" ]]; then
     echo "ERROR: Live $rel differs from audited old/new code. Nothing deployed."
     echo "Actual Git blob hash: $livehash"
     exit 1
@@ -122,7 +130,7 @@ fi
 if [[ -f "$LIVE/admin/_test_earnings_preview.php" ]]; then
   livehash="$(git hash-object "$LIVE/admin/_test_earnings_preview.php")"
   wantedhash="$(git hash-object "$SOURCE/admin/_test_earnings_preview.php")"
-  if [[ "$livehash" != "$wantedhash" && "$livehash" != "1199a29af5ae225da23afedf409e17b48dde8832" && "$livehash" != "79b81812bf1afa13412e79f3ce275eb553e1d6cd" ]]; then
+  if [[ "$livehash" != "$wantedhash" && "$livehash" != "1199a29af5ae225da23afedf409e17b48dde8832" && "$livehash" != "79b81812bf1afa13412e79f3ce275eb553e1d6cd" && "$livehash" != "36158708eeeac2ad12f8f4c144963961bcaa21cf" ]]; then
     echo "ERROR: Existing TEST preview helper differs from audited GitHub versions. Nothing deployed."
     exit 1
   fi
@@ -135,6 +143,17 @@ if [[ -f "$LIVE/admin/_financial_allocation.php" ]]; then
     exit 1
   fi
 fi
+
+for rel in "api/v1/_smart_pabili_order_gcash.php" "api/v1/customer/orders/gcash-balance.php"; do
+  if [[ -f "$LIVE/$rel" ]]; then
+    livehash="$(git hash-object "$LIVE/$rel")"
+    wantedhash="$(git hash-object "$SOURCE/$rel")"
+    if [[ "$livehash" != "$wantedhash" ]]; then
+      echo "ERROR: Existing TEST GCash source $rel differs from audited GitHub file. Nothing deployed."
+      exit 1
+    fi
+  fi
+done
 
 mkdir -p "$BACKUP_ROOT"
 chmod 700 "$BACKUP_ROOT"
