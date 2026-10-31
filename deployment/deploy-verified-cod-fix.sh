@@ -64,6 +64,7 @@ for rel in "admin/_financial_flow.php" "admin/index.php"; do
   expected_previous=""
   expected_recent=""
   expected_deployed=""
+  expected_current=""
   case "$rel" in
     "admin/_financial_flow.php")
       expected_old="41c70d3da2df375bc4694b579aab2ee0354dcea1"
@@ -74,11 +75,12 @@ for rel in "admin/_financial_flow.php" "admin/index.php"; do
       expected_previous="92160fc6a413abfee0fac31090925fb4a0213272"
       expected_recent="0c8beed91f35205e65e1a3e13d82dba5b71d9634"
       expected_deployed="eb9b2cffa3e20dc3a068af32d5a0741382ee232c"
+      expected_current="5976a72b0c34f1124fb126e81710cc789da845dc"
       ;;
   esac
   livehash="$(git hash-object "$LIVE/$rel")"
   wantedhash="$(git hash-object "$SOURCE/$rel")"
-  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$expected_recent" && "$livehash" != "$expected_deployed" && "$livehash" != "$wantedhash" ]]; then
+  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$expected_recent" && "$livehash" != "$expected_deployed" && "$livehash" != "$expected_current" && "$livehash" != "$wantedhash" ]]; then
     echo "ERROR: Live $rel differs from reviewed GitHub baseline. Nothing deployed."
     echo "Actual Git blob hash: $livehash"
     exit 1
@@ -120,7 +122,7 @@ fi
 if [[ -f "$LIVE/admin/_test_earnings_preview.php" ]]; then
   livehash="$(git hash-object "$LIVE/admin/_test_earnings_preview.php")"
   wantedhash="$(git hash-object "$SOURCE/admin/_test_earnings_preview.php")"
-  if [[ "$livehash" != "$wantedhash" && "$livehash" != "1199a29af5ae225da23afedf409e17b48dde8832" ]]; then
+  if [[ "$livehash" != "$wantedhash" && "$livehash" != "1199a29af5ae225da23afedf409e17b48dde8832" && "$livehash" != "79b81812bf1afa13412e79f3ce275eb553e1d6cd" ]]; then
     echo "ERROR: Existing TEST preview helper differs from audited GitHub versions. Nothing deployed."
     exit 1
   fi

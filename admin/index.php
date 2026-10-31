@@ -183,6 +183,7 @@ $customersForForms = $section==='finance' ? rowsQ($pdo,"SELECT id,name FROM user
 $reportFrom = (string)($_GET['from'] ?? date('Y-m-01'));$reportTo=(string)($_GET['to'] ?? date('Y-m-d'));
 if(strtotime($reportFrom)===false)$reportFrom=date('Y-m-01');if(strtotime($reportTo)===false)$reportTo=date('Y-m-d');
 $reportSummary=[];$topVendors=[];$topRiders=[];$topProducts=[];$financialFlow=[];
+$reportTestPreview=null;$reportTestPeriod=null;
 if($section==='reports'){
     $from=$reportFrom.' 00:00:00';$to=date('Y-m-d H:i:s',strtotime($reportTo.' +1 day')-1);
     $reportOrderVisible=adminTrashNotDeleted('order','o');$reportPabiliVisible=adminTrashNotDeleted('pabili','p');$reportPharmacyVisible=adminTrashNotDeleted('pharmacy','pr');
@@ -197,6 +198,15 @@ if($section==='reports'){
     $topRiders=rowsQ($pdo,"SELECT r.id,u.name,COUNT(x.tx_id) deliveries,COALESCE(SUM(x.earning),0) earnings FROM riders r JOIN users u ON u.id=r.user_id LEFT JOIN (SELECT CONCAT('o-',o.id) tx_id,o.rider_id,o.rider_earning earning FROM orders o WHERE $reportOrderVisible AND o.status='delivered' AND o.updated_at BETWEEN ? AND ? UNION ALL SELECT CONCAT('b-',p.id),p.rider_id,p.rider_earning FROM pabili_requests p WHERE $reportPabiliVisible AND p.status='delivered' AND p.updated_at BETWEEN ? AND ? UNION ALL SELECT CONCAT('p-',pr.id),pr.rider_id,pr.rider_earning FROM pharmacy_requests pr WHERE $reportPharmacyVisible AND pr.status='delivered' AND pr.updated_at BETWEEN ? AND ?) x ON x.rider_id=r.id WHERE ".adminTrashNotDeleted('rider','r')." GROUP BY r.id ORDER BY deliveries DESC,earnings DESC LIMIT 10",[$from,$to,$from,$to,$from,$to]);
     $topProducts=rowsQ($pdo,"SELECT oi.product_id,oi.item_name,SUM(oi.quantity) qty,SUM(oi.line_total) sales FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE $reportOrderVisible AND o.status='delivered' AND o.updated_at BETWEEN ? AND ? GROUP BY oi.product_id,oi.item_name ORDER BY qty DESC LIMIT 10",[$from,$to]);
     $financialFlow=adminFinancialFlow($pdo,$from,$to);
+    if(ayooFinancialLivemode()===0){
+        $reportTestPreview=adminTestEarningsPreview($pdo);
+        $manila=new DateTimeZone('Asia/Manila');
+        $rangeStart=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$reportFrom,$manila);
+        $rangeEnd=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$reportTo,$manila);
+        if($rangeStart && $rangeEnd && $rangeEnd >= $rangeStart && !$reportTestPreview['error']){
+            $reportTestPeriod=adminTestEarningsPreviewPeriod($reportTestPreview,$rangeStart,$rangeEnd->modify('+1 day'));
+        }
+    }
 }
 
 $recentTransactions=[];$chart=[];$dashboardRevenue=[];$dashboardPeriods=[];
@@ -400,9 +410,42 @@ $grossNormal=floatQ($pdo,"SELECT COALESCE(SUM(subtotal),0) FROM orders o WHERE "
 <section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Code</th><th>Discount</th><th>Rules</th><th>Schedule</th><th>Usage</th><th>Status</th></tr></thead><tbody><?php foreach($rows as $r):?><tr><td><b><?=e($r['code'])?></b><small><?=e($r['name'])?></small></td><td><?php if($r['discount_type']==='percent'):?><?=e(rtrim(rtrim(number_format((float)$r['discount_value'],2,'.',''),'0'),'.'))?>%<?php elseif($r['discount_type']==='fixed'):?><?=money($r['discount_value'])?><?php else:?>Free delivery<?php endif;?><small><?= $r['max_discount']!==null?'Max '.money($r['max_discount']):''?></small></td><td><?=e(statusLabel($r['applies_to']))?><small>Min <?=money($r['min_order'])?><?= $r['business_name']?' · '.e($r['business_name']):''?></small></td><td><?=e($r['starts_at']?date('M d, Y',strtotime($r['starts_at'])):'Now')?> → <?=e($r['ends_at']?date('M d, Y',strtotime($r['ends_at'])):'No end')?></td><td><b><?=$r['redemption_count']?><?= $r['usage_limit']?' / '.(int)$r['usage_limit']:''?></b><small><?=money($r['total_discount'])?> discounts</small></td><td><form method="post" action="actions.php" class="inline-form"><input type="hidden" name="csrf" value="<?=$csrf?>"><input type="hidden" name="action" value="promo_toggle"><input type="hidden" name="promo_id" value="<?=$r['id']?>"><input type="hidden" name="is_active" value="<?=$r['is_active']?0:1?>"><input type="hidden" name="return_to" value="<?=e($_SERVER['REQUEST_URI'])?>"><button class="badge clickable <?=$r['is_active']?'success':'neutral'?>"><?=$r['is_active']?'Active':'Disabled'?></button></form></td></tr><?php endforeach;?></tbody></table><?php if(!$rows):?><div class="empty">No promos yet.</div><?php endif;?></div></section>
 
 <?php elseif($section==='reports'):?>
-<div class="section-tools"><form class="search report-filter" method="get"><input type="hidden" name="section" value="reports"><input type="date" name="from" value="<?=e($reportFrom)?>"><span>to</span><input type="date" name="to" value="<?=e($reportTo)?>"><button>Apply</button></form><?php if(adminHasPermission('reports.export',$admin)):?><a class="btn primary" href="export.php?from=<?=urlencode($reportFrom)?>&to=<?=urlencode($reportTo)?>">Export CSV</a><?php endif;?></div>
+<div class="section-tools"><form class="search report-filter" method="get"><input type="hidden" name="section" value="reports"><input type="date" name="from" value="<?=e($reportFrom)?>"><span>to</span><input type="date" name="to" value="<?=e($reportTo)?>"><button>Apply</button></form><?php if(adminHasPermission('reports.export',$admin)):?><a class="btn primary" href="export.php?from=<?=urlencode($reportFrom)?>&to=<?=urlencode($reportTo)?>">Export CSV (posted records)</a><?php endif;?></div>
+<?php if(ayooFinancialLivemode()===0):?>
+<section class="panel" aria-label="Simulated TEST orders report" style="margin-bottom:16px">
+ <div class="panel-head"><div><h2>TEST · Smart Pabili Financial Breakdown (not posted)</h2><p>Read-only simulation for <?=e($reportFrom)?> to <?=e($reportTo)?>, grouped by delivery date (Asia/Manila). No actual funds, ledger settlement, or withdrawable earnings are created.</p></div></div>
+ <?php if(($reportTestPreview['error']??false) || $reportTestPeriod===null):?>
+ <div class="notice">Unable to produce the TEST simulation for this date range. The actual posted financial reports below are unaffected.</div>
+ <?php else:?>
+ <div class="cards">
+  <div class="stat-card"><div><small>TEST CUSTOMER ORDER TOTALS</small><strong><?=money($reportTestPeriod['customer_total_cents']/100)?></strong><p>Order value, NOT confirmed cash income</p></div></div>
+  <div class="stat-card"><div><small>TEST STORE PURCHASE COST</small><strong><?=money($reportTestPeriod['retail_cents']/100)?></strong><p>Retail reimbursement, NOT AYOO profit</p></div></div>
+  <div class="stat-card"><div><small>TEST CUSTOMER HANDLING FEES</small><strong><?=money($reportTestPeriod['handling_cents']/100)?></strong><p>Potential AYOO platform fees</p></div></div>
+  <div class="stat-card"><div><small>TEST DELIVERY COMMISSION</small><strong><?=money($reportTestPeriod['rider_commission_cents']/100)?></strong><p>AYOO's share of the delivery charge</p></div></div>
+ </div>
+ <div class="network-list">
+  <div><span>Gross delivery charges</span><b><?=money($reportTestPeriod['delivery_fee_cents']/100)?></b></div>
+  <div><span>Rider earnings (including recorded tips/incentives)</span><b><?=money($reportTestPeriod['rider_earning_cents']/100)?></b></div>
+  <div><span>Gross AYOO fees: handling + delivery commission</span><b><?=money($reportTestPeriod['gross_cents']/100)?></b></div>
+  <div><span>Less recorded pickup incentives</span><b>−<?=money($reportTestPeriod['incentive_cents']/100)?></b></div>
+  <div><span>Less recorded developer share</span><b>−<?=money($reportTestPeriod['developer_share_cents']/100)?></b></div>
+  <div><span>Less recorded payment/secure fees</span><b>−<?=money($reportTestPeriod['secure_fee_cents']/100)?></b></div>
+  <div><strong>Potential TEST net · not posted</strong><strong><?=money($reportTestPeriod['estimated_net_cents']/100)?></strong></div>
+ </div>
+ <p class="finance-disclaimer"><b><?=(int)$reportTestPeriod['count']?> TEST delivery record(s)</b> in this range. Vendor commission is zero for these admin-managed Smart Pabili transactions. Other unrecorded costs, promotions and taxes may change the actual net figure. No funds or payouts have been posted.</p>
+ <?php if($reportTestPeriod['rows']):?>
+ <div class="table-wrap"><table><thead><tr><th>TEST order</th><th>Delivered</th><th>Customer total</th><th>Store cost</th><th>Handling</th><th>AYOO delivery share</th><th>Estimated AYOO net</th></tr></thead><tbody>
+ <?php foreach($reportTestPeriod['rows'] as $sim):?>
+ <tr><td>Order #<?=(int)$sim['order_id']?></td><td><?=e((string)$sim['delivered_at'])?></td><td><?=money($sim['customer_total_cents']/100)?></td><td><?=money($sim['retail_cents']/100)?></td><td><?=money($sim['handling_cents']/100)?></td><td><?=money($sim['rider_commission_cents']/100)?></td><td><b><?=money($sim['estimated_net_cents']/100)?></b></td></tr>
+ <?php endforeach;?></tbody></table></div>
+ <?php else:?><div class="empty mini">No unposted TEST deliveries in the selected date range. Try expanding the dates.</div><?php endif;?>
+ <?php if($reportTestPreview['skipped']>0):?><div class="notice"><?=(int)$reportTestPreview['skipped']?> recent TEST order(s) excluded due to incomplete or inconsistent financial source fields.</div><?php endif;?>
+ <?php if($reportTestPreview['limited']):?><div class="notice">Partial report: up to 500 latest eligible TEST orders were examined. Earlier orders might not be included.</div><?php endif;?>
+ <?php endif;?>
+</section>
+<?php endif;?>
 <?php $flow=$financialFlow['summary'];?>
-<section class="panel"><div class="panel-head"><div><h2>AYOO Money Flow</h2><p>Amounts below include delivered and paid transactions in the selected date range. Regular orders use their locked financial snapshot.</p></div></div>
+<section class="panel"><div class="panel-head"><div><h2>AYOO Money Flow · <?=ayooFinancialLivemode()===0?'Posted TEST':'Recorded LIVE'?> transactions</h2><p>These are actual recorded financial settlements, not the simulated TEST order values above. Zero means the matching financial posting is missing or no posted transactions fall within this date range.</p></div></div>
 <div class="cards"><div class="stat-card"><div><small>CUSTOMERS PAID</small><strong><?=money($flow['customer_paid'])?></strong><p><?=money($flow['customer_ewallet'])?> e-wallet · <?=money($flow['customer_cod'])?> COD</p></div></div><div class="stat-card"><div><small>AYOO CUSTOMER FEES</small><strong><?=money($flow['customer_fee'])?></strong><p>Platform/service fees</p></div></div><div class="stat-card"><div><small>AYOO TOTAL REVENUE</small><strong><?=money($flow['ayoo_revenue'])?></strong><p>Customer fees + vendor and rider commissions</p></div></div><div class="stat-card"><div><small>DISCOUNTS</small><strong><?=money($reportSummary['discounts'])?></strong><p>Promos funded in this period</p></div></div></div></section>
 <div class="grid-2"><section class="panel"><div class="panel-head"><div><h2>Vendor flow</h2><p>What stores earned and what AYOO retained.</p></div></div><div class="network-list"><div><span>Vendor gross merchandise sales</span><b><?=money($flow['vendor_gross'])?></b></div><div><span>AYOO commission from vendors</span><b><?=money($flow['vendor_commission'])?></b></div><div><span>Net earned by vendors</span><b><?=money($flow['vendor_net'])?></b></div></div></section><section class="panel"><div class="panel-head"><div><h2>Rider flow</h2><p>The customer delivery charge is not the rider's net earning.</p></div></div><div class="network-list"><div><span>Gross delivery fees</span><b><?=money($flow['rider_gross'])?></b></div><div><span>AYOO commission from riders</span><b><?=money($flow['rider_commission'])?></b></div><div><span>Net earned by riders</span><b><?=money($flow['rider_net'])?></b></div></div></section></div>
 
