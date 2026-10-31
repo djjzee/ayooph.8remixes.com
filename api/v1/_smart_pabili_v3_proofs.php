@@ -81,7 +81,7 @@ function ayooSpV3CustomerReconcile(PDO $pdo,array $o,int $final,bool $explicitAp
 }
 function ayooSpV3Settle(PDO $pdo,int $id):bool {
  require_once __DIR__.'/_smart_pabili_cod_readiness.php';
- $q=$pdo->prepare('SELECT o.*,s.actual_cents,s.final_total_cents,s.handling_cents,s.customer_received_at_utc,s.settled_at_utc,s.collected_cents,s.refunded_cents,s.developer_share_bp,s.secure_fee_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE');$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);
+ $q=$pdo->prepare('SELECT o.*,s.actual_cents,s.final_total_cents,s.handling_cents,s.customer_received_at_utc,s.settled_at_utc,s.collected_cents,s.refunded_cents,s.rider_cod_confirmed_at_utc,s.developer_share_bp,s.secure_fee_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE');$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('Active payment mode required.');if($o['settled_at_utc'])return true;
   $verifiedCod=ayooSpAutoCodReady($pdo,$o);
  if($o['status']!=='delivered'||(!$verifiedCod&&!$o['customer_received_at_utc'])||!ayooSpV3HasProof($pdo,$id,'pickup_items',!$verifiedCod)||!ayooSpV3HasProof($pdo,$id,'dropoff_package',!$verifiedCod))return false;
