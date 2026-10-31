@@ -70,8 +70,12 @@ function adminFinancialSummary(PDO $pdo,string $from,string $to):array
     }
     $summary['unverified_smart_pabili_settlements']=0;
     if(ayooSpOperationalReady($pdo)){
-        $q=$pdo->prepare("SELECT o.payment_method,o.delivery_fee,s.final_total_cents,s.settlement_json FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE ".ayooFinancialModePredicate('o')." AND s.execution_mode IN ('operational','secure_v3') AND s.settled_at_utc BETWEEN ? AND ?");$q->execute([$from,$to]);
-        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$a=adminDecodeSettlementAllocation($row['settlement_json']);if($a===null){$summary['unverified_smart_pabili_settlements']++;continue;}$summary['customer_paid']+=(int)$row['final_total_cents']/100;$summary[$row['payment_method']==='cod'?'customer_cod':'customer_ewallet']+=(int)$row['final_total_cents']/100;$summary['customer_fee']+=(int)$a['handling_cents']/100;$summary['rider_gross']+=(float)$row['delivery_fee'];$summary['rider_commission']+=(int)$a['delivery_commission_cents']/100;$summary['rider_net']+=((int)$a['rider_earning_cents']-(int)$a['tip_cents']-(int)$a['pickup_expense_cents'])/100;}
+        $q=$pdo->prepare("SELECT o.payment_method,o.delivery_fee,s.final_total_cents,s.settlement_json,s.financial_state FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE ".ayooFinancialModePredicate('o')." AND s.execution_mode IN ('operational','secure_v3') AND s.settled_at_utc BETWEEN ? AND ?");$q->execute([$from,$to]);
+        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
+            // TEST shopping simulations are workflow demonstrations, not financially
+            // posted earnings. Show them only in the separate TEST preview panel.
+            if(ayooFinancialLivemode()===0 && $row['financial_state']==='test_reconciled')continue;
+            $a=adminDecodeSettlementAllocation($row['settlement_json']);if($a===null){$summary['unverified_smart_pabili_settlements']++;continue;}$summary['customer_paid']+=(int)$row['final_total_cents']/100;$summary[$row['payment_method']==='cod'?'customer_cod':'customer_ewallet']+=(int)$row['final_total_cents']/100;$summary['customer_fee']+=(int)$a['handling_cents']/100;$summary['rider_gross']+=(float)$row['delivery_fee'];$summary['rider_commission']+=(int)$a['delivery_commission_cents']/100;$summary['rider_net']+=((int)$a['rider_earning_cents']-(int)$a['tip_cents']-(int)$a['pickup_expense_cents'])/100;}
     }
     // Dashboard total must reconcile exactly to the three displayed AYOO income sources.
     $summary['ayoo_revenue']=$summary['vendor_commission']+$summary['rider_commission']+$summary['customer_fee'];
