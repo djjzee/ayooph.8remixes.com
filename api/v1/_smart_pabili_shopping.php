@@ -200,7 +200,7 @@ function ayooSpAction(PDO $pdo,array $o,array $user,array $in,bool $secureCommon
    $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$actual=ayooSpAssertResolved($q->fetchAll(PDO::FETCH_ASSOC));
    $q=$pdo->prepare('SELECT * FROM ayoo_sp_purchase_funding WHERE order_id=? FOR UPDATE');$q->execute([$id]);$fund=$q->fetch(PDO::FETCH_ASSOC);
    if($fund['state']!==($operational?'funds_received':'test_authorized')||(int)$fund['rider_id']!==(int)$o['rider_id']||$actual>(int)$fund['authorized_cents'])throw new RuntimeException('Receive and confirm sufficient authorized purchase funding first.');
-   $final=$actual+(int)$s['handling_cents']+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);$delta=$final-(int)$s['original_total_cents'];
+   $checkoutHandling=ayooSpV2CheckoutHandling($o,$s);$final=$actual+$checkoutHandling+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);$delta=$final-(int)$s['original_total_cents'];
    if($operational&&($s['purchase_authorized_total_cents']===null||$final>(int)$s['purchase_authorized_total_cents']))throw new RuntimeException('Review and approve the final purchase total before paying the cashier.');
    if($operational&&$o['payment_method']==='wallet'&&$final>(int)$s['collected_cents']-(int)$s['refunded_cents'])throw new RuntimeException('Additional payment must be approved and collected before the physical purchase.');
    if($operational){
@@ -208,7 +208,7 @@ function ayooSpAction(PDO $pdo,array $o,array $user,array $in,bool $secureCommon
     require_once __DIR__.'/_wallet.php';
     ayooWalletPost($pdo,'sp:purchase:'.$id,['system:sp_purchase_rider:'.$o['rider_id']=>-$actual,'system:sp_retail_expense'=>$actual],'Receipt-backed retail purchase · order #'.$id);
    }
-   $pdo->prepare("UPDATE ayoo_sp_orders SET updated_at_utc=UTC_TIMESTAMP(6),state='purchase_completed',actual_cents=?,final_total_cents=?,adjustment_cents=?,financial_state='test_reconciled' WHERE order_id=?")->execute([$actual,$final,$delta,$id]);
+   $pdo->prepare("UPDATE ayoo_sp_orders SET updated_at_utc=UTC_TIMESTAMP(6),state='purchase_completed',actual_cents=?,handling_cents=?,final_total_cents=?,adjustment_cents=?,financial_state='test_reconciled' WHERE order_id=?")->execute([$actual,$checkoutHandling,$final,$delta,$id]);
    $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET actual_cents=?,unused_cents=authorized_cents-?,state='test_reconciled' WHERE order_id=?")->execute([$actual,$actual,$id]);
    if($operational){$pdo->prepare("UPDATE ayoo_sp_orders SET financial_state='awaiting_clearance' WHERE order_id=?")->execute([$id]);$pdo->prepare("UPDATE ayoo_sp_purchase_funding SET state='purchase_reconciled' WHERE order_id=?")->execute([$id]);}
    $pdo->prepare("UPDATE ayoo_sp_items SET status='purchased' WHERE order_id=? AND status<>'removed'")->execute([$id]);
