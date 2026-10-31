@@ -32,6 +32,8 @@ jobs:
           grep -Fq "LIVE=\"/home/vremetxe/ayooph.8remixes.com\"" deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_smart_dispatch_reconciliation.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_smart_dispatch.php' deployment/deploy-verified-cod-fix.sh
+      - name: Test Admin finance null and malformed settlement handling
+        run: php tests/admin_financial_allocation_test.php
       - name: Syntax-check Admin and API PHP files
         shell: bash
         run: |
