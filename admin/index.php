@@ -282,7 +282,7 @@ $title=$sectionMeta[0];$subtitle=$sectionMeta[1];
 <section class="finance-hero">
  <?php if($dashboardSimulated):?>
  <div class="finance-hero-main">
-  <span class="finance-eyebrow">ALL-TIME · SIMULATED TEST NET PLATFORM EARNINGS · NOT POSTED</span>
+  <span class="finance-eyebrow"><?=$dashboardTestPreview['limited']?'MOST RECENT 500':'ALL-TIME'?> · SIMULATED TEST NET PLATFORM EARNINGS · NOT POSTED</span>
   <strong class="finance-total <?=$dashboardTestPreview['estimated_net_cents']<0?'negative':''?>"><?=money($dashboardTestPreview['estimated_net_cents']/100)?></strong>
   <p><b>TEST simulation only.</b> Gross fees <?=money($dashboardTestPreview['gross_cents']/100)?> minus recorded incentives, developer share and secure fees <?=money(($dashboardTestPreview['gross_cents']-$dashboardTestPreview['estimated_net_cents'])/100)?>. Not real income or withdrawable funds.</p>
   <div class="finance-source-row"><span><i class="vendor"></i>Vendors <b><?=money(0)?></b></span><span><i class="rider"></i>Riders <b><?=money($dashboardTestPreview['rider_commission_cents']/100)?></b></span><span><i class="customer"></i>Customers <b><?=money($dashboardTestPreview['handling_cents']/100)?></b></span></div>
@@ -295,17 +295,17 @@ $title=$sectionMeta[0];$subtitle=$sectionMeta[1];
 </section>
 <?php if(ayooFinancialLivemode()===0 && ($dashboardTestPreview['count']>0 || $dashboardTestPreview['skipped']>0 || $dashboardTestPreview['error'])):?>
 <section class="panel" aria-label="Unposted TEST simulation fees" style="margin-top:12px;padding:18px">
- <div class="panel-head"><div><h2>TEST · Simulated AYOO Earnings (not posted)</h2><p>Demonstration amounts calculated from delivered TEST orders. These are NOT wallet funds, verified revenue, or withdrawable money.</p></div></div>
+ <div class="panel-head"><div><h2><?=$dashboardSimulated?'TEST · Order-by-order earnings breakdown':'TEST · Simulated AYOO Earnings (not posted)'?></h2><p>Demonstration amounts calculated from delivered TEST orders. These are NOT wallet funds, verified revenue, or withdrawable money.</p></div></div>
  <?php if($dashboardTestPreview['error']):?>
  <p class="alert warning">Unable to calculate TEST estimates. Check server error logs; no payment or ledger data was modified.</p>
  <?php else:?>
- <div class="finance-period-grid">
+ <?php if(!$dashboardSimulated):?><div class="finance-period-grid">
   <article class="finance-period-card"><span>Potential gross fees</span><strong><?=money($dashboardTestPreview['gross_cents']/100)?></strong><small>Handling fee + AYOO share of delivery</small></article>
   <article class="finance-period-card"><span>Handling fees</span><strong><?=money($dashboardTestPreview['handling_cents']/100)?></strong><small>Recorded TEST handling amounts</small></article>
   <article class="finance-period-card"><span>Delivery commissions</span><strong><?=money($dashboardTestPreview['rider_commission_cents']/100)?></strong><small>After rider earnings and recorded tips</small></article>
   <article class="finance-period-card"><span>Estimated net (unposted)</span><strong><?=money($dashboardTestPreview['estimated_net_cents']/100)?></strong><small>After recorded incentives, developer share and secure fee; other costs may apply</small></article>
- </div>
- <p style="margin:12px 0">From <b><?=(int)$dashboardTestPreview['count']?></b> internally consistent TEST order(s). <b>None of these preview amounts is added to the real net-income header or rider wallet.</b></p>
+ </div><?php endif;?>
+ <p style="margin:12px 0">From <b><?=(int)$dashboardTestPreview['count']?></b> internally consistent TEST order(s). <b>These are visible in the TEST simulation header only, NOT added to posted income, actual payments or any rider wallet.</b></p>
  <?php if($dashboardTestPreview['rows']):?><div class="table-wrap"><table>
  <thead><tr><th>TEST order</th><th>Handling</th><th>Delivery commission</th><th>Potential gross</th><th>Estimated net</th></tr></thead><tbody>
  <?php foreach($dashboardTestPreview['rows'] as $sim):?>
