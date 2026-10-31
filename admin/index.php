@@ -199,7 +199,22 @@ if($section==='reports'){
 }
 
 $recentTransactions=[];$chart=[];$dashboardRevenue=[];$dashboardPeriods=[];
+$dashboardPendingSmartPabili=['pending_count'=>0,'paid_count'=>0,'final_customer_total_cents'=>0];
 if($section==='dashboard'){
+    // A delivered order is not automatically a recognized AYOO income posting.
+    // Show unsettled Smart Pabili volume separately, with explicit financial mode.
+    if(ayooSpOperationalReady($pdo)){
+        $pendingQuery=$pdo->prepare("SELECT COUNT(*) pending_count,
+             COALESCE(SUM(CASE WHEN o.payment_status='paid' THEN 1 ELSE 0 END),0) paid_count,
+             COALESCE(SUM(s.final_total_cents),0) final_customer_total_cents
+             FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id
+             WHERE o.financial_livemode=?
+               AND o.status='delivered'
+               AND s.execution_mode IN ('operational','secure_v3')
+               AND s.settled_at_utc IS NULL");
+        $pendingQuery->execute([ayooFinancialLivemode()]);
+        $dashboardPendingSmartPabili=$pendingQuery->fetch(PDO::FETCH_ASSOC)?:$dashboardPendingSmartPabili;
+    }
     $financeTz=new DateTimeZone('Asia/Manila');$financeNow=new DateTimeImmutable('now',$financeTz);$financeToday=$financeNow->setTime(0,0);
     $financeBounds=[
         'today'=>[$financeToday,$financeToday->modify('+1 day')],
@@ -250,6 +265,7 @@ $title=$sectionMeta[0];$subtitle=$sectionMeta[1];
 
 <?php if($unclassifiedFinancialRows):?><div class="alert warning" role="status"><b>Legacy financial records need review.</b> <?=array_sum($unclassifiedFinancialRows)?> records have no verified payment-mode history and are excluded from TEST/LIVE totals until reviewed. Their stored amounts and original ledger entries are unchanged.</div><?php endif;?>
 <?php if($section==='dashboard'):?>
+<?php if((int)$dashboardPendingSmartPabili['pending_count']>0):?><div class="alert warning" role="status"><b>Delivered Smart Pabili orders are awaiting financial settlement (<?=ayooFinancialLivemode()?'LIVE':'TEST'?> mode).</b> <?=(int)$dashboardPendingSmartPabili['pending_count']?> pending order(s), <?=(int)$dashboardPendingSmartPabili['paid_count']?> marked paid; <?=money((int)$dashboardPendingSmartPabili['final_customer_total_cents']/100)?> combined recorded customer totals. <b>Customer order totals are NOT AYOO profit</b> and are not included in the settled-income header. Review outstanding confirmation, payment and reconciliation evidence before posting earnings.</div><?php endif;?>
 <?php if((int)($dashboardRevenue['unverified_smart_pabili_settlements']??0)>0):?><div class="alert warning" role="status"><b>Financial report needs reconciliation.</b> <?=(int)$dashboardRevenue['unverified_smart_pabili_settlements']?> settled Smart Pabili record(s) have missing or invalid settlement breakdown. Their financial contributions are excluded from displayed income estimates until independently reviewed. No orders, payments, or ledger entries were modified.</div><?php endif;?>
 <section class="finance-hero">
  <div class="finance-hero-main"><span class="finance-eyebrow">ALL-TIME · ESTIMATED NET PLATFORM INCOME</span><strong class="finance-total <?=$dashboardRevenue['net_income']<0?'negative':''?>"><?=money($dashboardRevenue['net_income'])?></strong><p>Gross AYOO income <?=money($dashboardRevenue['gross_income'])?> minus recorded deductions <?=money($dashboardRevenue['deductions'])?>, plus recoveries <?=money($dashboardRevenue['recoveries'])?>.</p><div class="finance-source-row"><span><i class="vendor"></i>Vendors <b><?=money($dashboardRevenue['vendor_commission'])?></b></span><span><i class="rider"></i>Riders <b><?=money($dashboardRevenue['rider_commission'])?></b></span><span><i class="customer"></i>Customers <b><?=money($dashboardRevenue['customer_fee'])?></b></span></div></div>
