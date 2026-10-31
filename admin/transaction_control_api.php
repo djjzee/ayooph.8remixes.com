@@ -105,7 +105,12 @@ function tcSandboxPreflight(PDO $pdo):void {
    'ayoo_phase6_events','ayoo_phase6_settlements'] as $table){
   if(!tcTableExists($pdo,$table))continue;
   $col=tcModeColumn($pdo,$table);
-  if($col===null)throw new RuntimeException('Financial mode marker missing in '.$table.'.');
+  if($col===null){
+   // Empty legacy tables contain no LIVE or ambiguous financial records.
+   // Non-empty unclassified tables still fail closed.
+   if((int)$pdo->query('SELECT COUNT(*) FROM `'.$table.'`')->fetchColumn()===0)continue;
+   throw new RuntimeException('Financial mode marker missing in non-empty '.$table.'.');
+  }
   $n=(int)$pdo->query('SELECT COUNT(*) FROM '.chr(96).$table.chr(96).' WHERE '.chr(96).$col.chr(96).'=1 OR '.chr(96).$col.chr(96).' IS NULL')->fetchColumn();
   if($n>0)throw new RuntimeException('LIVE or unclassified records exist in '.$table.'. Isolate the TEST dataset first.');
  }
