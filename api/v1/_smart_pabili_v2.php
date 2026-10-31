@@ -10,15 +10,42 @@ function ayooSpV2Settings(PDO $pdo,bool $lock=false):array {
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_v2_settings WHERE livemode=?'.($lock?' FOR UPDATE':''));$q->execute([ayooFinancialLivemode()]);
  return $q->fetch(PDO::FETCH_ASSOC)?:['markup_basis_points'=>2000,'absorb_variance_cents'=>0,'major_variance_cents'=>5000,'purchase_float_enabled'=>0];
 }
+/**
+ * The customer's checkout (original_total_cents) is the sole authority for
+ * AYOO Service fee. V2 markup_basis_points is an ADMIN fallback setting, not
+ * permission to add a second or higher service fee at rider cashier time.
+ *
+ * Recover the initial fee from immutable checkout fields. This also repairs
+ * in-progress orders whose mutable handling_cents was overwritten by old V2.
+ */
+function ayooSpV2CheckoutHandling(array $order,array $shopping):int {
+ $delivery=ayooSpCents($order['delivery_fee']);$tip=ayooSpCents($order['tip_amount']);
+ if(isset($shopping['original_total_cents'],$shopping['estimated_cents'])){
+  $original=(int)$shopping['original_total_cents'];$estimated=(int)$shopping['estimated_cents'];
+  $handling=$original-$estimated-$delivery-$tip;
+  if($original<0||$estimated<0||$handling<0||$handling>$original)
+   throw new RuntimeException('Original checkout Service fee cannot be reconciled. Ask AYOO Finance to review the order.');
+  return $handling;
+ }
+ // Legacy snapshots without checkout fields remain on their *recorded* fee.
+ // Never invent a fresh V2 percentage during rider collection.
+ if(!array_key_exists('handling_cents',$shopping))
+  throw new RuntimeException('Missing recorded checkout Service fee. Ask AYOO Finance to review the order.');
+ $handling=(int)$shopping['handling_cents'];
+ if($handling<0)throw new RuntimeException('Invalid recorded checkout Service fee.');
+ return $handling;
+}
 function ayooSpV2Pricing(PDO $pdo,array $order,array $shopping,int $actual):array {
- $cfg=ayooSpV2Settings($pdo);$bp=max(0,min(10000,(int)$cfg['markup_basis_points']));
- $markup=intdiv($actual*$bp+9999,10000);$fees=ayooSpCents($order['delivery_fee'])+ayooSpCents($order['tip_amount']);
- $proposed=$actual+$markup+$fees;$collected=max(0,(int)$shopping['collected_cents']-(int)$shopping['refunded_cents']);
- $absorbed=0;$additional=max(0,$proposed-$collected);
- if(($order['payment_method']??'')==='cod'&&!empty($order['id'])&&ayooSpSandboxCodOrder($pdo,(int)$order['id']))$additional=0;
- if($additional>0&&$additional<=(int)$cfg['absorb_variance_cents']){$absorbed=$additional;$markup=max(0,$markup-$absorbed);$proposed=$actual+$markup+$fees;$additional=max(0,$proposed-$collected);}
+ if($actual<1)throw new RuntimeException('Invalid cashier merchandise amount.');
+ $cfg=ayooSpV2Settings($pdo);
+ $markup=ayooSpV2CheckoutHandling($order,$shopping);
+ $estimate=(int)($shopping['estimated_cents']??0);
+ $bp=$estimate>0?(int)round($markup*10000/$estimate):0; // informational, not another charge
+ $fees=ayooSpCents($order['delivery_fee'])+ayooSpCents($order['tip_amount']);
+ $proposed=$actual+$markup+$fees;
+ $collected=max(0,(int)($shopping['collected_cents']??0)-(int)($shopping['refunded_cents']??0));
  $codDue=max(0,$proposed-$collected);$refund=max(0,$collected-$proposed);
- return ['actual_cents'=>$actual,'markup_basis_points'=>$bp,'markup_cents'=>$markup,'delivery_cents'=>ayooSpCents($order['delivery_fee']),'tip_cents'=>ayooSpCents($order['tip_amount']),'customer_total_cents'=>$proposed,'collected_cents'=>$collected,'prepaid_cents'=>min($collected,$proposed),'cod_due_cents'=>$codDue,'refund_to_ayoo_pay_cents'=>$refund,'payment_mode'=>$codDue>0?($collected>0?'mixed':'cod'):'prepaid','absorbed_cents'=>$absorbed,'additional_funding_required_cents'=>0,'major_variance'=>$codDue>(int)$cfg['major_variance_cents']];
+ return ['actual_cents'=>$actual,'markup_basis_points'=>$bp,'markup_cents'=>$markup,'delivery_cents'=>ayooSpCents($order['delivery_fee']),'tip_cents'=>ayooSpCents($order['tip_amount']),'customer_total_cents'=>$proposed,'collected_cents'=>$collected,'prepaid_cents'=>min($collected,$proposed),'cod_due_cents'=>$codDue,'refund_to_ayoo_pay_cents'=>$refund,'payment_mode'=>$codDue>0?($collected>0?'mixed':'cod'):'prepaid','absorbed_cents'=>0,'additional_funding_required_cents'=>0,'major_variance'=>$codDue>(int)$cfg['major_variance_cents']];
 }
 function ayooSpV2Cashier(PDO $pdo,int $order):?array {
  if(!ayooSpV2Ready($pdo))return null;$q=$pdo->prepare('SELECT * FROM ayoo_sp_v2_cashier_totals WHERE order_id=?');$q->execute([$order]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
