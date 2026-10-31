@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/_wallet.php';
 require_once __DIR__.'/_smart_pabili_sandbox.php';
+require_once __DIR__.'/_smart_pabili_test_fund.php';
 require_once __DIR__.'/_smart_pabili_v2.php';
 require_once __DIR__.'/_smart_pabili_v3_payments.php';
 require_once __DIR__.'/_smart_pabili_v3_proofs.php';
@@ -98,6 +99,14 @@ function ayooSpV3Key(PDO $pdo):string {
 function ayooSpV3Encrypt(PDO $pdo,string $value):string {$iv=random_bytes(12);$tag='';$cipher=openssl_encrypt($value,'aes-256-gcm',ayooSpV3Key($pdo),OPENSSL_RAW_DATA,$iv,$tag,'AYOO-V3');if($cipher===false)throw new RuntimeException('Encryption unavailable.');return base64_encode($iv.$tag.$cipher);}
 function ayooSpV3Decrypt(PDO $pdo,string $value):string {$raw=base64_decode($value,true);if($raw===false||strlen($raw)<29)throw new RuntimeException('Unreadable encrypted QR.');$out=openssl_decrypt(substr($raw,28),'aes-256-gcm',ayooSpV3Key($pdo),OPENSSL_RAW_DATA,substr($raw,0,12),substr($raw,12,16),'AYOO-V3');if($out===false)throw new RuntimeException('QR authentication failed.');return $out;}
 function ayooSpV3Fund(PDO $pdo):array {
+ if(ayooFinancialLivemode()===0){
+  $f=ayooSpTestFundAvailable($pdo);
+  return ['available_cents'=>$f['available_cents'],
+   'shortfall_cents'=>$f['shortfall_cents'],'pending_cents'=>0,'restricted_cents'=>0,
+   'reserved_cents'=>$f['reserved_cents'],'unreflected_outgoing_cents'=>0,
+   'spent_cents'=>$f['spent_cents'],'snapshot_id'=>0,
+   'fund_source_label'=>'AYOO VIRTUAL SANDBOX PURCHASE FUND — NO REAL PAYMONGO MONEY'];
+ }
  $s=ayooSpV3Settings($pdo,true);$q=$pdo->prepare('SELECT *,TIMESTAMPDIFF(SECOND,observed_at_utc,UTC_TIMESTAMP(6)) age FROM ayoo_sp_v3_fund_snapshots WHERE livemode=? ORDER BY id DESC LIMIT 1');$q->execute([ayooFinancialLivemode()]);$f=$q->fetch(PDO::FETCH_ASSOC);
  if(!$f||(int)$f['age']>300||(int)$f['age']<0)throw new RuntimeException('fund_snapshot_stale: A fresh independently verified available-cash snapshot is required.');
  $q=$pdo->prepare("SELECT COALESCE(SUM(amount_cents+fee_cents),0) FROM ayoo_sp_v3_reservations WHERE livemode=? AND state IN('held','submitted')");$q->execute([ayooFinancialLivemode()]);$reserved=(int)$q->fetchColumn();

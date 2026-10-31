@@ -2,11 +2,20 @@
 declare(strict_types=1);
 require_once __DIR__.'/_stage2.php';
 require_once __DIR__.'/_sidebar.php';
+require_once dirname(__DIR__).'/api/v1/_smart_pabili_test_fund.php';
 $admin=requireAdmin();
 if(($admin['admin_level']??'')!=='master'){http_response_code(403);exit('Master Admin access required.');}
 $pdo=adminDb();
 $csrf=csrfToken();
 $mode=ayooPaymentMode();
+$fundError='';
+try {$fund=ayooSpTestFundStatus($pdo);}
+catch(Throwable $e){
+    $fund=['total_cents'=>0,'spent_cents'=>0,'reserved_cents'=>0,
+        'available_cents'=>0,'configured'=>false,'ready'=>false];
+    $fundError='Unable to load virtual fund status. Check the database migration.';
+}
+$fundPhp=static fn(int $cents):string=>'₱'.number_format($cents/100,2,'.',',');
 $resumeJob='';
 if(adminTableExists($pdo,'ayoo_transaction_reset_jobs')){
     $q=$pdo->prepare("SELECT public_id FROM ayoo_transaction_reset_jobs WHERE actor_user_id=? AND status IN ('queued','running') ORDER BY id DESC LIMIT 1");
@@ -23,7 +32,7 @@ header('X-Frame-Options: DENY');
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sandbox / Live · AYOO Admin</title>
 <link rel="stylesheet" href="assets/admin.css?v=28">
-<link rel="stylesheet" href="assets/transaction-control.css?v=4">
+<link rel="stylesheet" href="assets/transaction-control.css?v=5">
 </head>
 <body><div class="app-shell">
 <?=adminSidebar($admin,'transactioncontrol',[],adminRbacReady($pdo))?>
@@ -46,6 +55,30 @@ header('X-Frame-Options: DENY');
 </div>
 <p class="tc-mode-state">Currently active: <strong><?=$mode==='test'?'SANDBOX (TEST)':'LIVE (REAL MONEY)'?></strong></p>
 <p class="muted">Switching changes PayMongo payment acceptance for new transactions. It does not erase past orders or bypass payment verification. Live activation needs valid LIVE credentials and server safety checks.</p>
+</section>
+<section class="panel tc-simple-fund">
+<div class="tc-fund-title"><div><h2>Sandbox Purchase Fund</h2>
+<p>Virtual TEST money only — no actual PayMongo deposit.</p></div>
+<span class="tc-fund-pill">SANDBOX ONLY</span></div>
+<div class="tc-fund-stats">
+<div><small>Available</small><strong id="fundAvailable"><?=e($fundPhp((int)$fund['available_cents']))?></strong></div>
+<div><small>Reserved</small><strong id="fundReserved"><?=e($fundPhp((int)$fund['reserved_cents']))?></strong></div>
+<div><small>Spent</small><strong id="fundSpent"><?=e($fundPhp((int)$fund['spent_cents']))?></strong></div>
+</div>
+<form id="sandboxFundForm" class="tc-fund-form" autocomplete="off">
+<label for="sandboxFundAmount">Virtual starting fund / budget (PHP)</label>
+<div class="tc-fund-controls"><input type="text" inputmode="decimal" name="amount"
+ id="sandboxFundAmount" placeholder="50000.00"
+ value="<?=e($fund['configured']?number_format((int)$fund['total_cents']/100,2,'.',''):'')?>" required
+ <?=$mode==='live'||$fundError!==''?'disabled':''?>>
+<button type="submit" class="btn primary"
+ <?=$mode==='live'||$fundError!==''?'disabled':''?>>Set Sandbox Balance</button></div>
+</form>
+<?php if($fundError!==''):?><p role="alert" class="muted"><?=e($fundError)?></p><?php elseif(!$fund['ready']):?>
+<p class="muted">Install Smart Pabili TEST tables to enable purchase reservations.</p>
+<?php elseif(!$fund['configured']):?><p class="muted">No virtual balance set yet. Enter 50000.00 to begin TEST QR purchases.</p>
+<?php else:?><p class="muted">Total Sandbox budget: <?=e($fundPhp((int)$fund['total_cents']))?>. Purchases deduct from available money; a page refresh never tops up the fund.</p><?php endif;?>
+<?php if($mode==='live'):?><p class="muted">Switch to Sandbox Mode to change virtual funds. LIVE uses a separate verified real PayMongo balance.</p><?php endif;?>
 </section>
 <section class="panel tc-simple-reset">
 <h2>Reset Sandbox Data</h2>
@@ -82,6 +115,18 @@ header('X-Frame-Options: DENY');
 </div>
 </form>
 </dialog>
+<dialog id="fundDialog">
+<form method="dialog" class="tc-dialog">
+<button class="tc-close" value="cancel" aria-label="Close">×</button>
+<h2>Set Sandbox Purchase Fund?</h2>
+<p id="fundConfirmText">No real money will be sent to PayMongo.</p>
+<label>Admin password <input id="fundPassword" type="password" autocomplete="current-password" required></label>
+<div class="tc-dialog-actions">
+<button type="button" class="btn ghost" id="cancelFund">Cancel</button>
+<button type="button" class="btn primary" id="confirmFund">Save virtual balance</button>
+</div>
+</form>
+</dialog>
 <dialog id="resetDialog">
 <form method="dialog" class="tc-dialog">
 <button class="tc-close" value="cancel" aria-label="Close">×</button>
@@ -95,5 +140,5 @@ header('X-Frame-Options: DENY');
 </dialog>
 </main></div>
 <script src="assets/admin.js?v=24"></script>
-<script src="assets/transaction-control.js?v=4"></script>
+<script src="assets/transaction-control.js?v=5"></script>
 </body></html>

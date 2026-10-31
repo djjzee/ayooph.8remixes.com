@@ -43,6 +43,38 @@ modeConfirm.addEventListener('click',async()=>{
   finally{modeConfirm.disabled=false;}
 });
 
+// One virtual Sandbox fund. Its authoritative balance is calculated by PHP
+// from every historical TEST purchase and unresolved reservation.
+const fundForm=document.querySelector('#sandboxFundForm');
+const fundDialog=document.querySelector('#fundDialog');
+const fundConfirm=document.querySelector('#confirmFund');
+fundForm?.addEventListener('submit',e=>{
+  e.preventDefault();
+  const amount=fundForm.elements.amount.value.trim();
+  if(!/^[0-9]{1,8}(?:\\.[0-9]{1,2})?$/.test(amount)){
+    alert('Enter a peso amount, e.g. 50000.00.');return;
+  }
+  document.querySelector('#fundPassword').value='';
+  document.querySelector('#fundConfirmText').textContent=
+    'Set the Sandbox Purchase Fund budget to ₱'+amount+
+    '? This is virtual TEST money only. Historical TEST purchases remain deducted.';
+  fundDialog.showModal();
+});
+document.querySelector('#cancelFund')?.addEventListener('click',()=>fundDialog.close());
+fundConfirm?.addEventListener('click',async()=>{
+  const password=document.querySelector('#fundPassword').value;
+  const amount=fundForm.elements.amount.value.trim();
+  if(!password){alert('Enter the Admin password.');return;}
+  fundConfirm.disabled=true;
+  try{
+    const saved=await post({action:'sandbox_fund_set',amount,password});
+    fundDialog.close();
+    alert(saved.message);
+    window.location.reload();
+  }catch(error){alert(error.message)}
+  finally{fundConfirm.disabled=false;}
+});
+
 // Existing server-side two-step authenticated, audited TEST reset only.
 const resetDialog=document.querySelector('#resetDialog');
 const start=document.querySelector('#startReset');

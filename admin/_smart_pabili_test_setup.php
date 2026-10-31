@@ -22,7 +22,8 @@ function spTestEnable(PDO $pdo,int $actor,array $probe,array $input):string {
    $qr=ayooSpSandboxFixtures()[$fixture];$decoded=ayooSpV3Qr($qr);$pdo->prepare("UPDATE ayoo_sp_v3_recipients SET status='revoked' WHERE vendor_id=?")->execute([$vendor]);
    $pdo->prepare("INSERT INTO ayoo_sp_v3_recipients(vendor_id,kind,fingerprint,label,association_evidence,ownership_evidence,status,proposed_by,verified_at_utc) VALUES(?,'sandbox_fixture',?,'PAYMONGO OFFICIAL TEST MERCHANT','Published PayMongo TEST fixture; not a real retail account','TEST ONLY; no claim of real account ownership','approved',?,UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE kind='sandbox_fixture',status='approved'")->execute([$vendor,$decoded['fingerprint'],$actor]);
    $pdo->prepare("INSERT INTO ayoo_sp_v3_devices(rider_id,device_hash,status,approved_by,approved_at_utc) VALUES(?,?,'approved',?,UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE device_hash=VALUES(device_hash),status='approved',approved_by=VALUES(approved_by),approved_at_utc=UTC_TIMESTAMP(6)")->execute([$rider,$device,$actor]);
-   spTestInsert($pdo,'ayoo_sp_v3_fund_snapshots',['livemode'=>0,'available_cents'=>100000000,'pending_cents'=>0,'restricted_cents'=>0,'source_reference'=>'PAYMONGO-TEST-QA-BUDGET-'.bin2hex(random_bytes(8)),'approved_change_id'=>0,'observed_at_utc'=>$now]);
+   // Virtual Sandbox Purchase Fund is configured ONLY at Admin → Sandbox / Live.
+   // Re-enabling the QR test never tops up or resets the virtual fund.
    adminAudit($pdo,$actor,'model2.online_test_enabled','vendor',$vendor,['qa_customers'=>$customers,'qa_rider'=>$rider,'fixture'=>$fixture,'test_only'=>true,'fake_ayoo_budget'=>true]);$pdo->commit();return 'TEST checkout is ready. Open the TEST store below and place the PHP25 sample order.';
  }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
 }

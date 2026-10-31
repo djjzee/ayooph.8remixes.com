@@ -16,3 +16,20 @@
 .tc-dialog-actions{display:flex;gap:9px;justify-content:flex-end}
 .tc-simple-reset .btn.danger{margin-top:8px}
 @media(max-width:600px){.tc-mode-buttons{grid-template-columns:1fr}.tc-mode-btn{min-height:82px}.tc-dialog-actions{flex-direction:column}}
+
+/* Unified Sandbox Purchase Fund — no controls duplicated in Model 2 Test. */
+.tc-simple-fund{max-width:780px;margin:0 0 20px}
+.tc-fund-title{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.tc-fund-title h2{margin:0 0 6px;font-size:21px}
+.tc-fund-title p,.tc-simple-fund .muted{color:#667085;font-size:13px;line-height:1.5}
+.tc-fund-pill{border-radius:999px;padding:7px 11px;background:#f0e9ff;color:#7221b5;font-size:10px;letter-spacing:.08em;font-weight:800;white-space:nowrap}
+.tc-fund-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0 19px}
+.tc-fund-stats>div{padding:16px 12px;background:#f8f7fb;border-radius:12px;min-width:0}
+.tc-fund-stats small{display:block;color:#667085;font-size:12px;margin-bottom:8px}
+.tc-fund-stats strong{display:block;font-size:clamp(16px,2vw,22px);font-weight:850;word-break:break-word}
+.tc-fund-form label{display:block;font-weight:700;font-size:13px;margin-bottom:8px}
+.tc-fund-controls{display:flex;gap:10px;align-items:stretch}
+.tc-fund-controls input{min-width:0;flex:1;background:#fff;border:1px solid #d0d5dd;border-radius:10px;padding:11px 14px;font-size:18px;font-weight:700}
+.tc-fund-controls .btn{white-space:nowrap}
+.tc-fund-controls input:disabled,.tc-fund-controls .btn:disabled{opacity:.5}
+@media(max-width:650px){.tc-fund-stats{gap:7px}.tc-fund-stats>div{padding:12px 9px}.tc-fund-controls{flex-direction:column}.tc-fund-controls .btn{width:100%}.tc-fund-title{flex-wrap:wrap}}

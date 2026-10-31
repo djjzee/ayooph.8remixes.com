@@ -17,8 +17,13 @@ FILES=(
   "admin/_sidebar.php"
   "admin/transaction_control.php"
   "admin/transaction_control_api.php"
+  "admin/smart_pabili_test.php"
+  "admin/_smart_pabili_test_setup.php"
   "admin/assets/transaction-control.js"
   "admin/assets/transaction-control.css"
+  "api/v1/_smart_pabili_test_fund.php"
+  "api/v1/_smart_pabili_catalog_test.php"
+  "api/v1/_smart_pabili_v3.php"
   "api/v1/_smart_pabili_cod_readiness.php"
   "api/v1/_smart_pabili_v3_proofs.php"
   "api/v1/_wallet_paymongo.php"
@@ -134,15 +139,48 @@ for spec in \
   "admin/assets/transaction-control.css:0f8d0a47cdde6b01543f84c9796145feb99cd9cf"; do
   rel="${spec%%:*}"
   approved_old="${spec#*:}"
+  approved_current=""
+  case "$rel" in
+    "admin/transaction_control.php") approved_current="38b789250fb667441a9a8e7921772767f0999867" ;;
+    "admin/transaction_control_api.php") approved_current="f9118bbed910a78b66f577a883d939c4c503a262" ;;
+    "admin/assets/transaction-control.js") approved_current="f5ddcabb07f5a68e86c9a70d9e5a2fbe2d972cbe" ;;
+    "admin/assets/transaction-control.css") approved_current="527dd8532008c4487fcf7a2d6def86a405a717f4" ;;
+  esac
   if [[ -f "$LIVE/$rel" ]]; then
     livehash="$(git hash-object "$LIVE/$rel")"
     wantedhash="$(git hash-object "$SOURCE/$rel")"
-    if [[ "$livehash" != "$approved_old" && "$livehash" != "$wantedhash" ]]; then
+    if [[ "$livehash" != "$approved_old" && "$livehash" != "$approved_current" && "$livehash" != "$wantedhash" ]]; then
       echo "ERROR: Existing $rel differs from exact audited versions. Nothing deployed."
       exit 1
     fi
   fi
 done
+
+# Preserve exact prior production sources for the single TEST fund rollout.
+for spec in \
+  "admin/smart_pabili_test.php:5a11aff06a1c79ee833ddbc71f5b08fe396efc01" \
+  "admin/_smart_pabili_test_setup.php:7c9d480b0d3310a9c3a9d773b59210fa3545c9fe" \
+  "api/v1/_smart_pabili_v3.php:aa37a9f29130c808de24456324c8d90fd64ff348" \
+  "api/v1/_smart_pabili_catalog_test.php:7243f6ca2c15c6a49facf488c08ff1c819adf776"; do
+  rel="${spec%%:*}"
+  approved_old="${spec#*:}"
+  if [[ -f "$LIVE/$rel" ]]; then
+    livehash="$(git hash-object "$LIVE/$rel")"
+    wantedhash="$(git hash-object "$SOURCE/$rel")"
+    if [[ "$livehash" != "$approved_old" && "$livehash" != "$wantedhash" ]]; then
+      echo "ERROR: Existing $rel differs from exact reviewed TEST source. Nothing deployed."
+      exit 1
+    fi
+  fi
+done
+if [[ -f "$LIVE/api/v1/_smart_pabili_test_fund.php" ]]; then
+  livehash="$(git hash-object "$LIVE/api/v1/_smart_pabili_test_fund.php")"
+  wantedhash="$(git hash-object "$SOURCE/api/v1/_smart_pabili_test_fund.php")"
+  if [[ "$livehash" != "$wantedhash" ]]; then
+    echo "ERROR: Unreviewed existing virtual fund helper. Nothing deployed."
+    exit 1
+  fi
+fi
 
 if [[ -f "$LIVE/admin/_test_earnings_preview.php" ]]; then
   livehash="$(git hash-object "$LIVE/admin/_test_earnings_preview.php")"
@@ -200,4 +238,4 @@ for rel in "${FILES[@]}"; do
   echo "Deployed $rel"
 done
 trap - ERR
-echo "AYOO guarded Rider + Admin finance + TEST-only COD code deployed from $REV; rollback backup: $BACKUP"
+echo "AYOO guarded Admin + single virtual Sandbox Purchase Fund code deployed from $REV; rollback backup: $BACKUP"

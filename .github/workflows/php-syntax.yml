@@ -9,6 +9,7 @@ on:
       - "api/v1/**"
       - "cli/smart_pabili_maintenance.php"
       - "tests/smart_pabili_auto_cod_test.php"
+      - "tests/sandbox_purchase_fund_test.php"
       - ".github/workflows/php-syntax.yml"
   workflow_dispatch:
 
@@ -38,6 +39,10 @@ jobs:
           grep -Fq 'admin/_financial_flow.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'admin/index.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'admin/_test_earnings_preview.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_smart_pabili_test_fund.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'admin/smart_pabili_test.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'admin/_smart_pabili_test_setup.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'admin/transaction_control_api.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_smart_pabili_cod_readiness.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_smart_pabili_v3_proofs.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_wallet_paymongo.php' deployment/deploy-verified-cod-fix.sh
@@ -48,6 +53,8 @@ jobs:
         run: php tests/admin_test_earnings_preview_test.php
       - name: Test TEST-only automatic COD settlement gates
         run: php tests/smart_pabili_auto_cod_test.php
+      - name: Test Sandbox Purchase Fund balance and LIVE isolation
+        run: php tests/sandbox_purchase_fund_test.php
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files
