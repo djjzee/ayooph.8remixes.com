@@ -10,6 +10,7 @@ on:
       - "cli/smart_pabili_maintenance.php"
       - "tests/smart_pabili_auto_cod_test.php"
       - "tests/sandbox_purchase_fund_test.php"
+      - "tests/order_pricing_net_cod_test.php"
       - ".github/workflows/php-syntax.yml"
   workflow_dispatch:
 
@@ -55,6 +56,8 @@ jobs:
         run: php tests/smart_pabili_auto_cod_test.php
       - name: Test Sandbox Purchase Fund balance and LIVE isolation
         run: php tests/sandbox_purchase_fund_test.php
+      - name: Test Service fee reconciliation and net COD remittance
+        run: php tests/order_pricing_net_cod_test.php
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files
