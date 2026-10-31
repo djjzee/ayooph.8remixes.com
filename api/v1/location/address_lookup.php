@@ -85,7 +85,11 @@ foreach((array)($decoded['results']??[]) as $entry){
     if(strtolower((string)($entry['country_code']??'ph'))!=='ph')continue;
     $name=trim((string)($entry['formatted']??''));
     if($name==='')continue;
-    $rows[]=['formatted'=>$name,'line1'=>(string)($entry['address_line1']??$name),'line2'=>(string)($entry['address_line2']??''),'lat'=>(float)$lat,'lng'=>(float)$lng,'city'=>(string)($entry['city']??''),'province'=>(string)($entry['state']??'')];
+    $rows[]=['formatted'=>$name,'line1'=>(string)($entry['address_line1']??$name),'line2'=>(string)($entry['address_line2']??''),'lat'=>(float)$lat,'lng'=>(float)$lng,'city'=>(string)($entry['city']??''),'province'=>(string)($entry['state']??''),
+        'street'=>(string)($entry['street']??''),'housenumber'=>(string)($entry['housenumber']??''),
+        'result_type'=>(string)($entry['result_type']??'unknown'),
+        'match_type'=>(string)($entry['rank']['match_type']??''),
+        'confidence'=>isset($entry['rank']['confidence'])?(float)$entry['rank']['confidence']:null];
     if(count($rows)>=5)break;
 }
 ayooAddressReply(200,['ok'=>true,'results'=>$rows,'provider'=>'geoapify']);
