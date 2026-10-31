@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AYOO controlled deployment: verified COD Rider fix and Admin finance HTTP 500 hotfix.
+# AYOO controlled deployment: reviewed Rider fixes, Admin dashboard, and guarded TEST-only COD earnings.
 # Launch from cPanel Git Version Control via repository-root .cpanel.yml.
 set -Eeuo pipefail
 umask 077
@@ -13,6 +13,10 @@ FILES=(
   "admin/_financial_allocation.php"
   "admin/_financial_flow.php"
   "admin/index.php"
+  "api/v1/_smart_pabili_cod_readiness.php"
+  "api/v1/_smart_pabili_v3_proofs.php"
+  "api/v1/_wallet_paymongo.php"
+  "cli/smart_pabili_maintenance.php"
 )
 
 if [[ "$SOURCE" == "$LIVE" || "$SOURCE" == "$LIVE/"* ]]; then
@@ -72,6 +76,39 @@ for rel in "admin/_financial_flow.php" "admin/index.php"; do
     exit 1
   fi
 done
+# Finances are high-risk: only deploy audited source or an exact prior
+# live baseline. Never overwrite a newer unreviewed production modification.
+if [[ ! -d "$LIVE/cli" ]]; then
+  echo "ERROR: Live maintenance CLI directory is missing. Nothing deployed."
+  exit 1
+fi
+for rel in "api/v1/_smart_pabili_v3_proofs.php" "api/v1/_wallet_paymongo.php" "cli/smart_pabili_maintenance.php"; do
+  case "$rel" in
+    "api/v1/_smart_pabili_v3_proofs.php") reviewed_old="63cd0f1ce0fa499ea84a4f8a3d77a1b7e6b359e1" ;;
+    "api/v1/_wallet_paymongo.php") reviewed_old="0df924cd6f01327c3babfa12c9af47700e29b408" ;;
+    "cli/smart_pabili_maintenance.php") reviewed_old="69ce4d328a58f5a4ba07e704ddcccc522ebd5d24" ;;
+  esac
+  if [[ ! -f "$LIVE/$rel" ]]; then
+    echo "ERROR: Missing high-risk live file $rel. Nothing deployed."
+    exit 1
+  fi
+  livehash="$(git hash-object "$LIVE/$rel")"
+  wantedhash="$(git hash-object "$SOURCE/$rel")"
+  if [[ "$livehash" != "$reviewed_old" && "$livehash" != "$wantedhash" ]]; then
+    echo "ERROR: Live $rel differs from audited old/new code. Nothing deployed."
+    echo "Actual Git blob hash: $livehash"
+    exit 1
+  fi
+done
+if [[ -f "$LIVE/api/v1/_smart_pabili_cod_readiness.php" ]]; then
+  livehash="$(git hash-object "$LIVE/api/v1/_smart_pabili_cod_readiness.php")"
+  wantedhash="$(git hash-object "$SOURCE/api/v1/_smart_pabili_cod_readiness.php")"
+  if [[ "$livehash" != "$wantedhash" ]]; then
+    echo "ERROR: Existing COD readiness helper is unexpected. Nothing deployed."
+    exit 1
+  fi
+fi
+
 if [[ -f "$LIVE/admin/_financial_allocation.php" ]]; then
   livehash="$(git hash-object "$LIVE/admin/_financial_allocation.php")"
   wantedhash="$(git hash-object "$SOURCE/admin/_financial_allocation.php")"
@@ -120,4 +157,4 @@ for rel in "${FILES[@]}"; do
   echo "Deployed $rel"
 done
 trap - ERR
-echo "AYOO approved Rider + Admin finance fixes deployed from $REV; rollback backup: $BACKUP"
+echo "AYOO guarded Rider + Admin finance + TEST-only COD code deployed from $REV; rollback backup: $BACKUP"
