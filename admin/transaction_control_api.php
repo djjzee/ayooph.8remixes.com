@@ -123,7 +123,19 @@ function tcSandboxPreflight(PDO $pdo):void {
   $col=tcModeColumn($pdo,$table);
   $allowed=implode(',',array_map(static fn($v)=>$pdo->quote($v),$statuses));
   $sql='SELECT COUNT(*) FROM '.chr(96).$table.chr(96).' WHERE '.chr(96).$col.chr(96).'=0 AND (status IS NULL OR status NOT IN ('.$allowed.'))';
-  if((int)$pdo->query($sql)->fetchColumn()>0)throw new RuntimeException('Pending provider transaction in '.$table.'. Resolve before reset.');
+  $pendingCount=(int)$pdo->query($sql)->fetchColumn();
+  if($pendingCount>0){
+   if($table==='ayoo_wallet_topups'){
+    $ids=$pdo->query("SELECT id FROM ayoo_wallet_topups WHERE livemode=0
+      AND (status IS NULL OR status NOT IN ('paid','failed','cancelled','expired'))
+      ORDER BY id DESC LIMIT 5")->fetchAll(PDO::FETCH_COLUMN);
+    throw new RuntimeException('Sandbox reset blocked: '.$pendingCount
+      .' TEST wallet top-up(s) still pending (IDs: '.implode(',',array_map('intval',$ids))
+      .'). Verify the PayMongo TEST checkout outcome first, then cancel or expire it if unpaid. No data deleted.');
+   }
+   throw new RuntimeException('Sandbox reset blocked: '.$pendingCount
+      .' pending payment(s) in '.$table.'. Reconcile provider status before resetting; no data deleted.');
+  }
  }
     // V3 store payments may still be queued or have an UNKNOWN provider
     // outcome. Never erase these even in TEST: first reconcile the attempt.
