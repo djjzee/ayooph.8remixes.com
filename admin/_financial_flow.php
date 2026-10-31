@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once dirname(__DIR__).'/api/v1/_financial_mode.php';
 require_once dirname(__DIR__).'/api/v1/_smart_pabili.php';
+require_once __DIR__.'/_financial_allocation.php';
 
 /** Revenue-only totals for lightweight dashboard cards. */
 function adminFinancialSummary(PDO $pdo,string $from,string $to):array
@@ -67,9 +68,10 @@ function adminFinancialSummary(PDO $pdo,string $from,string $to):array
         $q->execute([$from,$to]);$extra=$q->fetch(PDO::FETCH_ASSOC)?:[];
         foreach($extra as $key=>$value)$summary[$key]=(float)($summary[$key]??0)+(float)$value;
     }
+    $summary['unverified_smart_pabili_settlements']=0;
     if(ayooSpOperationalReady($pdo)){
         $q=$pdo->prepare("SELECT o.payment_method,o.delivery_fee,s.final_total_cents,s.settlement_json FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE ".ayooFinancialModePredicate('o')." AND s.execution_mode IN ('operational','secure_v3') AND s.settled_at_utc BETWEEN ? AND ?");$q->execute([$from,$to]);
-        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$a=json_decode($row['settlement_json'],true,512,JSON_THROW_ON_ERROR);$summary['customer_paid']+=(int)$row['final_total_cents']/100;$summary[$row['payment_method']==='cod'?'customer_cod':'customer_ewallet']+=(int)$row['final_total_cents']/100;$summary['customer_fee']+=(int)$a['handling_cents']/100;$summary['rider_gross']+=(float)$row['delivery_fee'];$summary['rider_commission']+=(int)$a['delivery_commission_cents']/100;$summary['rider_net']+=((int)$a['rider_earning_cents']-(int)$a['tip_cents']-(int)$a['pickup_expense_cents'])/100;}
+        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$a=adminDecodeSettlementAllocation($row['settlement_json']);if($a===null){$summary['unverified_smart_pabili_settlements']++;continue;}$summary['customer_paid']+=(int)$row['final_total_cents']/100;$summary[$row['payment_method']==='cod'?'customer_cod':'customer_ewallet']+=(int)$row['final_total_cents']/100;$summary['customer_fee']+=(int)$a['handling_cents']/100;$summary['rider_gross']+=(float)$row['delivery_fee'];$summary['rider_commission']+=(int)$a['delivery_commission_cents']/100;$summary['rider_net']+=((int)$a['rider_earning_cents']-(int)$a['tip_cents']-(int)$a['pickup_expense_cents'])/100;}
     }
     // Dashboard total must reconcile exactly to the three displayed AYOO income sources.
     $summary['ayoo_revenue']=$summary['vendor_commission']+$summary['rider_commission']+$summary['customer_fee'];
@@ -106,7 +108,7 @@ function adminDashboardFinancePeriod(PDO $pdo,string $from,string $to):array
     $developerShare=0.0;$disbursementFees=0.0;
     if(ayooSpOperationalReady($pdo)){
         $q=$pdo->prepare('SELECT s.settlement_json FROM ayoo_sp_orders s JOIN orders o ON o.id=s.order_id WHERE o.financial_livemode=? AND s.settled_at_utc BETWEEN ? AND ?');$q->execute([ayooFinancialLivemode(),$from,$to]);
-        foreach($q->fetchAll(PDO::FETCH_COLUMN) as $json){$a=json_decode($json,true,512,JSON_THROW_ON_ERROR);$pickup+=(int)$a['pickup_expense_cents']/100;$developerShare+=(int)$a['developer_share_cents']/100;$disbursementFees+=(int)($a['disbursement_fee_cents']??0)/100;}
+        foreach($q->fetchAll(PDO::FETCH_COLUMN) as $json){$a=adminDecodeSettlementAllocation($json);if($a===null)continue;$pickup+=(int)$a['pickup_expense_cents']/100;$developerShare+=(int)$a['developer_share_cents']/100;$disbursementFees+=(int)($a['disbursement_fee_cents']??0)/100;}
     }
     $gross=(float)$income['ayoo_revenue'];
     $deductions=$refunds+$credits+$discounts+$pickup+$developerShare+$disbursementFees;
@@ -200,7 +202,7 @@ function adminFinancialFlow(PDO $pdo,string $from,string $to):array
     if(ayooSpOperationalReady($pdo)){
         $q=$pdo->prepare('SELECT r.id,u.name,o.delivery_fee,s.settlement_json FROM ayoo_sp_orders s JOIN orders o ON o.id=s.order_id JOIN riders r ON r.id=o.rider_id JOIN users u ON u.id=r.user_id WHERE o.financial_livemode=? AND s.settled_at_utc BETWEEN ? AND ?');$q->execute([ayooFinancialLivemode(),$from,$to]);$riders=[];
         foreach($result['riders'] as $r)$riders[(int)$r['id']]=$r;
-        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$id=(int)$row['id'];$a=json_decode($row['settlement_json'],true,512,JSON_THROW_ON_ERROR);$riders[$id]??=['id'=>$id,'name'=>$row['name'],'deliveries'=>0,'gross'=>0,'commission'=>0,'net'=>0];$riders[$id]['deliveries']++;$riders[$id]['gross']+=(float)$row['delivery_fee'];$riders[$id]['commission']+=(int)$a['delivery_commission_cents']/100;$riders[$id]['net']+=((int)$a['rider_earning_cents']-(int)$a['tip_cents']-(int)$a['pickup_expense_cents'])/100;}
+        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$id=(int)$row['id'];$a=adminDecodeSettlementAllocation($row['settlement_json']);if($a===null)continue;$riders[$id]??=['id'=>$id,'name'=>$row['name'],'deliveries'=>0,'gross'=>0,'commission'=>0,'net'=>0];$riders[$id]['deliveries']++;$riders[$id]['gross']+=(float)$row['delivery_fee'];$riders[$id]['commission']+=(int)$a['delivery_commission_cents']/100;$riders[$id]['net']+=((int)$a['rider_earning_cents']-(int)$a['tip_cents']-(int)$a['pickup_expense_cents'])/100;}
         $result['riders']=array_values($riders);usort($result['riders'],static fn($a,$b)=>(float)$b['net']<=>(float)$a['net']);
     }
 
