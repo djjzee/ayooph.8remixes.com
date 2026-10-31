@@ -157,7 +157,9 @@ for spec in \
   approved_6f=""
   approved_latest=""
   case "$rel" in
-    "admin/transaction_control.php") approved_current="38b789250fb667441a9a8e7921772767f0999867" ;;
+    "admin/transaction_control.php")
+      approved_current="38b789250fb667441a9a8e7921772767f0999867"
+      approved_6f="0a2e0d52a43db8ff2e521602d4e97f4c1c6d5187" ;;
     "admin/transaction_control_api.php")
       approved_current="f9118bbed910a78b66f577a883d939c4c503a262"
       approved_previous="7d6444fed1ff735d04b71adc63872f1a39ad48f8"
