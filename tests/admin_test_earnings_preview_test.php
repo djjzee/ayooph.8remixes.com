@@ -19,23 +19,38 @@ $pdo=new PDO('sqlite::memory:');$pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMOD
 $pdo->sqliteCreateFunction('CONCAT',static fn(...$a)=>implode('',$a),-1);
 $pdo->exec('CREATE TABLE ayoo_sp_schema_versions(schema_version INTEGER)');
 $pdo->exec('INSERT INTO ayoo_sp_schema_versions VALUES(2)');
-$pdo->exec("CREATE TABLE orders(id INTEGER,status TEXT,payment_status TEXT,financial_livemode INTEGER,delivery_fee TEXT,rider_earning TEXT,tip_amount TEXT)");
+$pdo->exec("CREATE TABLE orders(id INTEGER,status TEXT,payment_status TEXT,financial_livemode INTEGER,delivery_fee TEXT,rider_earning TEXT,tip_amount TEXT,updated_at TEXT)");
 $pdo->exec("CREATE TABLE ayoo_sp_orders(order_id INTEGER,execution_mode TEXT,financial_state TEXT,settlement_json TEXT,actual_cents INTEGER,handling_cents INTEGER,final_total_cents INTEGER,developer_share_bp INTEGER,secure_fee_cents INTEGER,settled_at_utc TEXT)");
 $pdo->exec("CREATE TABLE ayoo_wallet_events(event_key TEXT,livemode INTEGER)");
-$insertOrder=$pdo->prepare('INSERT INTO orders VALUES(?,?,?,?,?,?,?)');
+$insertOrder=$pdo->prepare('INSERT INTO orders VALUES(?,?,?,?,?,?,?,?)');
 $insertSp=$pdo->prepare('INSERT INTO ayoo_sp_orders VALUES(?,?,?,?,?,?,?,?,?,?)');
-function makeOrder(PDOStatement $o,PDOStatement $s,int $id,int $retail,int $handling,int $total,string $delivery,string $rider,string $state='test_reconciled',?string $json=null):void {
- $o->execute([$id,'delivered','paid',0,$delivery,$rider,'0.00']);
+function makeOrder(PDOStatement $o,PDOStatement $s,int $id,int $retail,int $handling,int $total,string $delivery,string $rider,string $state='test_reconciled',?string $json=null,string $deliveredAt='2026-10-30 14:20:00'):void {
+ $o->execute([$id,'delivered','paid',0,$delivery,$rider,'0.00',$deliveredAt]);
  $s->execute([$id,'secure_v3',$state,$json,$retail,$handling,$total,0,0,'2026-10-31 01:00:00']);
 }
 makeOrder($insertOrder,$insertSp,134,45500,9100,59900,'53.00','46.00');
-makeOrder($insertOrder,$insertSp,131,42200,8440,56740,'61.00','54.00');
+makeOrder($insertOrder,$insertSp,131,42200,8440,56740,'61.00','54.00','test_reconciled',null,'2026-10-31 08:43:50');
 $preview=adminTestEarningsPreview($pdo);
 ensure($preview['count']===2,'Two unposted TEST simulations included');
 ensure($preview['gross_cents']===18940,'Handling plus rider commission equals PHP 189.40');
 ensure($preview['handling_cents']===17540,'TEST handling estimate PHP 175.40');
 ensure($preview['rider_commission_cents']===1400,'TEST rider commissions PHP 14.00');
 ensure($preview['estimated_net_cents']===18940,'Net estimate without additional recorded costs');
+$tz=new DateTimeZone('Asia/Manila');
+$fri=new DateTimeImmutable('2026-10-30 00:00:00',$tz);
+$sat=new DateTimeImmutable('2026-10-31 00:00:00',$tz);
+$sun=new DateTimeImmutable('2026-11-01 00:00:00',$tz);
+$yesterday=adminTestEarningsPreviewPeriod($preview,$fri,$sat);
+$today=adminTestEarningsPreviewPeriod($preview,$sat,$sun);
+$week=adminTestEarningsPreviewPeriod($preview,new DateTimeImmutable('2026-10-26 00:00:00',$tz),$sun);
+$month=adminTestEarningsPreviewPeriod($preview,new DateTimeImmutable('2026-10-01 00:00:00',$tz),$sun);
+ensure($yesterday['count']===1&&$yesterday['estimated_net_cents']===9800,'Yesterday Oct 30 uses delivery event, PHP 98.00');
+ensure($today['count']===1&&$today['estimated_net_cents']===9140,'Today Oct 31 has PHP 91.40');
+ensure($week['count']===2&&$week['estimated_net_cents']===18940,'This week aggregates both dates');
+ensure($month['count']===2&&$month['estimated_net_cents']===18940,'This month aggregates both dates');
+ensure($today['gross_cents']===$today['estimated_net_cents'],'Period gross/net consistent with zero recorded deductions');
+ensure($yesterday['count']+$today['count']===$preview['count'],'No daily double counting');
+
 ensure((int)$pdo->query("SELECT COUNT(*) FROM ayoo_wallet_events")->fetchColumn()===0,'Read-only estimate does not post ledger money');
 makeOrder($insertOrder,$insertSp,135,42200,8440,50000,'61.00','54.00');
 $p=adminTestEarningsPreview($pdo);ensure($p['count']===2&&$p['skipped']===1,'Inconsistent amounts explicitly omitted');
