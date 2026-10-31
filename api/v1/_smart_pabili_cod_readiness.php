@@ -35,6 +35,8 @@ function ayooSpAutoCodFactsReady(array $f): bool
 function ayooSpAutoCodReady(PDO $pdo, array $o): bool
 {
     if(!ayooSpAutoCodTestEnabled())return false;
+    // Some direct settlement/cron entrypoints do not bootstrap Phase 5.
+    if(!function_exists('ayooP5Money'))require_once __DIR__.'/_phase5_cod.php';
     $id=(int)($o['id']??0);$rider=(int)($o['rider_id']??0);
     if($id<1||$rider<1||($o['payment_method']??'')!=='cod')return false;
 
