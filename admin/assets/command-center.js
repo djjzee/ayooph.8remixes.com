@@ -3,13 +3,12 @@
   const view = window.AYOO_CC_VIEW || 'overview';
   const MAP_STYLES = {
     light: 'https://tiles.openfreemap.org/styles/liberty',
-    dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
+    dark: 'https://tiles.openfreemap.org/styles/dark'
   };
   let map = null;
   let mapLoaded = false;
   let mapMarkers = [];
   let routeEtaMarkers = [];
-  const roadRouteCache = new Map();
   let mapFitDone = false;
   let currentMapFilter = 'all';
   let latestRiders = initial.riders || [];
@@ -254,71 +253,9 @@
     return null;
   }
 
-  function decodeGooglePolyline(encoded){
-    const points=[];let index=0,lat=0,lng=0;
-    while(index<encoded.length){
-      let result=0,shift=0,byte;
-      do{byte=encoded.charCodeAt(index++)-63;result|=(byte&0x1f)<<shift;shift+=5;}while(byte>=0x20&&index<=encoded.length);
-      lat+=(result&1)?~(result>>1):(result>>1);
-      result=0;shift=0;
-      do{byte=encoded.charCodeAt(index++)-63;result|=(byte&0x1f)<<shift;shift+=5;}while(byte>=0x20&&index<=encoded.length);
-      lng+=(result&1)?~(result>>1):(result>>1);
-      points.push([lng/1e5,lat/1e5]);
-    }
-    return points;
-  }
-
-  function nearestRoadPoint(points,lat,lng){
-    let index=0,distance=Infinity;
-    points.forEach((point,i)=>{const km=distanceKm(lat,lng,point[1],point[0]);if(km<distance){distance=km;index=i;}});
-    return {index,distance};
-  }
-
-  function remainingRoadCoordinates(points,lat,lng){
-    if(!Array.isArray(points)||!points.length)return [];
-    const nearest=nearestRoadPoint(points,lat,lng);
-    return [[Number(lng),Number(lat)],...points.slice(Math.min(nearest.index+1,points.length-1))];
-  }
-
-  function roadCoordinatesKm(points){
-    let total=0;
-    for(let i=1;i<points.length;i++)total+=distanceKm(points[i-1][1],points[i-1][0],points[i][1],points[i][0]);
-    return total;
-  }
-
-  const routeCacheKey=route=>`${route.booking.service_type}:${route.booking.id}:${route.phase}`;
-
-  async function refreshRoadRoutes(routes){
-    const now=Date.now();let changed=false;
-    const requests=routes.map(async route=>{
-      const key=routeCacheKey(route);const existing=roadRouteCache.get(key)||{};
-      const deviation=existing.coordinates?nearestRoadPoint(existing.coordinates,route.rider.current_latitude,route.rider.current_longitude).distance:Infinity;
-      if(existing.pending)return;
-      if(existing.coordinates&&deviation<.08&&now-Number(existing.fetchedAt||0)<10000)return;
-      if(existing.failedAt&&now-existing.failedAt<30000)return;
-      roadRouteCache.set(key,{...existing,pending:true});
-      try{
-        const query=new URLSearchParams({service:route.booking.service_type,id:String(route.booking.id)});
-        const response=await fetch(`command_center_route.php?${query}`,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}});
-        const data=await response.json();
-        if(!response.ok||!data.ok||!data.route?.encoded_polyline)throw new Error(data.error||'Road route unavailable');
-        const coordinates=decodeGooglePolyline(data.route.encoded_polyline);
-        if(coordinates.length<2)throw new Error('Road route geometry unavailable');
-        roadRouteCache.set(key,{
-          coordinates,durationSeconds:Number(data.route.duration_seconds||0),distanceMeters:Number(data.route.distance_meters||0),
-          origin:{lat:Number(data.route.origin.latitude),lng:Number(data.route.origin.longitude)},
-          fetchedAt:Date.now(),pending:false,source:String(data.route.source||'ayoo_shared_google_two_wheeler'),
-          routeVersion:String(data.route.route_version||'')
-        });
-        changed=true;
-      }catch(_e){
-        roadRouteCache.set(key,{...existing,pending:false,failedAt:Date.now()});
-      }
-    });
-    await Promise.all(requests);
-    if(changed&&map&&mapLoaded)renderLiveRoutes(false);
-  }
-
+  // This Command Center shows operational GPS links, not navigation-grade road routes.
+  // Never request Google Routes (or any third-party routing API) from map refreshes.
+  // Road routing can be added when a self-hosted Valhalla service is available.
   function activeRouteData(){
     const routes=[];
     (latestRiders||[]).forEach(rider=>{
@@ -330,18 +267,12 @@
       const targetLat=phase==='pickup'?booking.pickup_latitude:booking.delivery_latitude;
       const targetLng=phase==='pickup'?booking.pickup_longitude:booking.delivery_longitude;
       if(!validOperationCoord(targetLat,targetLng))return;
-      const key=`${booking.service_type}:${booking.id}:${phase}`;
-      const road=roadRouteCache.get(key);
-      const routeReady=Array.isArray(road?.coordinates)&&road.coordinates.length>1;
-      const coordinates=routeReady?remainingRoadCoordinates(road.coordinates,rider.current_latitude,rider.current_longitude):[];
-      const km=routeReady?roadCoordinatesKm(coordinates):0;
-      const originalKm=Math.max(.001,Number(road?.distanceMeters||0)/1000);
-      const etaMinutes=routeReady?Math.max(1,Math.ceil((Number(road.durationSeconds||0)*(km/originalKm))/60)):null;
-      routes.push({
-        rider,booking,phase,km,etaMinutes,routeReady,
-        color:phase==='pickup'?'#f02f91':'#7928ca',
-        coordinates
-      });
+      const coordinates=[
+        [Number(rider.current_longitude),Number(rider.current_latitude)],
+        [Number(targetLng),Number(targetLat)]
+      ];
+      const km=distanceKm(rider.current_latitude,rider.current_longitude,targetLat,targetLng);
+      routes.push({rider,booking,phase,km,coordinates,color:phase==='pickup'?'#f02f91':'#7928ca'});
     });
     return routes;
   }
@@ -351,36 +282,35 @@
     routeEtaMarkers=[];
   }
 
-  function renderLiveRoutes(loadRoadRoutes=true){
+  function renderLiveRoutes(){
     if(!map||!mapLoaded)return;
     const routes=activeRouteData();
-    const geojson={type:'FeatureCollection',features:routes.filter(route=>route.routeReady).map(route=>({
-      type:'Feature',
-      properties:{color:route.color,phase:route.phase,reference:route.booking.reference_no},
+    const geojson={type:'FeatureCollection',features:routes.map(route=>({
+      type:'Feature',properties:{color:route.color,phase:route.phase,reference:route.booking.reference_no},
       geometry:{type:'LineString',coordinates:route.coordinates}
     }))};
     const source=map.getSource('cc-live-routes');
     if(source)source.setData(geojson);
     else{
       map.addSource('cc-live-routes',{type:'geojson',data:geojson});
-      map.addLayer({id:'cc-live-route-shadow',type:'line',source:'cc-live-routes',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':5,'line-opacity':.2}});
-      map.addLayer({id:'cc-live-route-line',type:'line',source:'cc-live-routes',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':2.25,'line-opacity':.96}});
+      map.addLayer({id:'cc-live-route-shadow',type:'line',source:'cc-live-routes',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':5,'line-opacity':.16}});
+      map.addLayer({id:'cc-live-route-line',type:'line',source:'cc-live-routes',layout:{'line-cap':'butt','line-join':'round'},paint:{'line-color':['get','color'],'line-width':2.25,'line-opacity':.94,'line-dasharray':[3,2]}});
     }
     clearRouteEtaMarkers();
-    routes.filter(route=>route.routeReady).forEach(route=>{
-      const midpoint=route.coordinates[Math.floor(route.coordinates.length/2)];
+    routes.forEach(route=>{
+      const midpoint=[(route.coordinates[0][0]+route.coordinates[1][0])/2,(route.coordinates[0][1]+route.coordinates[1][1])/2];
       const el=document.createElement('button');
       el.type='button';
       el.className=`cc-route-eta ${route.phase}`;
-      el.innerHTML=`<b>~${route.etaMinutes} min</b><small>${route.phase==='pickup'?'to pickup':'to customer'}</small>`;
-      el.title=`${route.booking.reference_no} · ${route.rider.name} · ${route.km.toFixed(1)} km by road`;
-      const popup=new maplibregl.Popup({offset:13,closeButton:true,maxWidth:'270px'}).setHTML(`<div class="cc-popup"><b>${esc(route.booking.reference_no)}</b><span>${esc(route.rider.name)} → ${route.phase==='pickup'?esc(route.booking.merchant_name||'Pickup'):esc(route.booking.customer_name||'Customer')}</span><small>About ${route.etaMinutes} min · ${route.km.toFixed(1)} km motorcycle road route</small><small>${esc(statusLabel(route.booking.status))} · GPS ${esc(ageLabel(route.rider.location_age_seconds))}</small><a href="${bookingHref(route.booking)}">Open booking →</a></div>`);
+      el.innerHTML=`<b>${route.km.toFixed(1)} km</b><small>straight line</small>`;
+      el.title=`${route.booking.reference_no} · GPS direct distance; not road distance or ETA`;
+      const popup=new maplibregl.Popup({offset:13,closeButton:true,maxWidth:'270px'}).setHTML(`<div class="cc-popup"><b>${esc(route.booking.reference_no)}</b><span>${esc(route.rider.name)} → ${route.phase==='pickup'?esc(route.booking.merchant_name||'Pickup'):esc(route.booking.customer_name||'Customer')}</span><small>${route.km.toFixed(1)} km straight-line GPS link (not road route/ETA)</small><small>${esc(statusLabel(route.booking.status))} · GPS ${esc(ageLabel(route.rider.location_age_seconds))}</small><a href="${bookingHref(route.booking)}">Open booking →</a></div>`);
       const marker=new maplibregl.Marker({element:el,anchor:'center'}).setLngLat(midpoint).setPopup(popup).addTo(map);
       routeEtaMarkers.push({marker,el,route});
     });
-    const count=document.getElementById('cc-live-route-count');if(count)count.textContent=String(routes.length);
+    const count=document.getElementById('cc-live-route-count');
+    if(count)count.textContent=String(routes.length);
     applyMapFilter(false);
-    if(loadRoadRoutes)void refreshRoadRoutes(routes);
   }
 
   function renderOperationsMap(){
