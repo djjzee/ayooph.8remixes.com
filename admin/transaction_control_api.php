@@ -155,18 +155,85 @@ function tcBackup(PDO $pdo, string $table, string $operation, string $prefix, ?s
     return $pdo->exec('INSERT INTO `'.$backup.'` '.$selectSql);
 }
 
+/**
+ * Delete every TEST order's dependent rows before deleting parent orders.
+ * Tables from newer Smart Pabili V2/V3 flows may have no livemode column,
+ * so deleting them solely through tcDeleteDirect() silently skips them.
+ *
+ * Query the actual FK graph and delete leaf children first. Never turn off
+ * foreign_key_checks or delete rows belonging to LIVE orders.
+ */
 function tcDeleteOrderChildren(PDO $pdo, string $operation): int
 {
     $test=$operation==='test';$n=0;
-    $orderChildren=['order_messages','order_reviews','order_issues','order_status_history','rider_job_events','ayoo_sp_orders','ayoo_sp_purchase_funding','ayoo_sp_stock_reports','ayoo_sp_events','ayoo_sp_items','ayoo_sp_requests','ayoo_sp_checkout_requests','ayoo_sp_v3_reservations','ayoo_sp_v3_authorizations','ayoo_sp_v3_attempts','ayoo_sp_v3_risk_events','ayoo_sp_v3_incidents','ayoo_sp_v3_proofs','ayoo_pabili_catalog_order_snapshots','ayoo_pabili_order_flow','ayoo_phase4_pickup_events','ayoo_phase4_pickup_state','ayoo_phase3_checkout_requests','ayoo_phase3_order_financials','ayoo_phase2_operating_expenses','ayoo_phase2_order_financials','ayoo_phase2_dispatch','ayoo_order_receipts','ayoo_so_order_branches'];
-    if($test&&tcTableExists($pdo,'ayoo_sp_v3_proof_challenges')&&tcTableExists($pdo,'ayoo_sp_v3_proofs')&&tcColumnExists($pdo,'ayoo_sp_v3_proof_challenges','proof_id'))$n+=$pdo->exec('DELETE c FROM ayoo_sp_v3_proof_challenges c JOIN ayoo_sp_v3_proofs p ON p.id=c.proof_id JOIN orders o ON o.id=p.order_id WHERE o.financial_livemode=0');
-    foreach($orderChildren as $table){if(!tcTableExists($pdo,$table)||!tcColumnExists($pdo,$table,'order_id'))continue;$sql=$test?"DELETE c FROM `$table` c JOIN orders o ON o.id=c.order_id WHERE o.financial_livemode=0":"DELETE FROM `$table`";$n+=$pdo->exec($sql);}
-    if(tcTableExists($pdo,'order_item_configuration_rows')&&tcTableExists($pdo,'order_items'))$n+=$pdo->exec($test?'DELETE c FROM order_item_configuration_rows c JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=0':'DELETE FROM order_item_configuration_rows');
-    if(tcTableExists($pdo,'order_items'))$n+=$pdo->exec($test?'DELETE i FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=0':'DELETE FROM order_items');
-    if(tcTableExists($pdo,'pabili_status_history'))$n+=$pdo->exec($test?'DELETE h FROM pabili_status_history h JOIN pabili_requests p ON p.id=h.pabili_id WHERE p.financial_livemode=0':'DELETE FROM pabili_status_history');
-    if(tcTableExists($pdo,'rider_pabili_job_events'))$n+=$pdo->exec($test?'DELETE h FROM rider_pabili_job_events h JOIN pabili_requests p ON p.id=h.pabili_id WHERE p.financial_livemode=0':'DELETE FROM rider_pabili_job_events');
-    if(tcTableExists($pdo,'pharmacy_request_history'))$n+=$pdo->exec($test?'DELETE h FROM pharmacy_request_history h JOIN pharmacy_requests p ON p.id=h.pharmacy_request_id WHERE p.financial_livemode=0':'DELETE FROM pharmacy_request_history');
-    if(tcTableExists($pdo,'rider_pharmacy_job_events'))$n+=$pdo->exec($test?'DELETE h FROM rider_pharmacy_job_events h JOIN pharmacy_requests p ON p.id=h.pharmacy_request_id WHERE p.financial_livemode=0':'DELETE FROM rider_pharmacy_job_events');
+    $orderChildren=[
+      'ayoo_sp_v3_proof_challenges','ayoo_sp_v3_proofs',
+      'ayoo_sp_v3_webhooks','ayoo_sp_v3_risk_events','ayoo_sp_v3_incidents',
+      'ayoo_sp_v3_attempts','ayoo_sp_v3_authorizations','ayoo_sp_v3_reservations',
+      'ayoo_sp_purchase_float_transactions','ayoo_sp_v2_cashier_totals',
+      'ayoo_sp_fund_transfers','ayoo_sp_purchase_funding',
+      'ayoo_sp_stock_reports','ayoo_sp_events','ayoo_sp_requests',
+      'ayoo_sp_items','ayoo_sp_orders','ayoo_sp_checkout_requests',
+      'ayoo_pabili_catalog_order_snapshots','ayoo_pabili_order_flow',
+      'ayoo_phase4_pickup_events','ayoo_phase4_pickup_state',
+      'ayoo_phase3_checkout_requests','ayoo_phase3_order_financials',
+      'ayoo_phase2_operating_expenses','ayoo_phase2_order_financials',
+      'ayoo_phase2_dispatch','ayoo_order_receipts','ayoo_so_order_branches',
+      'ayoo_dispatch_assignments','ayoo_dispatch_offers','ayoo_dispatch_logs',
+      'promotion_redemptions','order_messages','order_reviews','order_issues',
+      'order_status_history','rider_job_events'
+    ];
+    $eligible=[];
+    foreach($orderChildren as $table){
+      if(tcTableExists($pdo,$table)&&tcColumnExists($pdo,$table,'order_id'))$eligible[$table]=true;
+    }
+    // The preflight requires ZERO LIVE/unclassified orders, but still filter
+    // every deletion through its original TEST order ID.
+    $q=$pdo->query("SELECT TABLE_NAME,REFERENCED_TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE
+      WHERE TABLE_SCHEMA=DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL");
+    $refs=$q->fetchAll(PDO::FETCH_ASSOC);
+    while($eligible){
+      $next=null;
+      foreach(array_keys($eligible) as $table){
+        $blocked=false;
+        foreach($refs as $ref){
+          if($ref['REFERENCED_TABLE_NAME']===$table
+            &&$ref['TABLE_NAME']!==$table
+            &&isset($eligible[$ref['TABLE_NAME']])){$blocked=true;break;}
+        }
+        if(!$blocked){$next=$table;break;}
+      }
+      if($next===null)throw new RuntimeException(
+        'TEST order cleanup has a foreign-key cycle. No constraints were disabled; Admin review required.');
+      $sql=$test
+        ?"DELETE c FROM `$next` c JOIN orders o ON o.id=c.order_id WHERE o.financial_livemode=0"
+        :"DELETE FROM `$next`";
+      $n+=(int)$pdo->exec($sql);
+      unset($eligible[$next]);
+    }
+    // Item configurations must be deleted before the order_items parent.
+    if(tcTableExists($pdo,'order_item_configuration_rows')&&tcTableExists($pdo,'order_items')){
+      $n+=(int)$pdo->exec($test
+       ?'DELETE c FROM order_item_configuration_rows c JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=0'
+       :'DELETE FROM order_item_configuration_rows');
+    }
+    if(tcTableExists($pdo,'order_items')){
+      $n+=(int)$pdo->exec($test
+       ?'DELETE i FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=0'
+       :'DELETE FROM order_items');
+    }
+    foreach([
+      ['pabili_status_history','pabili_requests','pabili_id'],
+      ['rider_pabili_job_events','pabili_requests','pabili_id'],
+      ['pharmacy_request_history','pharmacy_requests','pharmacy_request_id'],
+      ['rider_pharmacy_job_events','pharmacy_requests','pharmacy_request_id']
+    ] as [$child,$parent,$field]){
+      if(!tcTableExists($pdo,$child)||!tcTableExists($pdo,$parent))continue;
+      $sql=$test
+       ?"DELETE h FROM `$child` h JOIN `$parent` p ON p.id=h.`$field` WHERE p.financial_livemode=0"
+       :"DELETE FROM `$child`";
+      $n+=(int)$pdo->exec($sql);
+    }
     return $n;
 }
 
