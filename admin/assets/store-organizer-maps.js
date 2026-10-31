@@ -1,38 +1,80 @@
-/* Store Organizer address search and exact pickup pin. */
+/* AYOO Store Organizer: Geoapify autocomplete + MapLibre exact pickup pin. */
 (() => {
   'use strict';
-  const form=document.querySelector('[data-branch-editor]'),node=document.getElementById('soMapsConfig');
-  if(!form||!node)return;
-  const config=JSON.parse(node.textContent||'{}'),mapNode=form.querySelector('[data-pin-map]'),status=form.querySelector('[data-map-status]'),fallback=form.querySelector('[data-map-fallback]');
+  const form=document.querySelector('[data-branch-editor]');
+  if(!form)return;
+  const mapNode=form.querySelector('[data-pin-map]'),status=form.querySelector('[data-map-status]'),fallback=form.querySelector('[data-map-fallback]');
   const lat=form.elements.latitude,lng=form.elements.longitude,address=form.elements.address,city=form.elements.city,province=form.elements.province;
   const manualLat=form.querySelector('[data-manual-lat]'),manualLng=form.querySelector('[data-manual-lng]');
-  const say=(message,error=false)=>{status.textContent=message;status.dataset.error=error?'1':'0';if(error&&fallback)fallback.hidden=false;};
-  const valid=()=>lat.value!==''&&lng.value!==''&&Number.isFinite(Number(lat.value))&&Number.isFinite(Number(lng.value))&&Math.abs(Number(lat.value))<=90&&Math.abs(Number(lng.value))<=180;
+  const say=(msg,error=false)=>{if(status){status.textContent=msg;status.dataset.error=error?'1':'0';}if(error&&fallback)fallback.hidden=false;};
+  const valid=()=>lat.value!==''&&lng.value!==''&&isFinite(Number(lat.value))&&isFinite(Number(lng.value))&&Number(lat.value)>=4&&Number(lat.value)<=22&&Number(lng.value)>=116&&Number(lng.value)<=127;
   const point=()=>({lat:Number(lat.value),lng:Number(lng.value)});
-  if(!config.key){say('Google Maps key is missing. Add the Browser Maps API key in APIs & Keys. Saved coordinates are still preserved.',true);return;}
-
-  window.ayooSoMapsReady=()=>{
+  let map=null,marker=null,timer=null,seq=0;
+  async function lookup(mode,params){
+    const url=new URL('/api/v1/location/address_lookup.php',location.origin);url.searchParams.set('mode',mode);
+    Object.entries(params).forEach(([k,v])=>url.searchParams.set(k,String(v)));
+    const res=await fetch(url,{cache:'no-store',headers:{Accept:'application/json'}});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.ok)throw Error(data.message||'Address suggestions unavailable.');
+    return data.results||[];
+  }
+  function setPoint(latValue,lngValue){
+    if(!isFinite(latValue)||!isFinite(lngValue)||latValue<4||latValue>22||lngValue<116||lngValue>127)return;
+    lat.value=Number(latValue).toFixed(7);lng.value=Number(lngValue).toFixed(7);
+    if(manualLat)manualLat.value=lat.value;
+    if(manualLng)manualLng.value=lng.value;
+    marker?.setLngLat([Number(lngValue),Number(latValue)]);
+    map?.easeTo({center:[Number(lngValue),Number(latValue)],zoom:17,duration:250});
+    say('Pin placed. Drag it to the exact store entrance, then save branch settings.');
+  }
+  function select(row){address.value=row.formatted;city.value=row.city||city.value;province.value=row.province||province.value;setPoint(row.lat,row.lng);}
+  async function reverse(latValue,lngValue){
+    const ticket=++seq;setPoint(latValue,lngValue);
+    try{const rows=await lookup('reverse',{lat:latValue,lng:lngValue});
+      if(ticket===seq&&rows[0]){address.value=rows[0].formatted;city.value=rows[0].city||city.value;province.value=rows[0].province||province.value;}
+    }catch(_){say('Pin placed. Address lookup unavailable; enter the address manually.');}
+  }
+  async function search(quiet=false){
+    const query=[address.value.trim(),city.value.trim(),province.value.trim()].filter(Boolean).join(', ');
+    if(query.length<3)return;const ticket=++seq;
     try{
-      if(!window.google?.maps?.Map)throw new Error('Maps JavaScript API unavailable');
-      const map=new google.maps.Map(mapNode,{center:valid()?point():{lat:12.8797,lng:121.774},zoom:valid()?17:5,streetViewControl:false,mapTypeControl:false,fullscreenControl:true});
-      const marker=new google.maps.Marker({map,position:valid()?point():null,draggable:true,title:'Exact rider pickup entrance'});
-      const geocoder=new google.maps.Geocoder();let lookupTimer=0,lastLookup='';
-      const components=parts=>{for(const part of parts||[]){if(part.types.includes('locality')||part.types.includes('postal_town'))city.value=part.long_name;if(part.types.includes('administrative_area_level_2'))province.value=part.long_name;}};
-      const setPoint=(location,zoom=true)=>{const p={lat:Number(typeof location.lat==='function'?location.lat():location.lat),lng:Number(typeof location.lng==='function'?location.lng():location.lng)};lat.value=p.lat.toFixed(7);lng.value=p.lng.toFixed(7);if(manualLat)manualLat.value=lat.value;if(manualLng)manualLng.value=lng.value;marker.setPosition(p);map.setCenter(p);if(zoom)map.setZoom(17);say('Pin placed. Drag it to the exact store entrance if needed, then save branch settings.');};
-      const reverse=location=>geocoder.geocode({location},(results,resultStatus)=>{if(resultStatus==='OK'&&results?.[0]){components(results[0].address_components);if(!address.value.trim())address.value=results[0].formatted_address;}});
-      const moved=location=>{setPoint(location,false);reverse(point());};
-      marker.addListener('dragend',event=>event.latLng&&moved(event.latLng));
-      map.addListener('click',event=>event.latLng&&moved(event.latLng));
-      const locateAddress=(quiet=false)=>{const value=address.value.trim();if(value.length<6)return;if(value===lastLookup&&valid())return;lastLookup=value;if(!quiet)say('Finding this address…');const query=[value,city.value,province.value,'Philippines'].filter(Boolean).join(', ');geocoder.geocode({address:query,region:'PH'},(results,resultStatus)=>{if(resultStatus!=='OK'||!results?.[0]){if(!quiet)say('Address not found. Try a more complete address or click the map to place the pin.',true);return;}components(results[0].address_components);setPoint(results[0].geometry.location);});};
-      form.querySelector('[data-locate-address]')?.addEventListener('click',()=>locateAddress(false));
-      address.addEventListener('input',()=>{clearTimeout(lookupTimer);lookupTimer=setTimeout(()=>locateAddress(true),900);});
-      address.addEventListener('paste',()=>{clearTimeout(lookupTimer);lookupTimer=setTimeout(()=>locateAddress(false),250);});
-      if(google.maps.places?.Autocomplete){const autocomplete=new google.maps.places.Autocomplete(address,{componentRestrictions:{country:'ph'},fields:['formatted_address','geometry','address_components']});autocomplete.addListener('place_changed',()=>{const place=autocomplete.getPlace();if(!place.geometry?.location){locateAddress(false);return;}if(place.formatted_address)address.value=place.formatted_address;components(place.address_components);setPoint(place.geometry.location);});}
-      const manual=()=>{if(valid())setPoint(point());};manualLat?.addEventListener('input',()=>{lat.value=manualLat.value;});manualLng?.addEventListener('input',()=>{lng.value=manualLng.value;});manualLat?.addEventListener('change',manual);manualLng?.addEventListener('change',manual);
-      google.maps.event.trigger(map,'resize');if(valid()){map.setCenter(point());marker.setPosition(point());}
-      say(valid()?'Saved pin loaded. Drag it to adjust the exact entrance.':'Search or paste the store address; the map pin will move automatically.');
-    }catch(error){say('Google Maps could not initialize. Check the Browser Maps key and enable Maps JavaScript API. '+(error?.message||''),true);}
+      const rows=await lookup('search',{text:query});
+      if(ticket!==seq)return;
+      if(rows[0])select(rows[0]);else if(!quiet)say('Address not found. Select exact map pin.',true);
+    }catch(e){if(ticket===seq&&!quiet)say(e.message,true);}
+  }
+  const dropdown=document.createElement('div');dropdown.style.cssText='position:relative;z-index:20;max-height:200px;overflow:auto;background:#fff;box-shadow:0 4px 16px #0002;border-radius:9px';address.insertAdjacentElement('afterend',dropdown);
+  address.addEventListener('input',()=>{
+    const ticket=++seq;clearTimeout(timer);dropdown.replaceChildren();if(address.value.trim().length<3)return;
+    timer=setTimeout(async()=>{
+      try{
+        const rows=await lookup('autocomplete',{text:address.value.trim()});
+        if(ticket!==seq)return;
+        rows.slice(0,5).forEach(row=>{const button=document.createElement('button');button.type='button';button.textContent=row.formatted;
+          button.style.cssText='display:block;width:100%;padding:9px;text-align:left;border:0;background:white;cursor:pointer';
+          button.onclick=()=>{++seq;clearTimeout(timer);dropdown.replaceChildren();select(row);};dropdown.append(button);
+        });
+      }catch(e){if(ticket===seq)say(e.message,true);}
+    },500);
+  });
+  form.querySelector('[data-locate-address]')?.addEventListener('click',()=>void search(false));
+  manualLat?.addEventListener('input',()=>{lat.value=manualLat.value;});
+  manualLng?.addEventListener('input',()=>{lng.value=manualLng.value;});
+  const manual=()=>{if(valid())setPoint(point().lat,point().lng);};
+  manualLat?.addEventListener('change',manual);manualLng?.addEventListener('change',manual);
+  const css=document.createElement('link');css.rel='stylesheet';css.href='https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.css';document.head.append(css);
+  const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js';
+  script.onload=()=>{
+    try{
+      const center=valid()?[Number(lng.value),Number(lat.value)]:[121.774,12.8797];
+      map=new maplibregl.Map({container:mapNode,style:'https://tiles.openfreemap.org/styles/liberty',center,zoom:valid()?17:5,attributionControl:true});
+      map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
+      marker=new maplibregl.Marker({draggable:true,color:'#d52c88'}).setLngLat(center).addTo(map);
+      marker.on('dragend',()=>{const p=marker.getLngLat();void reverse(p.lat,p.lng);});
+      map.on('click',e=>void reverse(e.lngLat.lat,e.lngLat.lng));
+      map.on('load',()=>{map.resize();say(valid()?'Saved branch pin loaded. Drag to adjust.':'Search address or choose exact store entrance on map.');});
+    }catch(e){say('OpenStreetMap could not initialize. Use manual latitude/longitude.',true);}
   };
-  window.gm_authFailure=()=>say('Google Maps authorization failed. Check the Browser key, allowed website domain, billing and Maps JavaScript API.',true);
-  const script=document.createElement('script');script.async=true;script.defer=true;script.src='https://maps.googleapis.com/maps/api/js?'+new URLSearchParams({key:config.key,v:'weekly',libraries:'places',region:'PH',language:'en',callback:'ayooSoMapsReady'});script.onerror=()=>say('Google Maps could not be reached. Check the internet connection and Browser Maps key.',true);document.head.append(script);
+  script.onerror=()=>say('MapLibre could not load. Enter the pin coordinates manually.',true);
+  document.head.append(script);
 })();
