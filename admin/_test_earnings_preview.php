@@ -41,6 +41,11 @@ function adminTestEarningsPreviewRow(array $r): ?array
             // Use the delivered status event, never a later financial-reconciliation
             // timestamp. Same local clock convention as the Admin order history.
             'delivered_at'=>(string)($r['delivered_at']??''),
+            'customer_total_cents'=>$final,
+            'retail_cents'=>$actual,
+            'delivery_fee_cents'=>$delivery,
+            'rider_earning_cents'=>$rider,
+            'tip_cents'=>$tip,
             'handling_cents'=>$a['handling_cents'],
             'rider_commission_cents'=>$a['delivery_commission_cents'],
             'gross_cents'=>$a['ayoo_gross_cents'],
@@ -60,6 +65,8 @@ function adminTestEarningsPreview(PDO $pdo): array
     $out=['rows'=>[], 'count'=>0, 'skipped'=>0,'handling_cents'=>0,
           'rider_commission_cents'=>0,'gross_cents'=>0,'estimated_net_cents'=>0,
           'incentive_cents'=>0,'developer_share_cents'=>0,'secure_fee_cents'=>0,
+          'customer_total_cents'=>0,'retail_cents'=>0,'delivery_fee_cents'=>0,
+          'rider_earning_cents'=>0,'tip_cents'=>0,
           'all_rows'=>[], 'error'=>false,'limited'=>false];
     if (ayooFinancialLivemode()!==0 || !ayooSpOperationalReady($pdo)) return $out;
     try {
@@ -96,7 +103,9 @@ function adminTestEarningsPreview(PDO $pdo): array
             if($a===null){$out['skipped']++;continue;}
             $out['count']++;
             foreach(['handling_cents','rider_commission_cents','gross_cents','estimated_net_cents',
-                     'incentive_cents','developer_share_cents','secure_fee_cents'] as $k)
+                     'incentive_cents','developer_share_cents','secure_fee_cents',
+                     'customer_total_cents','retail_cents','delivery_fee_cents',
+                     'rider_earning_cents','tip_cents'] as $k)
                 $out[$k]+=$a[$k];
             $out['all_rows'][]=$a;
             if(count($out['rows'])<12)$out['rows'][]=$a;
@@ -108,7 +117,9 @@ function adminTestEarningsPreview(PDO $pdo): array
         $out['rows']=[];$out['count']=0;$out['skipped']=0;
         $out['all_rows']=[];
         foreach(['handling_cents','rider_commission_cents','gross_cents','estimated_net_cents',
-                 'incentive_cents','developer_share_cents','secure_fee_cents'] as $k)$out[$k]=0;
+                 'incentive_cents','developer_share_cents','secure_fee_cents',
+                 'customer_total_cents','retail_cents','delivery_fee_cents',
+                 'rider_earning_cents','tip_cents'] as $k)$out[$k]=0;
     }
     return $out;
 }
@@ -123,7 +134,9 @@ function adminTestEarningsPreviewPeriod(array $preview,DateTimeImmutable $from,D
     $period=['count'=>0,'gross_cents'=>0,'estimated_net_cents'=>0,
              'handling_cents'=>0,'rider_commission_cents'=>0,
              'incentive_cents'=>0,'developer_share_cents'=>0,'secure_fee_cents'=>0,
-             'undated_count'=>0];
+             'customer_total_cents'=>0,'retail_cents'=>0,'delivery_fee_cents'=>0,
+             'rider_earning_cents'=>0,'tip_cents'=>0,
+             'undated_count'=>0,'rows'=>[]];
     foreach($preview['all_rows']??[] as $row){
         $raw=substr((string)($row['delivered_at']??''),0,19);
         $dt=DateTimeImmutable::createFromFormat('!Y-m-d H:i:s',$raw,$from->getTimezone());
@@ -133,8 +146,11 @@ function adminTestEarningsPreviewPeriod(array $preview,DateTimeImmutable $from,D
         }
         if($dt<$from || $dt>=$to)continue;
         $period['count']++;
+        $period['rows'][]=$row;
         foreach(['gross_cents','estimated_net_cents','handling_cents','rider_commission_cents',
-                 'incentive_cents','developer_share_cents','secure_fee_cents'] as $key)
+                 'incentive_cents','developer_share_cents','secure_fee_cents',
+                 'customer_total_cents','retail_cents','delivery_fee_cents',
+                 'rider_earning_cents','tip_cents'] as $key)
             $period[$key]+=(int)$row[$key];
     }
     return $period;
