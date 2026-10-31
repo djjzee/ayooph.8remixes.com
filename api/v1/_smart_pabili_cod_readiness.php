@@ -55,7 +55,7 @@ function ayooSpAutoCodReady(PDO $pdo, array $o): bool
           JOIN ayoo_wallet_topups t ON r.request_key=CONCAT('gateway-',t.reference)
               AND t.payment_id=r.transaction_reference
               AND t.status='paid' AND t.livemode=0
-              AND LEFT(t.request_key,CHAR_LENGTH(CONCAT('codremit_',r.rider_id,'_')))
+              AND SUBSTR(t.request_key,1,CHAR_LENGTH(CONCAT('codremit_',r.rider_id,'_')))
                   =CONCAT('codremit_',r.rider_id,'_')
           WHERE a.obligation_id=? AND r.rider_id=? AND r.status='confirmed'
             AND r.request_key LIKE 'gateway-%'");
@@ -110,7 +110,7 @@ function ayooSpAutoCodAfterGatewayRemittance(PDO $pdo,int $remittanceId):void
              JOIN ayoo_wallet_topups t ON r.request_key=CONCAT('gateway-',t.reference)
                AND t.payment_id=r.transaction_reference
                AND t.status='paid' AND t.livemode=0
-               AND LEFT(t.request_key,CHAR_LENGTH(CONCAT('codremit_',r.rider_id,'_')))
+               AND SUBSTR(t.request_key,1,CHAR_LENGTH(CONCAT('codremit_',r.rider_id,'_')))
                    =CONCAT('codremit_',r.rider_id,'_')
              WHERE a.remittance_id=? AND b.service='order'
                AND r.status='confirmed' AND r.request_key LIKE 'gateway-%'");
