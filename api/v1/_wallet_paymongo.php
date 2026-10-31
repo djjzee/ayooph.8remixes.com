@@ -72,7 +72,10 @@ function ayooWalletReconcileTopup(PDO $pdo, string $checkoutId, ?callable $fetch
         $st=$pdo->prepare('SELECT status FROM ayoo_wallet_topups WHERE id=? FOR UPDATE');$st->execute([(int)$topup['id']]);
         if($st->fetchColumn()!=='paid'){
             $amount=(int)$topup['amount_cents'];$fee=max(0,(int)($pa['fee']??0));
-            if (preg_match('/^codremit_(\d+)_/', (string)$topup['request_key'], $match)) {
+            if (str_starts_with((string)$topup['reference'],'ORDERPAY-')) {
+                require_once __DIR__.'/_smart_pabili_order_gcash.php';
+                ayooSpOrderGcashApply($pdo,$topup,$amount);
+            } elseif (preg_match('/^codremit_(\d+)_/', (string)$topup['request_key'], $match)) {
                 require_once __DIR__.'/_phase5_cod.php';$riderId=(int)$match[1];$owner=$pdo->prepare('SELECT user_id FROM riders WHERE id=? LIMIT 1');$owner->execute([$riderId]);
                 if((int)$owner->fetchColumn()!==(int)$topup['user_id'])throw new RuntimeException('COD payment rider mismatch.');
                 $allocation=ayooP5ConfirmGatewayPayment($pdo,$riderId,$amount,$pid,'gateway-'.$topup['reference']);
