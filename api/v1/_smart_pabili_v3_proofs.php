@@ -83,7 +83,11 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
  require_once __DIR__.'/_smart_pabili_cod_readiness.php';
  $q=$pdo->prepare('SELECT o.*,s.actual_cents,s.final_total_cents,s.handling_cents,s.customer_received_at_utc,s.settled_at_utc,s.collected_cents,s.refunded_cents,s.rider_cod_confirmed_at_utc,s.developer_share_bp,s.secure_fee_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE');$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('Active payment mode required.');if($o['settled_at_utc'])return true;
-  $verifiedCod=ayooSpAutoCodReady($pdo,$o);
+ $verifiedCod=ayooSpAutoCodReady($pdo,$o);
+ // In the opt-in TEST pilot, COD must NEVER fall back to the legacy escrow
+ // settlement using only a customer receipt or reviewed photos. Provider-
+ // verified order-specific remittance is mandatory for recognizing income.
+ if(ayooSpAutoCodTestEnabled() && $o['payment_method']==='cod' && !$verifiedCod)return false;
  if($o['status']!=='delivered'||(!$verifiedCod&&!$o['customer_received_at_utc'])||!ayooSpV3HasProof($pdo,$id,'pickup_items',!$verifiedCod)||!ayooSpV3HasProof($pdo,$id,'dropoff_package',!$verifiedCod))return false;
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status<>'closed'");$q->execute([$id]);if($q->fetchColumn())return false;
  if(!ayooSpV3HasProof($pdo,$id,'receipt',!$verifiedCod)){ $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='receiptless' AND status='approved'");$q->execute();$receiptless=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $j){$p=json_decode($j,true);if((int)($p['order_id']??0)===$id)$receiptless=true;}if(!$receiptless)return false; }
