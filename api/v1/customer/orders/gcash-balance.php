@@ -16,6 +16,7 @@ if($id<1||!preg_match('/^[A-Za-z0-9_-]{16,72}$/D',$key))
 
 $lock='ayoo-orderpay-'.(int)$id;
 $locked=false;
+$response=null;$error=null;
 try{
     $cfg=ayooPaymongoSettings(false);
     ayooPaymongoAssertConfigured($cfg);
@@ -64,28 +65,30 @@ try{
     }
     $pdo->commit();
     if(($topup['status']??'')==='paid'){
-        ayooJson(['success'=>true,'data'=>[
+        $response=['success'=>true,'data'=>[
             'order_id'=>$id,'reference'=>$topup['reference'],'status'=>'paid',
             'already_processed'=>true,'livemode'=>0
-        ]]);
+        ]];
+    }else{
+        // No payment state is inferred until provider polling/webhook verifies.
+        $returnUrl=ayooPaymongoAppUrl().'/wallet/app-return.php?reference='
+            .rawurlencode((string)$topup['reference']);
+        $payment=ayooStartDirectTopup($pdo,$topup,$customer,$returnUrl,$cfg);
+        $response=['success'=>true,'data'=>[
+            'order_id'=>$id,'reference'=>$topup['reference'],
+            'amount_cents'=>(int)$topup['amount_cents'],
+            'checkout_url'=>$payment['checkout_url']??null,
+            'status'=>$payment['status']??'pending',
+            'livemode'=>0,
+            'status_endpoint'=>'wallet/status.php?reference='.rawurlencode((string)$topup['reference'])
+        ]];
     }
-
-    // Use the existing hardened PayMongo GCash intent + user-linked metadata.
-    // No payment state is inferred until provider-side polling/webhook verifies.
-    $returnUrl=ayooPaymongoAppUrl().'/wallet/app-return.php?reference='
-        .rawurlencode((string)$topup['reference']);
-    $payment=ayooStartDirectTopup($pdo,$topup,$customer,$returnUrl,$cfg);
-    ayooJson(['success'=>true,'data'=>[
-        'order_id'=>$id,'reference'=>$topup['reference'],
-        'amount_cents'=>(int)$topup['amount_cents'],
-        'checkout_url'=>$payment['checkout_url']??null,
-        'status'=>$payment['status']??'pending',
-        'livemode'=>0,
-        'status_endpoint'=>'wallet/status.php?reference='.rawurlencode((string)$topup['reference'])
-    ]]);
 }catch(Throwable $e){
     if($pdo->inTransaction())$pdo->rollBack();
-    ayooJson(['success'=>false,'message'=>$e->getMessage()],409);
+    $error=$e;
 }finally{
+    // Never call ayooJson() (which exits) while holding a named DB lock.
     if($locked){try{$pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);}catch(Throwable $ignore){}}
 }
+if($error)ayooJson(['success'=>false,'message'=>$error->getMessage()],409);
+ayooJson($response??['success'=>false,'message'=>'Payment not initialized.'],$response?200:500);
