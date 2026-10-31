@@ -101,7 +101,7 @@ function tcSandboxPreflight(PDO $pdo):void {
  foreach(['orders','pabili_requests','pharmacy_requests','financial_adjustments',
    'vendor_payout_requests','rider_payout_requests','ayoo_wallet_events',
    'ayoo_wallet_topups','ayoo_wallet_withdrawals','browser_payment_sessions',
-   'ayoo_phase6_events','ayoo_phase6_settlements','ayoo_phase5_cod_remittances'] as $table){
+   'ayoo_phase6_events','ayoo_phase6_settlements'] as $table){
   if(!tcTableExists($pdo,$table))continue;
   $col=tcModeColumn($pdo,$table);
   if($col===null)throw new RuntimeException('Financial mode marker missing in '.$table.'.');
@@ -119,7 +119,14 @@ function tcSandboxPreflight(PDO $pdo):void {
   $sql='SELECT COUNT(*) FROM '.chr(96).$table.chr(96).' WHERE '.chr(96).$col.chr(96).'=0 AND (status IS NULL OR status NOT IN ('.$allowed.'))';
   if((int)$pdo->query($sql)->fetchColumn()>0)throw new RuntimeException('Pending provider transaction in '.$table.'. Resolve before reset.');
  }
+    // Legacy COD remittance records have no financial_livemode column.
+    // Never presume they are safe if current financial records still exist.
+    if(tcTableExists($pdo,'ayoo_phase5_cod_remittances')) {
+        $pending=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_phase5_cod_remittances WHERE status='pending'")->fetchColumn();
+        if($pending>0)throw new RuntimeException('Pending COD remittances must be resolved before sandbox reset.');
+    }
 }
+
 function tcSandboxBackupTables():array {
  return explode(' ','orders pabili_requests pharmacy_requests order_items order_item_configuration_rows order_messages order_reviews order_issues order_status_history rider_job_events ayoo_sp_orders ayoo_sp_purchase_funding ayoo_sp_stock_reports ayoo_sp_events ayoo_sp_items ayoo_sp_requests ayoo_sp_checkout_requests ayoo_sp_v3_reservations ayoo_sp_v3_authorizations ayoo_sp_v3_attempts ayoo_sp_v3_risk_events ayoo_sp_v3_incidents ayoo_sp_v3_proofs ayoo_sp_v3_proof_challenges ayoo_pabili_catalog_order_snapshots ayoo_pabili_order_flow ayoo_phase4_pickup_events ayoo_phase4_pickup_state ayoo_phase3_checkout_requests ayoo_phase3_order_financials ayoo_phase2_operating_expenses ayoo_phase2_order_financials ayoo_phase2_dispatch ayoo_order_receipts ayoo_so_order_branches pabili_status_history rider_pabili_job_events pharmacy_request_history rider_pharmacy_job_events ayoo_phase6_ledger_lines ayoo_phase6_events ayoo_phase6_settlements ayoo_phase6_payout_batches ayoo_phase6_vendor_pending ayoo_phase6_vendor_protection financial_adjustments vendor_payout_requests rider_payout_requests ayoo_phase5_cod_allocations ayoo_phase5_cod_audit ayoo_phase5_cod_alerts ayoo_phase5_cod_incidents ayoo_phase5_cod_remittances ayoo_phase5_cod_obligations rider_cod_remittances ayoo_wallet_entries ayoo_wallet_events ayoo_wallet_accounts ayoo_wallet_handoffs ayoo_wallet_legacy_deliveries ayoo_wallet_topups ayoo_wallet_withdrawals browser_payment_sessions paymongo_webhook_events ayoo_sp_purchase_float_transactions ayoo_sp_v2_cashier_totals ayoo_sp_v3_webhooks ayoo_sp_v3_fund_snapshots ayoo_sp_fund_transfers promotion_redemptions ayoo_dispatch_assignments ayoo_dispatch_offers ayoo_dispatch_logs ayoo_call_signals ayoo_call_locks ayoo_call_qa_bookings ayoo_calls ayoo_sp_purchase_float_accounts ayoo_order_display_sequence ayoo_rider_cod_policy ayoo_phase5_rider_cod_accounts riders system_settings');
 }
@@ -211,6 +218,15 @@ function tcRunStep(PDO $pdo, array $job): array
             $affected+=tcBackup($pdo,$table,'all',$prefix);
         }
     }elseif($step===4){tcSandboxPreflight($pdo);$message='Clearing settlement, payout and COD records';if($operation==='test'){$affected+=tcDeleteTestMoneyChildren($pdo);$affected+=tcDeleteTestCod($pdo);}foreach(['ayoo_phase6_ledger_lines','ayoo_phase6_events','ayoo_phase6_settlements','ayoo_phase6_payout_batches','ayoo_phase6_vendor_pending','ayoo_phase6_vendor_protection','financial_adjustments','vendor_payout_requests','rider_payout_requests','ayoo_phase5_cod_allocations','ayoo_phase5_cod_audit','ayoo_phase5_cod_alerts','ayoo_phase5_cod_incidents','ayoo_phase5_cod_remittances','ayoo_phase5_cod_obligations','rider_cod_remittances'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);
+        if($operation==='test'){
+            // Legacy COD remittances/audit have no livemode marker. The
+            // preflight required zero LIVE financial records before deletion.
+            foreach(['ayoo_phase5_cod_allocations','ayoo_phase5_cod_audit',
+                     'ayoo_phase5_cod_alerts','ayoo_phase5_cod_incidents',
+                     'ayoo_phase5_cod_remittances','rider_cod_remittances'] as $table){
+                if(tcTableExists($pdo,$table))$affected+=$pdo->exec('DELETE FROM '.chr(96).$table.chr(96));
+            }
+        }
     }elseif($step===5){$message='Clearing AYOO Pay and payment-provider records';if($operation==='test')$affected+=tcDeleteTestMoneyChildren($pdo);foreach(['ayoo_wallet_entries','ayoo_wallet_events','ayoo_wallet_handoffs','ayoo_wallet_legacy_deliveries','ayoo_wallet_topups','ayoo_wallet_withdrawals','ayoo_wallet_accounts','browser_payment_sessions','paymongo_webhook_events'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);if($operation==='test')$affected+=tcRecalculateWalletAccounts($pdo);
     }elseif($step===6){$message='Clearing shopping funds, proofs and operational history';foreach(['ayoo_sp_purchase_float_transactions','ayoo_sp_v2_cashier_totals','ayoo_sp_v3_webhooks','ayoo_sp_v3_fund_snapshots','ayoo_sp_v3_proof_challenges','ayoo_sp_v3_proofs','ayoo_sp_v3_incidents','ayoo_sp_v3_risk_events','ayoo_sp_v3_attempts','ayoo_sp_v3_authorizations','ayoo_sp_v3_reservations','ayoo_sp_fund_transfers','ayoo_sp_purchase_funding','ayoo_sp_stock_reports','ayoo_sp_events','ayoo_sp_items','ayoo_sp_requests','ayoo_sp_checkout_requests','ayoo_sp_orders','ayoo_pabili_catalog_order_snapshots','ayoo_pabili_order_flow','promotion_redemptions','ayoo_dispatch_assignments','ayoo_dispatch_offers','ayoo_dispatch_logs','rider_job_events','rider_pabili_job_events','rider_pharmacy_job_events','ayoo_call_signals','ayoo_call_locks','ayoo_call_qa_bookings','ayoo_calls'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);$affected+=tcDeleteOrderChildren($pdo,$operation);
     }elseif($step===7){$message='Deleting transaction parents';foreach(['orders','pabili_requests','pharmacy_requests'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);
