@@ -144,13 +144,13 @@ function tcBackup(PDO $pdo, string $table, string $operation, string $prefix, ?s
 {
     if (!tcTableExists($pdo,$table)) return 0;
     $backup=substr($prefix.preg_replace('/[^a-zA-Z0-9_]/','_',$table),0,64);
-    if(tcTableExists($pdo,$backup))return 0; // Do not overwrite an existing snapshot.
-    $pdo->exec('CREATE TABLE `'.$backup.'` LIKE `'.$table.'`');
     if ($selectSql===null) {
         $column=tcModeColumn($pdo,$table);
         if ($operation==='test' && $column===null) return 0;
         $selectSql='SELECT * FROM `'.$table.'`'.($operation==='test'?' WHERE `'.$column.'`=0':'');
     }
+    if(tcTableExists($pdo,$backup))return 0; // Do not overwrite an existing snapshot.
+    $pdo->exec('CREATE TABLE `'.$backup.'` LIKE `'.$table.'`');
     return $pdo->exec('INSERT INTO `'.$backup.'` '.$selectSql);
 }
 
