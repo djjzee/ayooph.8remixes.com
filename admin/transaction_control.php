@@ -131,7 +131,7 @@ header('X-Frame-Options: DENY');
 <form method="dialog" class="tc-dialog">
 <button class="tc-close" value="cancel" aria-label="Close">×</button>
 <h2 id="dialogTitle">Reset Sandbox Data?</h2>
-<p id="dialogText">Delete TEST transaction records only. This cannot be undone without restoring the database backup.</p>
+<p id="dialogText">Delete TEST transactions, orders, earnings and balances only. Any pending PayMongo TEST payment intent will be checked and cancelled only if the provider confirms that cancellation is safe. Processing or LIVE payments will block the reset. This cannot be undone without restoring the database backup.</p>
 <label class="tc-ack"><input id="resetAck" type="checkbox"> I understand this deletes TEST transaction data.</label>
 <label>Admin password <input id="resetPassword" type="password" autocomplete="current-password" required></label>
 <div class="tc-countdown" id="countdownText"></div>
