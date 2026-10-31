@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy only the reviewed AYOO customer checkout presentation assets.
+# Deploy reviewed AYOO customer checkout and Smart Pabili fee reconciliation sources.
 # This is intentionally separate from the guarded COD/finance deployment.
 set -Eeuo pipefail
 umask 077
@@ -16,6 +16,11 @@ FILES=(
   "assets/payments/shopeepay.svg"
   "assets/payments/cards.svg"
   "assets/payments/bpi.svg"
+  "api/v1/_smart_pabili_v2.php"
+  "api/v1/_smart_pabili_v3_proofs.php"
+  "api/v1/_smart_pabili_v3_payments.php"
+  "api/v1/_smart_pabili_shopping.php"
+  "api/v1/_smart_pabili.php"
 )
 
 if [[ "$SOURCE" == "$LIVE" || "$SOURCE" == "$LIVE/"* ]]; then
@@ -49,6 +54,13 @@ for rel in "${FILES[@]}"; do
     "assets/payments/shopeepay.svg") expected_old="46a13c88f35f9fcf843a2ae13ed7b121194d7b76" ;;
     "assets/payments/cards.svg") expected_old="2d601a969cb6f6b2d55dcd1df500f613dc5410d6" ;;
     "assets/payments/bpi.svg") expected_old="609e7b6514dd93edaa7d2086abd8ac6c6e3852fb" ;;
+    "api/v1/_smart_pabili_v2.php") expected_old="761a3ffccbf59a5430d29dc3eb64d99698d6b124" ;;
+    "api/v1/_smart_pabili_v3_proofs.php")
+      expected_old="3b76991cf7572d03c0fc31f4326d3db5e354d401"
+      expected_previous="bc0c01ddd4cb9e8057602f4bbc93eec710ca67ba" ;;
+    "api/v1/_smart_pabili_v3_payments.php") expected_old="c61a3353c9722a1dfb6bd1bdf6b710d3e8b9fab4" ;;
+    "api/v1/_smart_pabili_shopping.php") expected_old="e69cd6aa3e0b208beb1abc84c3350920dcf0d691" ;;
+    "api/v1/_smart_pabili.php") expected_old="f5ecc4ccb74d88ab45f233f7a493f51905f529ae" ;;
     *) echo "ERROR: Unreviewed deploy path: $rel"; exit 1 ;;
   esac
   actual="$(git hash-object "$LIVE/$rel")"
@@ -58,7 +70,12 @@ for rel in "${FILES[@]}"; do
     exit 1
   fi
 done
-php -l "$SOURCE/index.php" >/dev/null
+# Run syntax and fee regression checks BEFORE updating a single live file.
+for rel in "${FILES[@]}"; do
+  if [[ "$rel" == *.php ]]; then php -l "$SOURCE/$rel" >/dev/null; fi
+done
+php -l "$SOURCE/tests/smart_pabili_checkout_fee_consistency_test.php" >/dev/null
+php "$SOURCE/tests/smart_pabili_checkout_fee_consistency_test.php"
 
 mkdir -p "$BACKUP_ROOT"
 chmod 700 "$BACKUP_ROOT"
