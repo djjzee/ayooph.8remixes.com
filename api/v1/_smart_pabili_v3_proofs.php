@@ -94,7 +94,7 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
  $q=$pdo->prepare('SELECT user_id FROM riders WHERE id=?');$q->execute([(int)$o['rider_id']]);$uid=(int)$q->fetchColumn();
  // Preserve the existing rider COD debt/earnings application and withdrawal policy.
  ayooWalletInit($pdo,$uid);ayooWalletCreditRiderSettlement($pdo,(int)$o['rider_id'],$a['rider_earning_cents'],'order',$id);
- ayooWalletPost($pdo,'sp:v3:settlement:'.$id,['system:escrow'=>-(int)$o['final_total_cents'],'system:sp_retail_recovery'=>$a['retail_cents'],'system:sp_fee_recovery'=>$fee,'system:rider-earnings'=>$a['rider_earning_cents'],'system:platform'=>$a['platform_net_cents'],'system:developer_payable'=>$a['developer_share_cents']],'Reconciled Model 2 delivery and outgoing purchase; no vendor payout');
+ ayooWalletPost($pdo,'sp:v3:settlement:'.$id,[( $verifiedCod ? 'system:cod-receivable' : 'system:escrow' )=>-(int)$o['final_total_cents'],'system:sp_retail_recovery'=>$a['retail_cents'],'system:sp_fee_recovery'=>$fee,'system:rider-earnings'=>$a['rider_earning_cents'],'system:platform'=>$a['platform_net_cents'],'system:developer_payable'=>$a['developer_share_cents']],'Reconciled Model 2 delivery and outgoing purchase; no vendor payout');
  $pdo->prepare("UPDATE ayoo_sp_orders SET state='completed',secure_state='RECONCILED',financial_state='settled',settled_at_utc=UTC_TIMESTAMP(6),settlement_json=? WHERE order_id=?")->execute([json_encode($a,JSON_THROW_ON_ERROR),$id]);return true;
 }
 function ayooSpV3Cancel(PDO $pdo,array $o,int $actor):void {
