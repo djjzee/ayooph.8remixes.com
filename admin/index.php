@@ -220,9 +220,11 @@ if($section==='reports'){
         $manila=new DateTimeZone('Asia/Manila');
         $rangeStart=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$reportFrom,$manila);
         $rangeEnd=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$reportTo,$manila);
-        if($rangeStart && $rangeEnd && $rangeEnd >= $rangeStart && !$reportTestPreview['error']){
-            $reportTestPeriod=adminTestEarningsPreviewPeriod($reportTestPreview,$rangeStart,$rangeEnd->modify('+1 day'));
-            $reportPendingPeriod=adminSmartPabiliPendingPreviewPeriod($reportPendingPreview,$rangeStart,$rangeEnd->modify('+1 day'));
+        if($rangeStart && $rangeEnd && $rangeEnd >= $rangeStart){
+            if(!$reportTestPreview['error'])
+                $reportTestPeriod=adminTestEarningsPreviewPeriod($reportTestPreview,$rangeStart,$rangeEnd->modify('+1 day'));
+            if(!$reportPendingPreview['error'])
+                $reportPendingPeriod=adminSmartPabiliPendingPreviewPeriod($reportPendingPreview,$rangeStart,$rangeEnd->modify('+1 day'));
         }
     }
 }
