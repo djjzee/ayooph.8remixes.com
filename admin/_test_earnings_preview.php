@@ -234,3 +234,24 @@ function adminSmartPabiliPendingPreview(PDO $pdo): array
     }
     return $out;
 }
+
+/** Filter the read-only pending pipeline by the displayed Manila delivery date. */
+function adminSmartPabiliPendingPreviewPeriod(array $preview,DateTimeImmutable $from,DateTimeImmutable $to):array
+{
+    $out=['count'=>0,'valid_count'=>0,'review_count'=>0,
+          'customer_total_cents'=>0,'handling_cents'=>0,
+          'potential_net_cents'=>0,'rows'=>[]];
+    foreach($preview['rows']??[] as $row){
+        $date=substr((string)($row['delivered_at']??''),0,19);
+        $dt=DateTimeImmutable::createFromFormat('!Y-m-d H:i:s',$date,$from->getTimezone());
+        if(!$dt||$dt->format('Y-m-d H:i:s')!==$date||$dt<$from||$dt>=$to)continue;
+        $out['count']++;
+        $out['rows'][]=$row;
+        if(!empty($row['review'])){$out['review_count']++;continue;}
+        $out['valid_count']++;
+        $out['customer_total_cents']+=(int)$row['amount_cents'];
+        $out['handling_cents']+=(int)$row['handling_cents'];
+        $out['potential_net_cents']+=(int)$row['potential_net_cents'];
+    }
+    return $out;
+}
