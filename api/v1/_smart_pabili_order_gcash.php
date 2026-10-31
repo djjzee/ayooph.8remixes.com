@@ -63,6 +63,13 @@ function ayooSpOrderGcashApply(PDO $pdo,array $topup,int $providerAmountCents):a
         && in_array($order['status'],['picked_up','on_the_way'],true)
         && empty($order['settled_at_utc'])
         && $order['final_total_cents']!==null;
+    // Check the canonical journal key before computing a second amount.
+    // Otherwise a duplicate delivery can see a smaller balance and produce
+    // a different fingerprint for the same verified provider payment.
+    $key='topup:'.$topup['reference'];
+    $seen=$pdo->prepare('SELECT id FROM ayoo_wallet_events WHERE event_key=? AND livemode=0 LIMIT 1 FOR UPDATE');
+    $seen->execute([$key]);
+    if($seen->fetchColumn())return ['order_id'=>$orderId,'already_applied'=>true];
     $due=$eligible
         ? max(0,(int)$order['final_total_cents']
             -max(0,(int)$order['collected_cents']-(int)$order['refunded_cents']))
@@ -72,8 +79,9 @@ function ayooSpOrderGcashApply(PDO $pdo,array $topup,int $providerAmountCents):a
     if($split['applied_cents']>0)$deltas['system:escrow']=$split['applied_cents'];
     if($split['wallet_credit_cents']>0)$deltas['user:'.(int)$topup['user_id']]=$split['wallet_credit_cents'];
     // Existing wallet event fingerprint enforces idempotency per provider receipt.
-    ayooWalletPost($pdo,'topup:'.$topup['reference'],$deltas,
+    $posted=ayooWalletPost($pdo,$key,$deltas,
         'PayMongo-verified TEST GCash order payment, excess to AYOO Pay');
+    if(!$posted)return ['order_id'=>$orderId,'already_applied'=>true];
     if($eligible && $split['applied_cents']>0){
         $pdo->prepare("UPDATE ayoo_sp_orders SET collected_cents=collected_cents+?,
                       updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")
