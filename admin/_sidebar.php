@@ -117,7 +117,7 @@ $financeNavActive = in_array($section,['money','finance','wallet','payouts','rep
     adminHasPermission('settings.manage',$admin)?adminNavItem('imageoptimizer','Image Optimizer','IM','image_optimizer.php',$section==='imageoptimizer'):'',
     in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('model2test','Online Model 2 Test','M2','smart_pabili_test.php',$section==='model2test'):'',
     in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('integrations','APIs & Keys','API','integrations.php',$section==='integrations'):'',
-    ($admin['admin_level']??'')==='master'?adminNavItem('transactioncontrol','Transaction Control','TC','transaction_control.php',$section==='transactioncontrol'):'',
+    ($admin['admin_level']??'')==='master'?adminNavItem('transactioncontrol','Sandbox / Live','TC','transaction_control.php',$section==='transactioncontrol'):'',
 ],in_array($section,['serviceareas','apps','privacy','settings','imageoptimizer','integrations','model2test'],true))?>
 <?=adminNavGroup('administration','ADMIN & SECURITY',[
     $rbacReady?navLinkIf($admin,'staff.view','staff','Staff Accounts','SA',$section):'',
