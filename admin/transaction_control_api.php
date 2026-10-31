@@ -120,6 +120,16 @@ function tcSandboxPreflight(PDO $pdo):void {
   $sql='SELECT COUNT(*) FROM '.chr(96).$table.chr(96).' WHERE '.chr(96).$col.chr(96).'=0 AND (status IS NULL OR status NOT IN ('.$allowed.'))';
   if((int)$pdo->query($sql)->fetchColumn()>0)throw new RuntimeException('Pending provider transaction in '.$table.'. Resolve before reset.');
  }
+    // V3 store payments may still be queued or have an UNKNOWN provider
+    // outcome. Never erase these even in TEST: first reconcile the attempt.
+    if(tcTableExists($pdo,'ayoo_sp_v3_attempts')
+       &&tcColumnExists($pdo,'ayoo_sp_v3_attempts','livemode')
+       &&tcColumnExists($pdo,'ayoo_sp_v3_attempts','status')){
+        $pending=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_sp_v3_attempts
+          WHERE livemode=0 AND status IN ('queued','submitting','pending','unknown_status')")->fetchColumn();
+        if($pending>0)throw new RuntimeException(
+          'Pending or uncertain TEST store payment(s) must be reconciled before sandbox reset.');
+    }
     // Legacy COD remittance records have no financial_livemode column.
     // Never presume they are safe if current financial records still exist.
     if(tcTableExists($pdo,'ayoo_phase5_cod_remittances')) {
