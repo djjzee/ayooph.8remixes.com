@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/_stage2.php';
+require_once dirname(__DIR__).'/api/v1/_smart_pabili_test_fund.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, private');
@@ -241,6 +242,41 @@ $admin=tcMaster();$pdo=adminDb();tcTables($pdo);
 try{
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST')throw new RuntimeException('POST required.');
     $input=json_decode((string)file_get_contents('php://input'),true);if(!is_array($input))$input=$_POST;$_POST['csrf']=(string)($input['csrf']??'');verifyCsrf();$action=(string)($input['action']??'status');
+    if($action==='sandbox_fund_set'){
+        // Master Admin, CSRF, Admin password and TEST-only mode are mandatory.
+        if(ayooFinancialLivemode()!==0 || !ayooPaymentIsTest())
+            throw new RuntimeException('Switch to Sandbox Mode before setting virtual funds.');
+        tcPassword($pdo,$admin,(string)($input['password']??''));
+        $newCents=ayooSpTestFundParse(trim((string)($input['amount']??'')));
+        $busy=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_transaction_reset_jobs WHERE status IN ('queued','running')")->fetchColumn();
+        if($busy>0)throw new RuntimeException('Finish the Sandbox Data reset before changing virtual funds.');
+        $pdo->beginTransaction();
+        try {
+            // Lock the same row read FOR UPDATE by purchase reservations.
+            $old=ayooSpTestFundStatus($pdo,true);
+            if($newCents<$old['spent_cents']+$old['reserved_cents'])
+                throw new RuntimeException('Virtual fund cannot be lower than money already spent or reserved.');
+            $q=$pdo->prepare("INSERT INTO system_settings
+              (setting_key,setting_value,setting_group,description,updated_by)
+              VALUES('ayoo_sandbox_purchase_fund_cents',?,'sandbox',
+                     'TEST-only virtual AYOO Purchase Fund budget; never real PayMongo cash',?)
+              ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),
+                  setting_group=VALUES(setting_group),description=VALUES(description),
+                  updated_by=VALUES(updated_by)");
+            $q->execute([(string)$newCents,(int)$admin['id']]);
+            $next=ayooSpTestFundStatus($pdo,true);
+            tcAudit($pdo,$admin,str_repeat('0',32),'mode','sandbox_purchase_fund_set',[
+                'previous_cents'=>$old['total_cents'],'new_cents'=>$newCents,
+                'spent_cents'=>$old['spent_cents'],'reserved_cents'=>$old['reserved_cents'],
+                'test_only'=>true,'real_money_moved'=>false]);
+            adminAudit($pdo,(int)$admin['id'],'sandbox.purchase_fund_set','system_settings',0,[
+                'previous_cents'=>$old['total_cents'],'new_cents'=>$newCents,
+                'test_only'=>true]);
+            $pdo->commit();
+        }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+        tcJson(['success'=>true,'message'=>'Sandbox Purchase Fund saved. No real PayMongo balance changed.',
+            'fund'=>$next]);
+    }
     if($action==='mode'){
         tcPassword($pdo,$admin,(string)($input['password']??''));$mode=(string)($input['mode']??'');$phrase=(string)($input['confirmation']??'');
         if(!in_array($mode,['test','live'],true))throw new RuntimeException('Invalid payment mode.');
