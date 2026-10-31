@@ -67,7 +67,7 @@ function ayooWalletReconcileTopup(PDO $pdo, string $checkoutId, ?callable $fetch
     $pa=$payment['attributes'];
     if((int)($pa['amount']??0)!==(int)$topup['amount_cents']||($pa['currency']??'')!=='PHP')throw new RuntimeException('payment provider top-up amount mismatch.');
     $pid=(string)($payment['id']??'');if($pid==='')throw new RuntimeException('payment provider payment ID missing.');
-    ayooWalletInit($pdo,(int)$topup['user_id']);$own=!$pdo->inTransaction();if($own)$pdo->beginTransaction();
+    ayooWalletInit($pdo,(int)$topup['user_id']);$own=!$pdo->inTransaction();$autoCodRemittanceId=0;if($own)$pdo->beginTransaction();
     try{
         $st=$pdo->prepare('SELECT status FROM ayoo_wallet_topups WHERE id=? FOR UPDATE');$st->execute([(int)$topup['id']]);
         if($st->fetchColumn()!=='paid'){
@@ -76,6 +76,7 @@ function ayooWalletReconcileTopup(PDO $pdo, string $checkoutId, ?callable $fetch
                 require_once __DIR__.'/_phase5_cod.php';$riderId=(int)$match[1];$owner=$pdo->prepare('SELECT user_id FROM riders WHERE id=? LIMIT 1');$owner->execute([$riderId]);
                 if((int)$owner->fetchColumn()!==(int)$topup['user_id'])throw new RuntimeException('COD payment rider mismatch.');
                 $allocation=ayooP5ConfirmGatewayPayment($pdo,$riderId,$amount,$pid,'gateway-'.$topup['reference']);
+                $autoCodRemittanceId=(int)($allocation['remittance_id']??0);
                 $deltas=['system:clearing'=>-$amount];if($allocation['allocated']>0)$deltas['system:cod-receivable']=$allocation['allocated'];if($allocation['excess']>0)$deltas['user:'.(int)$topup['user_id']]=$allocation['excess'];
                 ayooWalletPost($pdo,'topup:'.$topup['reference'],$deltas,'Verified PayMongo COD balance payment');
             } elseif (preg_match('/^codreserve_(\d+)_/', (string)$topup['request_key'], $match)) {
@@ -93,7 +94,12 @@ function ayooWalletReconcileTopup(PDO $pdo, string $checkoutId, ?callable $fetch
             if($fee>0)ayooWalletPost($pdo,'topup-fee:'.$topup['reference'],['system:fees'=>-$fee,'system:clearing'=>$fee],'Top-up processing fee paid by AYOO');
             $pdo->prepare("UPDATE ayoo_wallet_topups SET status='paid',payment_id=?,provider_fee_cents=?,paid_at=NOW() WHERE id=?")->execute([$pid,$fee,(int)$topup['id']]);
         }
-        if($own)$pdo->commit();$topup['status']='paid';return $topup;
+        if($own)$pdo->commit();
+        if($own && $autoCodRemittanceId>0){
+            try {require_once __DIR__.'/_smart_pabili_cod_readiness.php';ayooSpAutoCodAfterGatewayRemittance($pdo,$autoCodRemittanceId);}
+            catch(Throwable $postCommitError){error_log('[AYOO auto COD after provider payment] '.$postCommitError->getMessage());}
+        }
+        $topup['status']='paid';return $topup;
     }catch(Throwable $e){if($own&&$pdo->inTransaction())$pdo->rollBack();throw $e;}
 }
 function ayooWalletReconcileWithdrawal(PDO $pdo, int $id, ?callable $fetch = null): array

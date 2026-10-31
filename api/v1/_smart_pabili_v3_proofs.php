@@ -80,11 +80,17 @@ function ayooSpV3CustomerReconcile(PDO $pdo,array $o,int $final,bool $explicitAp
  $pdo->prepare('UPDATE ayoo_sp_orders SET collected_cents=collected_cents+?,refunded_cents=refunded_cents+? WHERE order_id=?')->execute([max(0,$delta),max(0,-$delta),$id]);
 }
 function ayooSpV3Settle(PDO $pdo,int $id):bool {
- $q=$pdo->prepare('SELECT o.*,s.actual_cents,s.final_total_cents,s.handling_cents,s.customer_received_at_utc,s.settled_at_utc,s.collected_cents,s.refunded_cents,s.developer_share_bp,s.secure_fee_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE');$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);
+ require_once __DIR__.'/_smart_pabili_cod_readiness.php';
+ $q=$pdo->prepare('SELECT o.*,s.actual_cents,s.final_total_cents,s.handling_cents,s.customer_received_at_utc,s.settled_at_utc,s.collected_cents,s.refunded_cents,s.rider_cod_confirmed_at_utc,s.developer_share_bp,s.secure_fee_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE');$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('Active payment mode required.');if($o['settled_at_utc'])return true;
- if($o['status']!=='delivered'||!$o['customer_received_at_utc']||!ayooSpV3HasProof($pdo,$id,'pickup_items',true)||!ayooSpV3HasProof($pdo,$id,'dropoff_package',true))return false;
+ $verifiedCod=ayooSpAutoCodReady($pdo,$o);
+ // In the opt-in TEST pilot, COD must NEVER fall back to the legacy escrow
+ // settlement using only a customer receipt or reviewed photos. Provider-
+ // verified order-specific remittance is mandatory for recognizing income.
+ if(ayooSpAutoCodTestEnabled() && $o['payment_method']==='cod' && !$verifiedCod)return false;
+ if($o['status']!=='delivered'||(!$verifiedCod&&!$o['customer_received_at_utc'])||!ayooSpV3HasProof($pdo,$id,'pickup_items',!$verifiedCod)||!ayooSpV3HasProof($pdo,$id,'dropoff_package',!$verifiedCod))return false;
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status<>'closed'");$q->execute([$id]);if($q->fetchColumn())return false;
- if(!ayooSpV3HasProof($pdo,$id,'receipt',true)){ $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='receiptless' AND status='approved'");$q->execute();$receiptless=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $j){$p=json_decode($j,true);if((int)($p['order_id']??0)===$id)$receiptless=true;}if(!$receiptless)return false; }
+ if(!ayooSpV3HasProof($pdo,$id,'receipt',!$verifiedCod)){ $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='receiptless' AND status='approved'");$q->execute();$receiptless=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $j){$p=json_decode($j,true);if((int)($p['order_id']??0)===$id)$receiptless=true;}if(!$receiptless)return false; }
  if((int)$o['collected_cents']-(int)$o['refunded_cents']!==(int)$o['final_total_cents'])return false;
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded' AND amount_cents=?");$q->execute([$id,(int)$o['actual_cents']]);if(!$q->fetchColumn()&&!ayooSpV2PaidByFloat($pdo,$id))return false;
  $q=$pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM ayoo_phase2_operating_expenses WHERE order_id=?');$q->execute([$id]);$incentive=ayooSpCents($q->fetchColumn());
@@ -92,7 +98,7 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
  $q=$pdo->prepare('SELECT user_id FROM riders WHERE id=?');$q->execute([(int)$o['rider_id']]);$uid=(int)$q->fetchColumn();
  // Preserve the existing rider COD debt/earnings application and withdrawal policy.
  ayooWalletInit($pdo,$uid);ayooWalletCreditRiderSettlement($pdo,(int)$o['rider_id'],$a['rider_earning_cents'],'order',$id);
- ayooWalletPost($pdo,'sp:v3:settlement:'.$id,['system:escrow'=>-(int)$o['final_total_cents'],'system:sp_retail_recovery'=>$a['retail_cents'],'system:sp_fee_recovery'=>$fee,'system:rider-earnings'=>$a['rider_earning_cents'],'system:platform'=>$a['platform_net_cents'],'system:developer_payable'=>$a['developer_share_cents']],'Reconciled Model 2 delivery and outgoing purchase; no vendor payout');
+ ayooWalletPost($pdo,'sp:v3:settlement:'.$id,[( $verifiedCod ? 'system:cod-receivable' : 'system:escrow' )=>-(int)$o['final_total_cents'],'system:sp_retail_recovery'=>$a['retail_cents'],'system:sp_fee_recovery'=>$fee,'system:rider-earnings'=>$a['rider_earning_cents'],'system:platform'=>$a['platform_net_cents'],'system:developer_payable'=>$a['developer_share_cents']],'Reconciled Model 2 delivery and outgoing purchase; no vendor payout');
  $pdo->prepare("UPDATE ayoo_sp_orders SET state='completed',secure_state='RECONCILED',financial_state='settled',settled_at_utc=UTC_TIMESTAMP(6),settlement_json=? WHERE order_id=?")->execute([json_encode($a,JSON_THROW_ON_ERROR),$id]);return true;
 }
 function ayooSpV3Cancel(PDO $pdo,array $o,int $actor):void {
