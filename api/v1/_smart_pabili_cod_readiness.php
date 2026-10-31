@@ -24,6 +24,7 @@ function ayooSpAutoCodFactsReady(array $f): bool
         && !empty($f['cod_payment_verified'])
         && !empty($f['amounts_match'])
         && empty($f['open_dispute'])
+        && !empty($f['rider_collected'])
         && empty($f['already_settled']);
 }
 
@@ -59,6 +60,8 @@ function ayooSpAutoCodReady(PDO $pdo, array $o): bool
     $q->execute([$id]);$disputed=(bool)$q->fetchColumn();
     $q=$pdo->prepare("SELECT 1 FROM ayoo_order_receipts WHERE order_id=? AND status='not_received' LIMIT 1");
     $q->execute([$id]);$disputed=$disputed||(bool)$q->fetchColumn();
+    $q=$pdo->prepare("SELECT 1 FROM order_issues WHERE order_id=? AND status='open' LIMIT 1");
+    $q->execute([$id]);$disputed=$disputed||(bool)$q->fetchColumn();
     // Proofs are already server-encrypted, challenge-bound, GPS checked and
     // hash-stored at upload time; routine reviewer clicks are unnecessary.
     $photos=ayooSpV3HasProof($pdo,$id,'receipt')
@@ -79,6 +82,41 @@ function ayooSpAutoCodReady(PDO $pdo, array $o): bool
       'payment_method'=>$o['payment_method'],'store_paid'=>ayooSpV2StorePaid($pdo,$id),
       'uploaded_photos'=>$photos,'cod_payment_verified'=>$cashVerified,
       'amounts_match'=>$balanced,'open_dispute'=>$disputed,
+      'rider_collected'=>!empty($o['rider_cod_confirmed_at_utc']),
       'already_settled'=>!empty($o['settled_at_utc'])
     ]);
+}
+
+/**
+ * This runs AFTER the PayMongo COD top-up transaction commits. A settlement
+ * failure must never undo a confirmed remittance. Cron retries unresolved
+ * delivered TEST orders, so a lost PHP request is recoverable.
+ */
+function ayooSpAutoCodAfterGatewayRemittance(PDO $pdo,int $remittanceId):void
+{
+    if(!ayooSpAutoCodTestEnabled()||$remittanceId<1||$pdo->inTransaction())return;
+    try {
+        $q=$pdo->prepare("SELECT DISTINCT b.service_id
+             FROM ayoo_phase5_cod_allocations a
+             JOIN ayoo_phase5_cod_obligations b ON b.id=a.obligation_id
+             JOIN ayoo_phase5_cod_remittances r ON r.id=a.remittance_id
+             WHERE a.remittance_id=? AND b.service='order'
+               AND r.status='confirmed' AND r.request_key LIKE 'gateway-%'");
+        $q->execute([$remittanceId]);$ids=$q->fetchAll(PDO::FETCH_COLUMN);
+    } catch (Throwable $e) {
+        error_log('[AYOO COD auto-earnings remittance '.$remittanceId.'] '.$e->getMessage());
+        return;
+    }
+    require_once __DIR__.'/_smart_pabili.php';
+    foreach($ids as $id) {
+        $id=(int)$id;
+        try {
+            $pdo->beginTransaction();
+            if(ayooSpV3Order($pdo,$id))ayooSpTrySettle($pdo,$id);
+            $pdo->commit();
+        } catch(Throwable $e) {
+            if($pdo->inTransaction())$pdo->rollBack();
+            error_log('[AYOO COD auto-earnings order '.$id.'] '.$e->getMessage());
+        }
+    }
 }
