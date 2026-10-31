@@ -97,7 +97,7 @@ function tcModeColumn(PDO $pdo, string $table): ?string
 
 
 /** Refuse one-click TEST reset when shared LIVE balances could be touched. */
-function tcSandboxPreflight(PDO $pdo):void {
+function tcSandboxPreflight(PDO $pdo,bool $deferPendingTestTopups=false):void {
  if(ayooFinancialLivemode()!==0)throw new RuntimeException('Select Sandbox Mode before reset.');
  foreach(['orders','pabili_requests','pharmacy_requests','financial_adjustments',
    'vendor_payout_requests','rider_payout_requests','ayoo_wallet_events',
@@ -120,6 +120,7 @@ function tcSandboxPreflight(PDO $pdo):void {
   ['browser_payment_sessions',['paid','failed','cancelled','expired']]
  ] as [$table,$statuses]){
   if(!tcTableExists($pdo,$table))continue;
+  if($deferPendingTestTopups&&$table==='ayoo_wallet_topups')continue;
   $col=tcModeColumn($pdo,$table);
   $allowed=implode(',',array_map(static fn($v)=>$pdo->quote($v),$statuses));
   $sql='SELECT COUNT(*) FROM '.chr(96).$table.chr(96).' WHERE '.chr(96).$col.chr(96).'=0 AND (status IS NULL OR status NOT IN ('.$allowed.'))';
@@ -153,6 +154,64 @@ function tcSandboxPreflight(PDO $pdo):void {
         $pending=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_phase5_cod_remittances WHERE status='pending'")->fetchColumn();
         if($pending>0)throw new RuntimeException('Pending COD remittances must be resolved before sandbox reset.');
     }
+}
+
+/**
+ * Before an authenticated TEST reset, verify pending topups against the
+ * PayMongo TEST Payment Intent. Do not infer unpaid from a NULL payment_id.
+ * Cancel only if the TEST provider accepts cancellation and confirms status.
+ */
+function tcResolveTestTopups(PDO $pdo,array $admin,string $jobId):int {
+ if(ayooFinancialLivemode()!==0||!ayooPaymentIsTest())
+  throw new RuntimeException('Sandbox TEST mode required for provider reconciliation.');
+ if(!tcTableExists($pdo,'ayoo_wallet_topups'))return 0;
+ require_once dirname(__DIR__).'/api/v1/_wallet_paymongo.php';
+ $rows=$pdo->query("SELECT id,checkout_id,amount_cents FROM ayoo_wallet_topups
+   WHERE livemode=0 AND (status IS NULL OR status NOT IN ('paid','failed','cancelled','expired'))
+   ORDER BY id LIMIT 11")->fetchAll(PDO::FETCH_ASSOC);
+ if(count($rows)>10)throw new RuntimeException('Too many pending TEST topups to reset in one batch. Reconcile manually.');
+ $cfg=ayooPaymongoSettings(false);ayooPaymongoAssertConfigured($cfg);
+ $n=0;
+ foreach($rows as $r){
+  $id=(int)$r['id'];$intent=trim((string)$r['checkout_id']);
+  if(!preg_match('/^pi_[A-Za-z0-9]+$/D',$intent))
+    throw new RuntimeException('Topup #'.$id.' has no supported TEST payment intent. Reset blocked.');
+  $uri='/v1/payment_intents/'.rawurlencode($intent);
+  $get=static fn()=>ayooPaymongoApi('GET',$uri,null,$cfg);
+  $json=$get();$a=$json['data']['attributes']??[];
+  if(($json['data']['id']??'')!==$intent || ($a['livemode']??null)!==false
+     ||($a['currency']??'')!=='PHP'||(int)($a['amount']??-1)!==(int)$r['amount_cents'])
+    throw new RuntimeException('TEST provider ID/mode/amount mismatch for topup #'.$id.'. No reset.');
+  $status=(string)($a['status']??'');
+  if($status==='succeeded'){
+    // PayMongo is paid: use the existing verified, idempotent wallet posting.
+    ayooWalletReconcileTopup($pdo,$intent);
+    tcAudit($pdo,$admin,$jobId,'test','reset_paid_topup_verified',['topup_id'=>$id]);
+    $n++;continue;
+  }
+  if(in_array($status,['awaiting_payment_method','awaiting_next_action'],true)){
+    // The Master Admin requested deletion of TEST transactions only.
+    // PayMongo will refuse if payment is already paid/processing.
+    ayooPaymongoApi('POST',$uri.'/cancel',null,$cfg);
+    $verified=$get();$va=$verified['data']['attributes']??[];
+    if(($verified['data']['id']??'')!==$intent || ($va['livemode']??null)!==false
+       ||($va['currency']??'')!=='PHP'
+       ||(int)($va['amount']??-1)!==(int)$r['amount_cents']
+       ||($va['status']??'')!=='cancelled')
+      throw new RuntimeException('Provider cancellation cannot be verified for TEST topup #'.$id.'.');
+    $status='cancelled';
+  }
+  if($status!=='cancelled')
+    throw new RuntimeException('TEST topup #'.$id.' is '.$status.' at PayMongo. Cannot safely reset yet.');
+  $q=$pdo->prepare("UPDATE ayoo_wallet_topups SET status='cancelled'
+      WHERE id=? AND livemode=0 AND checkout_id=? AND amount_cents=? AND payment_id IS NULL
+       AND status NOT IN ('paid','failed','cancelled','expired')");
+  $q->execute([$id,$intent,(int)$r['amount_cents']]);
+  tcAudit($pdo,$admin,$jobId,'test','reset_provider_cancelled_topup',
+      ['topup_id'=>$id,'local_updated'=>$q->rowCount()===1]);
+  $n++;
+ }
+ return $n;
 }
 
 function tcSandboxBackupTables():array {
@@ -314,7 +373,14 @@ function tcSetMaintenance(PDO $pdo, string $value): void
 function tcRunStep(PDO $pdo, array $job): array
 {
     $operation=(string)$job['operation'];$step=(int)$job['current_step']+1;$prefix=(string)$job['backup_prefix'];$affected=0;$message='';
-    if($step===1){tcSetMaintenance($pdo,'1');$message='Maintenance lock enabled; preparing TEST transaction cleanup';
+    if($step===1){
+      tcSetMaintenance($pdo,'1');$message='Verifying TEST PayMongo payments before reset';
+      if($operation==='test'){
+       $affected+=tcBackup($pdo,'ayoo_wallet_topups','all',$prefix);
+       $actor=['id'=>(int)$job['actor_user_id'],'email'=>(string)$job['actor_email']];
+       $affected+=tcResolveTestTopups($pdo,$actor,(string)$job['public_id']);
+       tcSandboxPreflight($pdo);
+      }
     }elseif($step===2){$message='Backing up orders and service requests';$affected+=tcBackup($pdo,'orders',$operation,$prefix);$affected+=tcBackup($pdo,'pabili_requests',$operation,$prefix);$affected+=tcBackup($pdo,'pharmacy_requests',$operation,$prefix);if(tcTableExists($pdo,'order_items'))$affected+=tcBackup($pdo,'order_items',$operation,$prefix,$operation==='test'?'SELECT i.* FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=0':null);
     }elseif($step===3){$message='Backing up wallets, COD and settlements';if($operation==='test'){if(tcTableExists($pdo,'ayoo_wallet_accounts'))$affected+=tcBackup($pdo,'ayoo_wallet_accounts',$operation,$prefix,'SELECT * FROM ayoo_wallet_accounts');if(tcTableExists($pdo,'ayoo_wallet_entries')&&tcTableExists($pdo,'ayoo_wallet_events'))$affected+=tcBackup($pdo,'ayoo_wallet_entries',$operation,$prefix,'SELECT e.* FROM ayoo_wallet_entries e JOIN ayoo_wallet_events v ON v.id=e.event_id WHERE v.livemode=0');if(tcTableExists($pdo,'ayoo_phase6_ledger_lines')&&tcTableExists($pdo,'ayoo_phase6_events'))$affected+=tcBackup($pdo,'ayoo_phase6_ledger_lines',$operation,$prefix,'SELECT l.* FROM ayoo_phase6_ledger_lines l JOIN ayoo_phase6_events e ON e.id=l.event_id WHERE e.livemode=0');}foreach(['ayoo_wallet_accounts','ayoo_wallet_events','ayoo_wallet_entries','ayoo_wallet_topups','ayoo_wallet_withdrawals','ayoo_phase5_cod_allocations','ayoo_phase5_cod_remittances','ayoo_phase5_cod_obligations','ayoo_phase6_settlements','ayoo_phase6_events','ayoo_phase6_ledger_lines','financial_adjustments','vendor_payout_requests','rider_payout_requests','browser_payment_sessions','paymongo_webhook_events'] as $t){if($operation==='test'&&in_array($t,['ayoo_wallet_accounts','ayoo_wallet_entries','ayoo_phase6_ledger_lines'],true))continue;$affected+=tcBackup($pdo,$t,$operation,$prefix);}
         // Every destructive target is snapshotted before step 4 starts.
@@ -408,7 +474,7 @@ try{
         tcPassword($pdo,$admin,(string)($input['password']??''));$operation=(string)($input['operation']??'');$expected='DELETE TEST TRANSACTIONS';
         if($operation!=='test'||!hash_equals($expected,(string)($input['confirmation']??'')))throw new RuntimeException('TEST transaction reset confirmation is invalid.');
         $busy=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_transaction_reset_jobs WHERE status IN ('queued','running')")->fetchColumn();if($busy)throw new RuntimeException('Another transaction reset is already running.');
-        tcSandboxPreflight($pdo);
+        tcSandboxPreflight($pdo,true);
         $id=bin2hex(random_bytes(16));$prefix='ayoo_bak_'.gmdate('ymd_His').'_'.substr($id,0,8).'_';$previous=adminSetting($pdo,'maintenance_mode','0');
         $q=$pdo->prepare('INSERT INTO ayoo_transaction_reset_jobs(public_id,operation,actor_user_id,actor_email,previous_maintenance,backup_prefix) VALUES(?,?,?,?,?,?)');$q->execute([$id,$operation,(int)$admin['id'],(string)$admin['email'],$previous,$prefix]);tcAudit($pdo,$admin,$id,$operation,'reset_queued',['backup_prefix'=>$prefix]);adminAudit($pdo,(int)$admin['id'],'transactions.reset_queued','system',0,['job'=>$id,'operation'=>$operation]);tcJson(['success'=>true,'job_id'=>$id]);
     }
