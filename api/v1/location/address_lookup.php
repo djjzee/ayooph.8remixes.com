@@ -20,6 +20,14 @@ if(($_SERVER['REQUEST_METHOD']??'')!=='GET')ayooAddressReply(405,['ok'=>false,'e
 $mode=(string)($_GET['mode']??'autocomplete');
 if(!in_array($mode,['autocomplete','search','reverse'],true))ayooAddressReply(422,['ok'=>false,'error'=>'invalid_mode']);
 $apiKey=trim((string)ayooEnv('GEOAPIFY_API_KEY',''));
+// For shared hosting where PHP environment variables are unavailable, create this
+// LOCAL, UNTRACKED PHP file on the server: <?php return 'YOUR_GEOAPIFY_KEY';
+// It must never be committed to GitHub. Direct web requests output no secret.
+$localKeyFile=dirname(__DIR__,3).'/config/geoapify.local.php';
+if($apiKey===''&&is_file($localKeyFile)){
+    $localKey=require $localKeyFile;
+    if(is_string($localKey))$apiKey=trim($localKey);
+}
 if($apiKey==='')ayooAddressReply(503,['ok'=>false,'error'=>'geoapify_not_configured','message'=>'Address search is not configured yet; select the exact location on the map.']);
 $params=['format'=>'json','limit'=>'5','lang'=>'en','apiKey'=>$apiKey];
 if($mode==='reverse'){
@@ -29,7 +37,7 @@ if($mode==='reverse'){
     $params['lat']=(string)$lat;$params['lon']=(string)$lng;
 }else{
     $query=trim((string)($_GET['text']??''));
-    if(mb_strlen($query)<3||mb_strlen($query)>140)ayooAddressReply(422,['ok'=>false,'error'=>'invalid_query']);
+    if(strlen($query)<3||strlen($query)>280)ayooAddressReply(422,['ok'=>false,'error'=>'invalid_query']);
     $params['text']=$query;$params['filter']='countrycode:ph';
     $lat=filter_var($_GET['lat']??null,FILTER_VALIDATE_FLOAT);$lng=filter_var($_GET['lng']??null,FILTER_VALIDATE_FLOAT);
     if($lat!==false&&$lng!==false&&$lat>=4&&$lat<=22&&$lng>=116&&$lng<=127)
