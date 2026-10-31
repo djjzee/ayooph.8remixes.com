@@ -12,13 +12,13 @@
   const paymentMeta = {
     wallet:{label:'AYOO Pay',short:'AYOO Pay',description:'Pay from your AYOO Pay balance. No transaction fee.',icon:null},
     cod:{label:'Cash on Delivery',short:'COD',description:'Bayad sa rider pagdating ng order.',icon:null},
-    qrph:{label:'QR Ph',short:'QR Ph',description:'Scan using a participating bank or e-wallet app.',icon:'/assets/payments/qrph.svg?v=7.1'},
-    gcash:{label:'GCash',short:'GCash',description:'Authorize securely using GCash.',icon:'/assets/payments/gcash.svg'},
-    maya:{label:'Maya',short:'Maya',description:'Authorize securely using Maya.',icon:'/assets/payments/maya.svg'},
-    shopeepay:{label:'ShopeePay',short:'ShopeePay',description:'Authorize securely using ShopeePay.',icon:'/assets/payments/shopeepay.svg'},
-    card:{label:'Visa & Mastercard',short:'Card',description:'Credit, debit or prepaid Visa / Mastercard.',icon:'/assets/payments/cards.svg'},
-    bpi:{label:'BPI Online',short:'BPI',description:'Pay from your BPI online banking account.',icon:'/assets/payments/bpi.svg'},
-    ubp:{label:'UnionBank Online',short:'UnionBank',description:'Pay from your UnionBank online banking account.',icon:'/assets/payments/ubp.svg?v=7.1'}
+    qrph:{label:'QR Ph',short:'QR Ph',description:'Scan using a participating bank or e-wallet app.',icon:'/assets/payments/qrph.svg?v=logo-fit-20261031'},
+    gcash:{label:'GCash',short:'GCash',description:'Authorize securely using GCash.',icon:'/assets/payments/gcash.svg?v=logo-fit-20261031'},
+    maya:{label:'Maya',short:'Maya',description:'Authorize securely using Maya.',icon:'/assets/payments/maya.svg?v=logo-fit-20261031'},
+    shopeepay:{label:'ShopeePay',short:'ShopeePay',description:'Authorize securely using ShopeePay.',icon:'/assets/payments/shopeepay.svg?v=logo-fit-20261031'},
+    card:{label:'Visa & Mastercard',short:'Card',description:'Credit, debit or prepaid Visa / Mastercard.',icon:'/assets/payments/cards.svg?v=logo-fit-20261031'},
+    bpi:{label:'BPI Online',short:'BPI',description:'Pay from your BPI online banking account.',icon:'/assets/payments/bpi.svg?v=logo-fit-20261031'},
+    ubp:{label:'UnionBank Online',short:'UnionBank',description:'Pay from your UnionBank online banking account.',icon:'/assets/payments/ubp.svg?v=logo-fit-20261031'}
   };
 
   const state = {
