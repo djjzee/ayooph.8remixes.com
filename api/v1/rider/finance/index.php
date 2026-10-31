@@ -95,5 +95,31 @@ try{
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$amount=(float)$row['amount'];$offsets['total']+=$amount;$day=substr((string)($row['reviewed_at_utc']??''),0,10);if($day===gmdate('Y-m-d'))$offsets['today']+=$amount;if($day>=gmdate('Y-m-d',strtotime('monday this week')))$offsets['week']+=$amount;if(substr($day,0,7)===gmdate('Y-m'))$offsets['month']+=$amount;if(preg_match('/^EARN-(order|pabili|pharmacy)-(\d+)$/',(string)$row['transaction_reference'],$m))$offsetByDelivery[$m[1].':'.$m[2]]=$amount;}
  foreach($deliveries as &$delivery){$applied=(float)($offsetByDelivery[$delivery['service'].':'.$delivery['id']]??0);$delivery['earnings_applied_to_cod']=$applied;$delivery['withdrawable_earning']=max(0.0,(float)$delivery['delivery_fee']-$applied);}unset($delivery);
 }catch(Throwable $error){$financeLog('earnings-offset-breakdown',$error);foreach($deliveries as &$delivery){$delivery['earnings_applied_to_cod']=0.0;$delivery['withdrawable_earning']=(float)$delivery['delivery_fee'];}unset($delivery);}
+// A delivered COD rider already holds the ride earning in physical cash.
+// This display-only figure is NOT an extra GCash cashout entitlement.
+$codRetained=['today'=>0.0,'week'=>0.0,'month'=>0.0,'total'=>0.0];
+foreach([
+ ['orders','updated_at',$moneyOrder,$visibleOrder],
+ ['pabili_requests','delivered_at',$moneyPabili,$visiblePabili],
+ ['pharmacy_requests','delivered_at',$moneyPharmacy,$visiblePharmacy]
+] as [$table,$date,$financialScope,$trashScope]){
+ try{
+   $q=$pdo->prepare("SELECT
+    COALESCE(SUM(CASE WHEN DATE($date)=CURDATE() THEN LEAST(GREATEST(total,0),GREATEST(rider_earning,0)) ELSE 0 END),0) today,
+    COALESCE(SUM(CASE WHEN DATE($date)>=DATE_SUB(CURDATE(),INTERVAL WEEKDAY(CURDATE()) DAY) THEN LEAST(GREATEST(total,0),GREATEST(rider_earning,0)) ELSE 0 END),0) week,
+    COALESCE(SUM(CASE WHEN YEAR($date)=YEAR(CURDATE()) AND MONTH($date)=MONTH(CURDATE()) THEN LEAST(GREATEST(total,0),GREATEST(rider_earning,0)) ELSE 0 END),0) month,
+    COALESCE(SUM(LEAST(GREATEST(total,0),GREATEST(rider_earning,0))),0) total
+    FROM $table WHERE rider_id=? AND status='delivered' AND payment_method='cod'
+      AND $financialScope AND $trashScope");
+   $q->execute([$riderId]);$r=$q->fetch(PDO::FETCH_ASSOC)?:[];
+   foreach($codRetained as $period=>$_)$codRetained[$period]+=(float)($r[$period]??0);
+ }catch(Throwable $error){$financeLog('cod-retained-'.$table,$error);}
+}
+// Legacy confirmed "earnings_offset" records may overlap COD earnings already
+// held in cash. Conservatively show the larger, not a duplicated sum.
+// Cashout still uses the authoritative, separately cleared payout_available.
+foreach($offsets as $period=>$previous)
+ $offsets[$period]=max($previous,$codRetained[$period]);
+
 ayooJson(['success'=>true,'data'=>['summary'=>[
  'today_earnings'=>$grossToday,'week_earnings'=>$grossWeek,'month_earnings'=>$grossMonth,'total_earnings'=>$grossTotal,'today_earnings_applied_to_cod'=>$offsets['today'],'week_earnings_applied_to_cod'=>$offsets['week'],'month_earnings_applied_to_cod'=>$offsets['month'],'total_earnings_applied_to_cod'=>$offsets['total'],'today_withdrawable_earnings'=>max(0.0,$grossToday-$offsets['today']),'week_withdrawable_earnings'=>max(0.0,$grossWeek-$offsets['week']),'month_withdrawable_earnings'=>max(0.0,$grossMonth-$offsets['month']),'total_withdrawable_earnings'=>max(0.0,$grossTotal-$offsets['total']),'total_deliveries'=>(int)($o['total_deliveries']??0)+(int)($p['total_deliveries']??0)+(int)($ph['total_deliveries']??0),'rider_rating'=>$riderRating,'rating_count'=>$ratingCount,'accepted_jobs'=>$accepted,'declined_jobs'=>$declined,'cancelled_jobs'=>$cancelled,'acceptance_rate'=>$rate,'cod_collected'=>$cod,'cod_remitted'=>$confirmed,'cod_pending'=>$pending,'cash_on_hand'=>$cash,'requestable_remittance'=>$requestable,'phase6_settlement'=>$phase6,'payout_available'=>(float)$payoutBalance['available'],'payout_paid'=>(float)$payoutBalance['paid'],'payout_reserved'=>(float)$payoutBalance['reserved'],'minimum_payout'=>$minimumPayout, 'phase5_cod'=>$phase5Cod], 'gcash_name'=>$gcash['gcash_name']!==null?(string)$gcash['gcash_name']:null,'gcash_number'=>$gcash['gcash_number']!==null?(string)$gcash['gcash_number']:null,'deliveries'=>$deliveries,'remittances'=>$rem,'payouts'=>$payouts]]);
