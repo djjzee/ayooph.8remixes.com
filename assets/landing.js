@@ -512,7 +512,11 @@
         const img=isWebp(item.image_url)?item.image_url:serviceMeta.food.icon;
         const lineKey=esc(String(item.line_key||item.product_id));html+='<div class="cart-item"><img src="'+esc(img)+'" alt=""><div class="cart-item-copy"><b>'+esc(item.name)+'</b>'+(item.configuration_summary?'<small>'+esc(item.configuration_summary)+'</small>':'')+'<small>'+money(item.price)+' each</small><button type="button" data-cart-remove="'+lineKey+'">Remove</button></div><div class="qty-stepper"><button type="button" data-cart-minus="'+lineKey+'">−</button><b>'+Number(item.quantity)+'</b><button type="button" data-cart-plus="'+lineKey+'">+</button></div><strong>'+money(Number(item.price)*Number(item.quantity))+'</strong></div>';
       });
-      if(q)html+=(q.long_distance?'<p class="cart-note"><strong>Long-distance delivery.</strong> The shown fee already includes the rider return allowance.</p>':'')+'<div class="cart-store-total"><span>Store subtotal '+money(q.subtotal)+'</span><span>Delivery '+money(q.delivery_fee)+'</span><b>'+money(q.total)+'</b></div>';
+      if(q){
+        const fee=Math.max(0,Math.round((Number(q.purchase_subtotal??q.subtotal)-Number(q.subtotal))*100)/100);
+        html+=(q.long_distance?'<p class="cart-note"><strong>Long-distance delivery.</strong> The shown fee already includes the rider return allowance.</p>':'')+
+          '<div class="cart-store-total"><span>Items '+money(q.subtotal)+'</span><span>Service fee '+money(fee)+'</span><span>Delivery '+money(q.delivery_fee)+'</span><b>'+money(q.total)+'</b></div>';
+      }
       html+='</section>';
     });
     root.innerHTML=html;
@@ -528,7 +532,9 @@
     }else if(state.cartQuote?.error){
       totalHtml='<div class="cart-error">'+esc(state.cartQuote.error)+'</div>';
     }else if(state.cartQuote){
-      totalHtml='<div class="cart-summary"><div><span>Items</span><b>'+money(state.cartQuote.subtotal)+'</b></div><div><span>Delivery'+(state.cartQuote.store_count>1?' ('+state.cartQuote.store_count+' stores)':'')+'</span><b>'+money(state.cartQuote.delivery_fee)+'</b></div><div><span>Discounts</span><b>−'+money(state.cartQuote.discount_amount||0)+'</b></div><div class="cart-grand"><span>Total</span><b>'+money(state.cartQuote.total)+'</b></div></div><button class="cart-checkout-btn" id="placeOrderBtn" type="button">Place order</button>';
+      const items=Number(state.cartQuote.merchandise_subtotal??(state.cartQuote.stores||[]).reduce((sum,store)=>sum+Number(store.subtotal||0),0));
+      const fee=Math.max(0,Math.round((Number(state.cartQuote.subtotal)-items)*100)/100);
+      totalHtml='<div class="cart-summary"><div><span>Items</span><b>'+money(items)+'</b></div><div><span>Service fee</span><b>'+money(fee)+'</b></div><div><span>Delivery'+(state.cartQuote.store_count>1?' ('+state.cartQuote.store_count+' stores)':'')+'</span><b>'+money(state.cartQuote.delivery_fee)+'</b></div><div><span>Discounts</span><b>−'+money(state.cartQuote.discount_amount||0)+'</b></div><div class="cart-grand"><span>Total</span><b>'+money(state.cartQuote.total)+'</b></div></div><button class="cart-checkout-btn" id="placeOrderBtn" type="button">Place order</button>';
     }else{
       totalHtml='<div class="cart-summary"><div class="cart-grand"><span>Items subtotal</span><b>'+money(localCartSubtotal())+'</b></div></div>';
     }
@@ -554,31 +560,29 @@
     const data=await AyooCustomerAuth.current();return data?.user||null;
   }
 
-  let spPreference=sessionStorage.getItem('ayoo_sp_preference')||'ask_first';
-  let spPriceLimitPct=sessionStorage.getItem('ayoo_sp_price_limit_pct');
-  let spAlternatives={};try{spAlternatives=JSON.parse(sessionStorage.getItem('ayoo_sp_alternatives')||'{}');}catch(_){}
-  let spRequestHash=sessionStorage.getItem('ayoo_sp_checkout_hash')||'',spRequestKey=sessionStorage.getItem('ayoo_sp_checkout_key')||'';
+  // The invisible price-approval setting must not retain an old 20% permission.
+  let spRequestHash=sessionStorage.getItem('ayoo_sp_checkout_hash')||'';
+  let spRequestKey=sessionStorage.getItem('ayoo_sp_checkout_key')||'';
   function spCheckoutData(){
-    const alternatives=spAlternatives;
-    const defaultLimit=Number(state.cartQuote?.smart_pabili_default_price_increase_limit_pct??20);if(spPriceLimitPct===null)spPriceLimitPct=String(defaultLimit);
-    const input={items:cartPayload(),address:state.address,lat:state.lat,lng:state.lng,payment:state.selectedPayment,preference:spPreference,price_increase_limit_pct:Number(spPriceLimitPct),alternatives};
-    const hash=JSON.stringify(input);if(hash!==spRequestHash){spRequestHash=hash;spRequestKey=crypto.randomUUID();sessionStorage.setItem('ayoo_sp_checkout_hash',hash);sessionStorage.setItem('ayoo_sp_checkout_key',spRequestKey);}
-    return {request_key:spRequestKey,replacement_preference:spPreference,price_increase_limit_pct:Number(spPriceLimitPct),preapproved_alternatives:alternatives};
+    const input={items:cartPayload(),address:state.address,lat:state.lat,lng:state.lng,payment:state.selectedPayment,preference:'ask_first',price_increase_limit_pct:0,alternatives:{}};
+    const hash=JSON.stringify(input);
+    if(hash!==spRequestHash){spRequestHash=hash;spRequestKey=ayooCheckoutUuid();sessionStorage.setItem('ayoo_sp_checkout_hash',hash);sessionStorage.setItem('ayoo_sp_checkout_key',spRequestKey);}
+    return {request_key:spRequestKey,replacement_preference:'ask_first',price_increase_limit_pct:0,preapproved_alternatives:{}};
   }
-  document.addEventListener('change',e=>{if(e.target.id==='spPreference'){spPreference=e.target.value;sessionStorage.setItem('ayoo_sp_preference',spPreference);const fields=document.getElementById('spAlternatives');if(fields)fields.hidden=spPreference!=='preapproved';}if(e.target.id==='spPriceLimit'){spPriceLimitPct=e.target.value;sessionStorage.setItem('ayoo_sp_price_limit_pct',spPriceLimitPct);const value=document.getElementById('spApprovalCeiling');if(value){const estimated=Number(value.dataset.estimated||0);value.textContent=money(estimated*(1+Number(spPriceLimitPct)/100));}}});
-  document.addEventListener('input',e=>{const row=e.target.closest('[data-sp-alt-product]');if(!row)return;const name=row.querySelector('[data-sp-alt-name]').value.trim(),quantity=Number(row.querySelector('[data-sp-alt-qty]').value),max_total=Number(row.querySelector('[data-sp-alt-max]').value);if(name&&quantity>0&&max_total>0)spAlternatives[row.dataset.spAltProduct]={name,quantity,max_total};else delete spAlternatives[row.dataset.spAltProduct];sessionStorage.setItem('ayoo_sp_alternatives',JSON.stringify(spAlternatives));});
-  function spCheckoutHtml(){const stores=state.cartQuote?.stores||[];if(!stores.some(s=>s.fulfillment_mode==='smart_pabili'))return '';
-    const assisted=stores.filter(s=>s.fulfillment_mode==='smart_pabili'),estimated=assisted.reduce((n,s)=>n+Number(s.subtotal||0),0),defaultLimit=Number(state.cartQuote?.smart_pabili_default_price_increase_limit_pct??20);if(spPriceLimitPct===null)spPriceLimitPct=String(defaultLimit);const limit=Number(spPriceLimitPct);
-    return '<section class="checkout-summary">'+(stores.some(s=>s.catalog_test)?'<p><strong>TEST ORDER — store QR payment is simulated. No real merchant is paid.</strong></p>':stores.some(s=>s.sandbox)?'<p><strong>PAYMONGO TEST ONLY — no real merchant payment or goods. Use the published PHP25 TEST QR.</strong></p>':'')+'<h3>AYOO Assisted Purchase</h3><p><strong>Estimated prices only.</strong> The official store receipt determines the final item cost. Your approval limit is not an AYOO charge or markup. If the actual cost is lower, the unused amount is returned to AYOO Pay; if it is higher than your limit, the rider must request your approval before buying.</p><p>Choose E-wallet, AYOO Pay with sufficient balance, or COD when available for your verified account.</p>'+assisted.map(s=>'<p>'+esc(s.store_name)+' · estimated items '+money(s.subtotal)+' · purchase handling '+money(s.purchase_handling_fee||0)+' · delivery '+money(s.delivery_fee)+'</p>'+(s.items||[]).map(i=>'<p>'+esc(i.item_name)+' × '+Number(i.quantity)+' '+esc(i.configuration_summary||'')+' · estimated '+money(i.line_total)+'</p>').join('')).join('')+'<label>Allow price increase up to <select id="spPriceLimit">'+[0,10,20,30,50].map(n=>'<option value="'+n+'" '+(n===limit?'selected':'')+'>'+n+'%</option>').join('')+'</select></label><p>Maximum pre-approved merchandise: <strong id="spApprovalCeiling" data-estimated="'+estimated+'">'+money(estimated*(1+limit/100))+'</strong>. This ceiling is not added automatically.</p><label>If an item is unavailable <select id="spPreference"><option value="ask_first" '+(spPreference==='ask_first'?'selected':'')+'>Ask me before changing anything</option><option value="remove_unavailable" '+(spPreference==='remove_unavailable'?'selected':'')+'>Remove the unavailable item and continue</option><option value="preapproved" '+(spPreference==='preapproved'?'selected':'')+'>Use only my exact pre-approved alternative</option></select></label><div id="spAlternatives" '+(spPreference==='preapproved'?'':'hidden')+'>'+stores.flatMap(s=>s.items||[]).map(i=>'<fieldset data-sp-alt-product="'+Number(i.product_id)+'"><legend>Alternative for '+esc(i.item_name)+'</legend><label>Exact replacement name <input data-sp-alt-name maxlength="180" value="'+esc(spAlternatives[i.product_id]?.name||'')+'"></label><label>Maximum quantity <input data-sp-alt-qty type="number" min="1" max="99" value="'+Number(spAlternatives[i.product_id]?.quantity||1)+'"></label><label>Maximum replacement line total (₱) <input data-sp-alt-max type="number" min="0.01" step="0.01" value="'+esc(spAlternatives[i.product_id]?.max_total||'')+'"></label></fieldset>').join('')+'</div></section>';
+  function spCheckoutHtml(){
+    if(!(state.cartQuote?.stores||[]).some(s=>s.fulfillment_mode==='smart_pabili'))return '';
+    return '<details class="checkout-pricing-info"><summary title="About estimated prices" aria-label="About estimated prices">ⓘ</summary><p><strong>Estimated prices only.</strong> The official store receipt determines the final item cost. Your approval limit is not an AYOO charge or markup. If the actual cost is lower, the unused amount is returned to AYOO Pay; if it is higher than your limit, the rider must request your approval before buying.</p></details>';
   }
   function checkoutSummaryHtml(){
     const q=state.cartQuote;if(!q)return '';
-    const lines=(q.stores||[]).map(s=>{const purchaseSubtotal=Number(s.purchase_subtotal??s.subtotal);return '<div class="checkout-store-row"><div><b>'+esc(s.store_name)+'</b><small>'+money(purchaseSubtotal)+' items + '+money(s.delivery_fee)+' delivery · '+esc(s.distance_km)+' km road'+(s.long_distance?' · includes rider return allowance':'')+'</small></div><strong>'+money(s.total)+'</strong></div>';}).join('');
-    return fulfillmentSummary()+spCheckoutHtml()+'<div class="checkout-summary">'+lines+
-      '<div class="checkout-store-row"><span>Food subtotal</span><strong>'+money(q.subtotal)+'</strong></div>'+
-      '<div class="checkout-store-row"><span>Delivery fees</span><strong>'+money(q.delivery_fee)+'</strong></div>'+
+    const items=Number(q.merchandise_subtotal??(q.stores||[]).reduce((sum,store)=>sum+Number(store.subtotal||0),0));
+    const fee=Math.max(0,Math.round((Number(q.subtotal)-items)*100)/100);
+    return fulfillmentSummary()+'<div class="checkout-summary">'+
+      '<div class="checkout-store-row"><span>Items</span><strong>'+money(items)+'</strong></div>'+
+      '<div class="checkout-store-row"><span>Service fee</span><strong>'+money(fee)+'</strong></div>'+
+      '<div class="checkout-store-row"><span>Delivery</span><strong>'+money(q.delivery_fee)+'</strong></div>'+
       '<div class="checkout-store-row"><span>Discounts</span><strong>−'+money(q.discount_amount||0)+'</strong></div>'+
-      '<div class="checkout-grand"><span>Total amount to pay</span><b>'+money(q.total)+'</b></div></div>';
+      '<div class="checkout-grand"><span>Total</span><b>'+money(q.total)+'</b></div></div>';
   }
 
   const walletLink=document.getElementById('customerWallet');
@@ -605,7 +609,8 @@
 
   function paymentIconHtml(method){
     const meta=paymentMeta[method]||paymentMeta.cod;
-    return meta.icon?'<span class="payment-brand"><img src="'+esc(meta.icon)+'" alt=""></span>':'<span class="payment-brand cod-brand">₱</span>';
+    return meta.icon?'<span class="payment-brand"><img src="'+esc(meta.icon)+'" alt=""></span>':
+      '<span class="payment-brand cod-brand">'+(method==='wallet'?'AY':'₱')+'</span>';
   }
 
   async function renderPaymentStep(){
@@ -632,14 +637,13 @@
     const methods=shopping?(secureShopping?(sandboxShopping?['wallet','cod','qrph','gcash','maya','shopeepay','card','bpi','ubp']:['wallet','qrph','gcash','maya','shopeepay','card','bpi','ubp']):['wallet','cod']):['wallet','cod','qrph','gcash','maya','shopeepay','card','bpi','ubp'];
     if(!methods.includes(state.selectedPayment)||(state.selectedPayment==='wallet'&&walletInsufficient)||(state.selectedPayment==='cod'&&!codAvailable))state.selectedPayment=methods.find(method=>(method!=='wallet'||!walletInsufficient)&&(method!=='cod'||codAvailable))||'';
     const options=methods.map(method=>{
-      const meta=paymentMeta[method];
-      const checked=state.selectedPayment===method;
-      const locked=method==='cod'&&!codAvailable;
-      if(method==='wallet'&&walletInsufficient)return '<div class="payment-option locked" aria-disabled="true">'+paymentIconHtml(method)+'<div><b>AYOO Pay · '+money(walletBalance)+'</b><small>Insufficient balance. Add funds or choose another payment method.</small></div></div>';
-      if(locked)return '<button type="button" class="payment-option locked" data-cod-locked="1" aria-label="Cash on Delivery locked. Open account verification.">'+paymentIconHtml(method)+'<div><b>'+esc(meta.label)+' · Locked</b><small>'+esc(paymentPolicyMessage)+' Tap to open Account Verification.</small></div><em></em></button>';
-      return '<label class="payment-option '+(checked?'selected ':'')+'"><input type="radio" name="payment" value="'+method+'" '+(checked?'checked':'')+'>'+paymentIconHtml(method)+'<div><b>'+esc(meta.label)+'</b><small>'+esc(meta.description)+'</small></div><em>'+ (checked?'✓':'') +'</em></label>';
+      const meta=paymentMeta[method],checked=state.selectedPayment===method,locked=method==='cod'&&!codAvailable;
+      if(method==='wallet'&&walletInsufficient)return '<div class="payment-option locked" role="img" aria-label="AYOO Pay: insufficient balance" title="AYOO Pay: insufficient balance">'+paymentIconHtml(method)+'</div>';
+      if(locked)return '<button type="button" class="payment-option locked" data-cod-locked="1" aria-label="Cash on Delivery locked. Open account verification." title="Cash on Delivery: '+esc(paymentPolicyMessage)+'">'+paymentIconHtml(method)+'</button>';
+      return '<label class="payment-option '+(checked?'selected ':'')+'" title="'+esc(meta.label)+'"><input type="radio" name="payment" aria-label="'+esc(meta.label)+'" value="'+method+'" '+(checked?'checked':'')+'>'+paymentIconHtml(method)+'<em aria-hidden="true">'+(checked?'✓':'')+'</em></label>';
     }).join('');
-    $('#checkoutContent').innerHTML='<div class="checkout-head"><span>CHECKOUT</span><h2 id="checkoutTitle">Payment</h2><p>'+esc(state.address)+'</p></div>'+multiStoreNotice(q?.store_count||cartStoreCount())+checkoutSummaryHtml()+((q?.stores||[]).some(store=>store.catalog_test)?'<p class="payment-security-note">TEST order. E-wallet uses PayMongo TEST payments. Store QR payment is simulated.</p>':'')+(!codAvailable?'<p class="payment-security-note">'+esc(paymentPolicyMessage)+'</p>':'')+'<div class="payment-options payment-grid">'+options+'</div><p class="payment-security-note">Pay securely with your selected method. AYOO never stores your card number or CVC.</p><button class="checkout-primary" id="checkoutNext" type="button">Continue</button>';
+    const testOrder=(q?.stores||[]).some(store=>store.catalog_test||store.sandbox);
+    $('#checkoutContent').innerHTML='<div class="checkout-head"><span>CHECKOUT</span><div class="checkout-title-row"><h2 id="checkoutTitle">Payment</h2>'+spCheckoutHtml()+(testOrder?'<span class="checkout-test-badge" title="Test order — no live merchant payment">TEST MODE</span>':'')+'</div></div>'+multiStoreNotice(q?.store_count||cartStoreCount())+checkoutSummaryHtml()+'<div class="payment-options payment-grid" aria-label="Select payment method">'+options+'</div><button class="checkout-primary" id="checkoutNext" type="button">Continue</button>';
     $$('input[name="payment"]',$('#checkoutContent')).forEach(input=>input.onchange=()=>{
       if(state.selectedPayment!==input.value)state.phase3CheckoutKey=ayooCheckoutUuid();
       state.selectedPayment=input.value;
