@@ -4,9 +4,29 @@ require_once dirname(__DIR__,2).'/_bootstrap.php';
 require_once dirname(__DIR__,2).'/_wallet_paymongo.php';
 require_once dirname(__DIR__,2).'/_smart_pabili_order_gcash.php';
 
-if(($_SERVER['REQUEST_METHOD']??'')!=='POST')ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);
+$method=(string)($_SERVER['REQUEST_METHOD']??'');
+if(!in_array($method,['GET','POST'],true))ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);
 $pdo=ayooDb();$customer=ayooAuthUser($pdo);
 if(($customer['role']??'')!=='customer')ayooJson(['success'=>false,'message'=>'Customer account required.'],403);
+if($method==='GET'){
+    // Read-only capability query so production customers never see an
+    // unavailable TEST-payment button.
+    if(!ayooSpOrderGcashEnabled())ayooJson(['success'=>true,'data'=>['enabled'=>false]]);
+    $id=(int)($_GET['order_id']??0);
+    $q=$pdo->prepare("SELECT o.status,o.payment_method,o.financial_livemode,
+                        s.execution_mode,s.final_total_cents,s.collected_cents,
+                        s.refunded_cents,s.settled_at_utc
+            FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id
+            WHERE o.id=? AND o.customer_id=? AND o.financial_livemode=0");
+    $q->execute([$id,(int)$customer['id']]);$o=$q->fetch(PDO::FETCH_ASSOC);
+    $enabled=$o && ($o['payment_method']??'')==='cod'
+        && ($o['execution_mode']??'')==='secure_v3'
+        && in_array($o['status'],['picked_up','on_the_way'],true)
+        && $o['settled_at_utc']===null && $o['final_total_cents']!==null
+        && (int)$o['final_total_cents']
+             -((int)$o['collected_cents']-(int)$o['refunded_cents'])>=100;
+    ayooJson(['success'=>true,'data'=>['enabled'=>(bool)$enabled]]);
+}
 if(!ayooSpOrderGcashEnabled())ayooJson(['success'=>false,'message'=>'Order-linked GCash TEST pilot is not active.'],503);
 $input=ayooInput();
 $id=(int)($input['order_id']??0);
