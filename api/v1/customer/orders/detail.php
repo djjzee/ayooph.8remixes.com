@@ -27,14 +27,17 @@ foreach($itemsStmt->fetchAll() as $i){
  $items[]=array_merge(['product_id'=>$i['product_id']!==null?(int)$i['product_id']:null,'name'=>(string)$i['item_name'],'unit_price'=>(float)$i['unit_price'],'quantity'=>(int)$i['quantity'],'line_total'=>(float)$i['line_total'],'image_url'=>$i['image_url']!==null?(string)$i['image_url']:null,'available'=>$available],ayooCatalogOrderItemPayload($i));
 }
 $reviewStmt=$pdo->prepare('SELECT rating,comment,created_at FROM order_reviews WHERE order_id=? LIMIT 1');$reviewStmt->execute([(int)$o['id']]);$review=$reviewStmt->fetch();
-$persistedFee=null;
+$persistedFee=null;$actualStore=null;
 if(($o['fulfillment_mode']??'')==='smart_pabili' && ayooSpIsOrder($pdo,(int)$o['id'])){
-    $feeQuery=$pdo->prepare('SELECT handling_cents FROM ayoo_sp_orders WHERE order_id=?');
+    $feeQuery=$pdo->prepare('SELECT handling_cents,actual_cents FROM ayoo_sp_orders WHERE order_id=?');
     $feeQuery->execute([(int)$o['id']]);
-    $fee=$feeQuery->fetchColumn();
-    if($fee!==false)$persistedFee=(int)$fee;
+    $saved=$feeQuery->fetch(PDO::FETCH_ASSOC);
+    if($saved){
+        $persistedFee=$saved['handling_cents']===null?null:(int)$saved['handling_cents'];
+        $actualStore=$saved['actual_cents']===null?null:(int)$saved['actual_cents'];
+    }
 }
-$pricing=ayooOrderPricingBreakdown($o,$persistedFee);
+$pricing=ayooOrderPricingBreakdown($o,$persistedFee,$actualStore);
 $receipt=ayooOrderReceipt($pdo,(int)$o['id']);
 $receiptStatus=$receipt?(string)$receipt['status']:((string)$o['status']==='delivered'?'waiting':null);
 $issues=$pdo->prepare('SELECT id,category,message,status,created_at FROM order_issues WHERE order_id=? AND customer_id=? ORDER BY id DESC LIMIT 10');$issues->execute([(int)$o['id'],(int)$user['id']]);
@@ -54,6 +57,8 @@ $label=$dispatch&&$dispatch['state']==='queued'?'Rider reserved — completing a
 ayooJson(['success'=>true,'data'=>[
  'order'=>['order_no'=>(string)$o['order_no'],'display_order_no'=>ayooOrderDisplayNumber($pdo,(int)$o['id']),'store_name'=>(string)$o['store_name'],'status'=>(string)$o['status'],'status_label'=>ayooSpStatusLabel($pdo,(int)$o['id'])??$label,'rider_id'=>$o['rider_id']!==null?(int)$o['rider_id']:null,'dispatch_state'=>$dispatch['state']??null,'rider_completing_previous_delivery'=>($dispatch['state']??null)==='queued','estimated_pickup_seconds'=>isset($dispatch['pickup_eta_seconds'])?(int)$dispatch['pickup_eta_seconds']:null,'tracking_available'=>(string)($o['fulfillment_method']??'delivery')==='delivery'&&$o['rider_id']!==null&&in_array((string)$o['status'],['rider_assigned','picked_up','on_the_way'],true),'payment_method'=>(string)$o['payment_method'],'payment_status'=>(string)$o['payment_status'],'subtotal'=>(float)$o['subtotal'],'delivery_fee'=>(float)$o['delivery_fee'],'tip_amount'=>(float)($o['tip_amount']??0),'total'=>(float)$o['total'],
     'service_fee'=>$pricing['service_fee_cents']/100,
+    'store_price_adjustment'=>$pricing['store_adjustment_cents']/100,
+    'actual_store_cost'=>$pricing['actual_store_recorded']?$pricing['actual_store_cents']/100:null,
     'discount_amount'=>$pricing['discount_cents']/100,
     'pricing_difference'=>$pricing['difference_cents']/100,
     'pricing_reconciled'=>$pricing['reconciled'],
