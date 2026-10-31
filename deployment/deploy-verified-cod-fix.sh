@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AYOO controlled deployment: reviewed Rider fixes, Admin dashboard, and guarded TEST-only COD earnings.
+# AYOO controlled deployment: reviewed Rider fixes, Admin dashboard, and guarded TEST-only COD earnings and read-only TEST simulation preview.
 # Launch from cPanel Git Version Control via repository-root .cpanel.yml.
 set -Eeuo pipefail
 umask 077
@@ -12,6 +12,7 @@ FILES=(
   "api/v1/_smart_dispatch.php"
   "admin/_financial_allocation.php"
   "admin/_financial_flow.php"
+  "admin/_test_earnings_preview.php"
   "admin/index.php"
   "api/v1/_smart_pabili_cod_readiness.php"
   "api/v1/_smart_pabili_v3_proofs.php"
@@ -61,16 +62,21 @@ fi
 # production changes must be reviewed and reconciled before deploying.
 for rel in "admin/_financial_flow.php" "admin/index.php"; do
   expected_previous=""
+  expected_recent=""
   case "$rel" in
-    "admin/_financial_flow.php") expected_old="41c70d3da2df375bc4694b579aab2ee0354dcea1" ;;
+    "admin/_financial_flow.php")
+      expected_old="41c70d3da2df375bc4694b579aab2ee0354dcea1"
+      expected_recent="1f26ba87782d825b6f2fc5cb6b7975a9a2f45dc3"
+      ;;
     "admin/index.php")
       expected_old="dc5031a958539a2fb69b868a83470dce14845779"
       expected_previous="92160fc6a413abfee0fac31090925fb4a0213272"
+      expected_recent="0c8beed91f35205e65e1a3e13d82dba5b71d9634"
       ;;
   esac
   livehash="$(git hash-object "$LIVE/$rel")"
   wantedhash="$(git hash-object "$SOURCE/$rel")"
-  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$wantedhash" ]]; then
+  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$expected_recent" && "$livehash" != "$wantedhash" ]]; then
     echo "ERROR: Live $rel differs from reviewed GitHub baseline. Nothing deployed."
     echo "Actual Git blob hash: $livehash"
     exit 1
@@ -109,6 +115,14 @@ if [[ -f "$LIVE/api/v1/_smart_pabili_cod_readiness.php" ]]; then
   fi
 fi
 
+if [[ -f "$LIVE/admin/_test_earnings_preview.php" ]]; then
+  livehash="$(git hash-object "$LIVE/admin/_test_earnings_preview.php")"
+  wantedhash="$(git hash-object "$SOURCE/admin/_test_earnings_preview.php")"
+  if [[ "$livehash" != "$wantedhash" ]]; then
+    echo "ERROR: Existing TEST preview helper differs from audited GitHub version. Nothing deployed."
+    exit 1
+  fi
+fi
 if [[ -f "$LIVE/admin/_financial_allocation.php" ]]; then
   livehash="$(git hash-object "$LIVE/admin/_financial_allocation.php")"
   wantedhash="$(git hash-object "$SOURCE/admin/_financial_allocation.php")"
