@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AYOO controlled deployment: only the verified Rider COD booking fix.
+# AYOO controlled deployment: verified COD Rider fix and Admin finance HTTP 500 hotfix.
 # Launch from cPanel Git Version Control via repository-root .cpanel.yml.
 set -Eeuo pipefail
 umask 077
@@ -10,13 +10,16 @@ BACKUP_ROOT="/home/vremetxe/ayoo-deploy-backups"
 FILES=(
   "api/v1/_smart_dispatch_reconciliation.php"
   "api/v1/_smart_dispatch.php"
+  "admin/_financial_allocation.php"
+  "admin/_financial_flow.php"
+  "admin/index.php"
 )
 
 if [[ "$SOURCE" == "$LIVE" || "$SOURCE" == "$LIVE/"* ]]; then
   echo "ERROR: The cPanel Git repository must NOT be inside the live website."
   exit 1
 fi
-if [[ ! -f "$SOURCE/.cpanel.yml" || ! -d "$LIVE/api/v1" || ! -f "$LIVE/api/v1/_smart_dispatch.php" ]]; then
+if [[ ! -f "$SOURCE/.cpanel.yml" || ! -d "$LIVE/api/v1" || ! -d "$LIVE/admin" || ! -f "$LIVE/api/v1/_smart_dispatch.php" || ! -f "$LIVE/admin/_financial_flow.php" || ! -f "$LIVE/admin/index.php" ]]; then
   echo "ERROR: Invalid checkout or live deployment path. Nothing deployed."
   exit 1
 fi
@@ -49,13 +52,38 @@ if [[ -f "$LIVE/api/v1/_smart_dispatch_reconciliation.php" ]]; then
   fi
 fi
 
+# Preserve finance/dashboard edits made on the production server since the audited GitHub snapshot.
+# The old version is known to crash on SQL NULL settlement_json, but any other
+# production changes must be reviewed and reconciled before deploying.
+for rel in "admin/_financial_flow.php" "admin/index.php"; do
+  case "$rel" in
+    "admin/_financial_flow.php") expected_old="41c70d3da2df375bc4694b579aab2ee0354dcea1" ;;
+    "admin/index.php") expected_old="dc5031a958539a2fb69b868a83470dce14845779" ;;
+  esac
+  livehash="$(git hash-object "$LIVE/$rel")"
+  wantedhash="$(git hash-object "$SOURCE/$rel")"
+  if [[ "$livehash" != "$expected_old" && "$livehash" != "$wantedhash" ]]; then
+    echo "ERROR: Live $rel differs from reviewed GitHub baseline. Nothing deployed."
+    echo "Actual Git blob hash: $livehash"
+    exit 1
+  fi
+done
+if [[ -f "$LIVE/admin/_financial_allocation.php" ]]; then
+  livehash="$(git hash-object "$LIVE/admin/_financial_allocation.php")"
+  wantedhash="$(git hash-object "$SOURCE/admin/_financial_allocation.php")"
+  if [[ "$livehash" != "$wantedhash" ]]; then
+    echo "ERROR: Existing live finance allocation helper differs. Nothing deployed."
+    exit 1
+  fi
+fi
+
 mkdir -p "$BACKUP_ROOT"
 chmod 700 "$BACKUP_ROOT"
 REV="$(git rev-parse --short=12 HEAD)"
 BACKUP="$BACKUP_ROOT/$(date -u +%Y%m%dT%H%M%SZ)-$REV"
 mkdir -m 700 "$BACKUP"
 
-# Back up both live destinations before changing either of them.
+# Back up all existing live destinations before changing any of them.
 for rel in "${FILES[@]}"; do
   mkdir -p "$BACKUP/$(dirname "$rel")"
   if [[ -f "$LIVE/$rel" ]]; then
@@ -88,4 +116,4 @@ for rel in "${FILES[@]}"; do
   echo "Deployed $rel"
 done
 trap - ERR
-echo "AYOO Rider COD fix deployed from $REV; rollback backup: $BACKUP"
+echo "AYOO approved Rider + Admin finance fixes deployed from $REV; rollback backup: $BACKUP"
