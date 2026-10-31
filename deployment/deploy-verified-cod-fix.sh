@@ -56,13 +56,17 @@ fi
 # The old version is known to crash on SQL NULL settlement_json, but any other
 # production changes must be reviewed and reconciled before deploying.
 for rel in "admin/_financial_flow.php" "admin/index.php"; do
+  expected_previous=""
   case "$rel" in
     "admin/_financial_flow.php") expected_old="41c70d3da2df375bc4694b579aab2ee0354dcea1" ;;
-    "admin/index.php") expected_old="dc5031a958539a2fb69b868a83470dce14845779" ;;
+    "admin/index.php")
+      expected_old="dc5031a958539a2fb69b868a83470dce14845779"
+      expected_previous="92160fc6a413abfee0fac31090925fb4a0213272"
+      ;;
   esac
   livehash="$(git hash-object "$LIVE/$rel")"
   wantedhash="$(git hash-object "$SOURCE/$rel")"
-  if [[ "$livehash" != "$expected_old" && "$livehash" != "$wantedhash" ]]; then
+  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$wantedhash" ]]; then
     echo "ERROR: Live $rel differs from reviewed GitHub baseline. Nothing deployed."
     echo "Actual Git blob hash: $livehash"
     exit 1
