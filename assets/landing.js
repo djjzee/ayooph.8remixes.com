@@ -53,15 +53,12 @@
   const addressSuggestions=$('#addressSuggestions');
   const deliveryMapEl=$('#deliveryMap');
   let addressDebounce=null;
-  let googlePlacesPromise=null;
-  let googleSessionToken=null;
   let googleSuggestionSeq=0;
   let suggestionRows=[];
   let activeSuggestion=-1;
   let selectedAddress=null;
   let deliveryMap=null;
   let deliveryMarker=null;
-  let deliveryGeocoder=null;
   let deliveryMapPromise=null;
   let reverseGeocodeSeq=0;
   // Invalidate stale asynchronous route prices before any map/cart event handlers run.
@@ -122,7 +119,7 @@
         await ensureDeliveryMap();
         if(state.lat!==null&&state.lng!==null)await setDeliveryPin(state.lat,state.lng,{zoom:17,reverse:false});
       }catch(err){
-        locationStatus.textContent='Google Map could not load. Check the Maps JavaScript API and API key restrictions.';
+        locationStatus.textContent='OpenStreetMap could not load. Check your connection or try again.';
       }
     },100);
   }
@@ -158,192 +155,87 @@
     addressInput.setAttribute('aria-expanded','true');
   }
 
+  async function addressLookup(mode,params={}){
+    const url=new URL('/api/v1/location/address_lookup.php',location.origin);
+    url.searchParams.set('mode',mode);
+    Object.entries(params).forEach(([key,value])=>{if(value!=null)url.searchParams.set(key,String(value));});
+    const response=await fetch(url,{cache:'no-store',headers:{Accept:'application/json'}});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||!data.ok)throw Error(data.message||'Address suggestions are unavailable. You can still tap the map to select a pin.');
+    return Array.isArray(data.results)?data.results:[];
+  }
   async function chooseAddressSuggestion(index){
-    const row=suggestionRows[index];
-    if(!row)return;
-    addressInput.value=row.formatted;
-    hideAddressSuggestions();
-    locationStatus.textContent='Getting exact location…';
-    try{
-      if(row._prediction){
-        const place=row._prediction.toPlace();
-        await place.fetchFields({fields:['formattedAddress','location']});
-        const formatted=place.formattedAddress||row.formatted;
-        const lat=place.location&&typeof place.location.lat==='function'?place.location.lat():null;
-        const lng=place.location&&typeof place.location.lng==='function'?place.location.lng():null;
-        selectedAddress={formatted:formatted,lat:lat,lng:lng};
-        addressInput.value=formatted;
-        googleSessionToken=null;
-        if(lat!==null&&lng!==null)await setDeliveryPin(lat,lng,{zoom:17,reverse:false});
-      }else selectedAddress=row;
-      locationStatus.textContent='Address found. Move the pin if you need a more exact delivery point.';
-    }catch(err){
-      selectedAddress={formatted:row.formatted,lat:null,lng:null};
-      locationStatus.textContent='Address selected. Confirm to continue.';
-    }
+    const row=suggestionRows[index];if(!row)return;
+    addressInput.value=row.formatted;hideAddressSuggestions();
+    selectedAddress={formatted:row.formatted,lat:Number(row.lat),lng:Number(row.lng)};
+    await setDeliveryPin(row.lat,row.lng,{zoom:17,reverse:false});
+    locationStatus.textContent='Address selected. Move the pin to the exact entrance if necessary.';
   }
-
-  function loadGooglePlaces(){
-    if(googlePlacesPromise)return googlePlacesPromise;
-    googlePlacesPromise=new Promise((resolve,reject)=>{
-      const key=safeText(window.AYOO_GOOGLE_MAPS_KEY||'').trim();
-      if(!key||key==='PASTE_YOUR_GOOGLE_MAPS_API_KEY_HERE'){
-        reject(new Error('google_not_configured'));return;
-      }
-      const ready=async()=>{
-        try{
-          const lib=await google.maps.importLibrary('places');
-          resolve(lib);
-        }catch(err){reject(err);}
-      };
-      if(window.google&&google.maps&&google.maps.importLibrary){ready();return;}
-      window.__ayooGoogleMapsReady=ready;
-      const script=document.createElement('script');
-      script.async=true; script.defer=true;
-      script.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(key)+'&loading=async&v=weekly&callback=__ayooGoogleMapsReady';
-      script.onerror=()=>reject(new Error('google_load_failed'));
-      document.head.appendChild(script);
-    });
-    return googlePlacesPromise;
+  function loadMapLibre(){
+    if(window.maplibregl)return Promise.resolve(window.maplibregl);
+    if(loadMapLibre.promise)return loadMapLibre.promise;
+    loadMapLibre.promise=new Promise((resolve,reject)=>{
+      const css=document.createElement('link');css.rel='stylesheet';css.href='https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.css';document.head.append(css);
+      const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js';
+      script.onload=()=>window.maplibregl?resolve(window.maplibregl):reject(Error('MapLibre unavailable'));
+      script.onerror=()=>reject(Error('MapLibre CDN unavailable'));document.head.append(script);
+    });return loadMapLibre.promise;
   }
-
-
-
   async function ensureDeliveryMap(){
-    if(deliveryMap){
-      if(window.google&&google.maps&&google.maps.event)google.maps.event.trigger(deliveryMap,'resize');
-      return deliveryMap;
-    }
+    if(deliveryMap){deliveryMap.resize();return deliveryMap;}
     if(deliveryMapPromise)return deliveryMapPromise;
     deliveryMapPromise=(async()=>{
-      await loadGooglePlaces();
-      const mapsLib=await google.maps.importLibrary('maps');
-      const geocodeLib=await google.maps.importLibrary('geocoding');
-      const MapClass=mapsLib.Map;
-      const GeocoderClass=geocodeLib.Geocoder;
-      deliveryGeocoder=new GeocoderClass();
-      const hasSaved=state.lat!==null&&state.lng!==null;
-      const center=hasSaved?{lat:Number(state.lat),lng:Number(state.lng)}:{lat:8.2280,lng:124.2452};
-      deliveryMap=new MapClass(deliveryMapEl,{
-        center:center,
-        zoom:hasSaved?17:13,
-        mapTypeControl:false,
-        streetViewControl:false,
-        fullscreenControl:false,
-        clickableIcons:true,
-        gestureHandling:'greedy'
-      });
-      deliveryMarker=new google.maps.Marker({
-        map:deliveryMap,
-        position:center,
-        draggable:true,
-        title:'Exact AYOO delivery point'
-      });
-      deliveryMarker.addListener('drag',()=>{
-        locationStatus.textContent='Move the pin to the exact delivery point…';
-      });
-      deliveryMarker.addListener('dragend',async e=>{
-        const pos=(e&&e.latLng)?e.latLng:deliveryMarker.getPosition();
-        if(!pos)return;
-        await setDeliveryPin(pos.lat(),pos.lng(),{zoom:17,reverse:true,status:'Pin moved. Finding the exact address…'});
-      });
-      deliveryMap.addListener('click',async e=>{
-        if(!e.latLng)return;
-        await setDeliveryPin(e.latLng.lat(),e.latLng.lng(),{zoom:17,reverse:true,status:'Updating address from map…'});
-      });
+      const lib=await loadMapLibre();
+      const center=state.lat!=null&&state.lng!=null?[Number(state.lng),Number(state.lat)]:[124.2452,8.2280];
+      deliveryMap=new lib.Map({container:deliveryMapEl,style:'https://tiles.openfreemap.org/styles/liberty',center,zoom:state.lat!=null?17:13,attributionControl:true});
+      deliveryMap.addControl(new lib.NavigationControl({showCompass:false}),'top-right');
+      deliveryMarker=new lib.Marker({draggable:true,color:'#cf287f'}).setLngLat(center).addTo(deliveryMap);
+      deliveryMarker.on('dragend',()=>{const p=deliveryMarker.getLngLat();void setDeliveryPin(p.lat,p.lng,{zoom:17,reverse:true,status:'Pin moved. Finding address…'});});
+      deliveryMap.on('click',e=>{void setDeliveryPin(e.lngLat.lat,e.lngLat.lng,{zoom:17,reverse:true,status:'Updating address…'});});
+      setTimeout(()=>deliveryMap.resize(),220);
       return deliveryMap;
     })();
     try{return await deliveryMapPromise;}catch(err){deliveryMapPromise=null;throw err;}
   }
-
   async function reverseGeocodePin(lat,lng){
     const seq=++reverseGeocodeSeq;
-    const nlat=Number(lat), nlng=Number(lng);
     try{
-      await ensureDeliveryMap();
-      if(!deliveryGeocoder)throw new Error('GEOCODER_NOT_READY');
-      const payload=await new Promise((resolve,reject)=>{
-        deliveryGeocoder.geocode({location:{lat:nlat,lng:nlng},region:'PH'},(results,status)=>{
-          if(status==='OK')resolve({results:results||[],status});
-          else if(status==='ZERO_RESULTS')resolve({results:[],status});
-          else reject(new Error(status||'GEOCODER_FAILED'));
-        });
-      });
+      const rows=await addressLookup('reverse',{lat,lng});
       if(seq!==reverseGeocodeSeq)return null;
-      const results=payload.results||[];
-      const preferred=results.find(r=>{
-        const t=Array.isArray(r.types)?r.types:[];
-        return t.includes('street_address')||t.includes('premise')||t.includes('subpremise')||t.includes('route');
-      }) || results[0];
-      const formatted=preferred&&preferred.formatted_address?safeText(preferred.formatted_address).trim():'';
+      const formatted=String(rows[0]?.formatted||'').trim();
       if(formatted){
-        selectedAddress={formatted:formatted,lat:nlat,lng:nlng};
-        addressInput.value=formatted;
-        hideAddressSuggestions();
-        locationStatus.textContent='Exact pin set. Address changed to match the pin.';
+        selectedAddress={formatted,lat:Number(lat),lng:Number(lng)};
+        addressInput.value=formatted;hideAddressSuggestions();
+        locationStatus.textContent='Exact pin set. You may edit the address details before saving.';
         return formatted;
       }
-      selectedAddress={formatted:addressInput.value.trim()||'Pinned delivery location',lat:nlat,lng:nlng};
-      locationStatus.textContent='Pin moved, but Google has no street address for this exact point. Add a nearby landmark.';
-      return null;
-    }catch(err){
-      if(seq!==reverseGeocodeSeq)return null;
-      const code=safeText(err&&err.message).trim()||'GEOCODER_FAILED';
-      selectedAddress={formatted:addressInput.value.trim()||'Pinned delivery location',lat:nlat,lng:nlng};
-      console.warn('AYOO reverse geocoding failed:',code);
-      if(code==='REQUEST_DENIED'){
-        locationStatus.textContent='Pin moved, but Google blocked address lookup. Enable Geocoding API and allow it in this API key restrictions.';
-      }else if(code==='OVER_QUERY_LIMIT'){
-        locationStatus.textContent='Pin moved, but Google address lookup is temporarily over its quota.';
-      }else{
-        locationStatus.textContent='Pin moved, but the address could not be updated ('+code+').';
-      }
-      return null;
-    }
+    }catch(_){}
+    if(seq!==reverseGeocodeSeq)return null;
+    selectedAddress={formatted:addressInput.value.trim()||'Pinned delivery location',lat:Number(lat),lng:Number(lng)};
+    if(!addressInput.value.trim())addressInput.value='Pinned delivery location';
+    locationStatus.textContent='Pin saved. Add a nearby landmark if the address is incomplete.';
+    return null;
   }
-
   async function setDeliveryPin(lat,lng,opts={}){
     const nlat=Number(lat),nlng=Number(lng);
-    if(!Number.isFinite(nlat)||!Number.isFinite(nlng))return;
+    if(!Number.isFinite(nlat)||!Number.isFinite(nlng)||nlat<4||nlat>22||nlng<116||nlng>127)return;
     await ensureDeliveryMap();
-    const point={lat:nlat,lng:nlng};
-    deliveryMarker.setPosition(point);
-    deliveryMap.panTo(point);
-    if(opts.zoom)deliveryMap.setZoom(Number(opts.zoom));
+    deliveryMarker.setLngLat([nlng,nlat]);
+    deliveryMap.easeTo({center:[nlng,nlat],zoom:Number(opts.zoom||deliveryMap.getZoom()),duration:240});
     selectedAddress={formatted:addressInput.value.trim()||'Pinned delivery location',lat:nlat,lng:nlng};
     if(opts.status)locationStatus.textContent=opts.status;
     if(opts.reverse)await reverseGeocodePin(nlat,nlng);
   }
-
   async function fetchAddressSuggestions(query){
     const seq=++googleSuggestionSeq;
     try{
-      const {AutocompleteSessionToken,AutocompleteSuggestion}=await loadGooglePlaces();
-      if(!googleSessionToken)googleSessionToken=new AutocompleteSessionToken();
-      const request={
-        input:query,
-        sessionToken:googleSessionToken,
-        includedRegionCodes:['ph'],
-        region:'ph',
-        language:'en'
-      };
-      if(state.lat!==null&&state.lng!==null){request.origin={lat:state.lat,lng:state.lng};}
-      const result=await AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+      const rows=await addressLookup('autocomplete',{text:query,lat:state.lat,lng:state.lng});
+      if(seq!==googleSuggestionSeq||addressInput.value.trim()!==query)return;
+      renderAddressSuggestions(rows.slice(0,5));
+      locationStatus.textContent=rows.length?'':'No exact match. Tap the map to place a pin.';
+    }catch(e){
       if(seq!==googleSuggestionSeq)return;
-      const rows=(result.suggestions||[]).map(s=>{
-        const prediction=s.placePrediction;
-        if(!prediction)return null;
-        const text=prediction.text&&prediction.text.toString?prediction.text.toString():'';
-        const main=prediction.mainText&&prediction.mainText.toString?prediction.mainText.toString():text;
-        const secondary=prediction.secondaryText&&prediction.secondaryText.toString?prediction.secondaryText.toString():'';
-        return {formatted:text,line1:main,line2:secondary,_prediction:prediction};
-      }).filter(Boolean).slice(0,6);
-      renderAddressSuggestions(rows);
-      locationStatus.textContent=rows.length?'':'No matching address found. You can still enter it manually.';
-    }catch(err){
-      if(seq!==googleSuggestionSeq)return;
-      hideAddressSuggestions();
-      locationStatus.textContent=err&&err.message==='google_not_configured'?'Google address suggestions need your API key.':'';
+      hideAddressSuggestions();locationStatus.textContent=e.message||'Address search unavailable. Use the map pin.';
     }
   }
 
@@ -1340,11 +1232,12 @@
   $('#saveAddressBtn').addEventListener('click',()=>{
     const value=addressInput.value.trim();
     if(value.length<3){locationStatus.textContent='Please enter your delivery address or a nearby landmark.';addressInput.focus();return;}
-    if(selectedAddress && normalize(selectedAddress.formatted)===normalize(value) && selectedAddress.lat!==null && selectedAddress.lng!==null){
-      persistLocation(selectedAddress.formatted,Number(selectedAddress.lat),Number(selectedAddress.lng));
-    }else{
-      persistLocation(value,null,null);
+    if(!selectedAddress||selectedAddress.lat==null||selectedAddress.lng==null){
+      locationStatus.textContent='Choose an address suggestion or tap the map to set a precise delivery pin.';
+      return;
     }
+    if(normalize(selectedAddress.formatted)!==normalize(value))selectedAddress.formatted=value;
+    persistLocation(selectedAddress.formatted,Number(selectedAddress.lat),Number(selectedAddress.lng));
     closeLocation(); if(state.service)renderSelectedService();
   });
 
@@ -1354,7 +1247,7 @@
     clearTimeout(addressDebounce);
     if(query.length<3){hideAddressSuggestions();locationStatus.textContent='';return;}
     locationStatus.textContent='Searching addresses…';
-    addressDebounce=setTimeout(()=>fetchAddressSuggestions(query),120);
+    addressDebounce=setTimeout(()=>fetchAddressSuggestions(query),500);
   });
 
   addressInput.addEventListener('keydown',e=>{
