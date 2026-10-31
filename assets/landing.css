@@ -514,9 +514,12 @@ body{font-size:16px;line-height:1.55}
 .payment-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
 .payment-grid .payment-option{position:relative;display:flex;justify-content:center;align-items:center;min-width:0;width:100%;height:74px;min-height:74px;padding:8px;border:1px solid #e2dce9;border-radius:10px;background:#fff;text-align:center}
 .payment-grid .payment-option:focus-within,.payment-grid button.payment-option:focus-visible{outline:3px solid #a981ed;outline-offset:2px}
-.payment-grid .payment-brand{width:100%;height:46px;border:0;padding:2px;background:transparent}
-.payment-grid .payment-brand img{width:100%;height:100%;max-width:105px;margin:0 auto;object-fit:contain}
-.payment-grid .payment-brand.cod-brand{width:58px;height:46px;margin:auto;border-radius:8px;background:#f2ebff;color:var(--purple);font-size:21px}
+/* Branded SVGs were being squeezed into a wide, 46px-high viewport.
+   Use a truly square, centered image box so the full logo stays visible. */
+.payment-grid .payment-brand{box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex:0 1 58px;width:58px;height:58px;max-width:100%;border:0;padding:0;overflow:visible;background:transparent}
+.payment-grid .payment-brand img{display:block;flex:0 1 auto;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;object-fit:contain;object-position:center center}
+.payment-grid .payment-brand.cod-brand{flex-basis:58px;width:58px;height:58px;margin:0;border-radius:10px;background:#f2ebff;color:var(--purple);font-size:20px}
 .payment-grid .payment-option em{position:absolute;top:3px;right:4px;width:17px;height:17px;font-size:10px}
 .payment-grid .payment-option.locked{opacity:.6}
-@media(max-width:620px){.payment-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.payment-grid .payment-option{height:70px;min-height:70px}.checkout-pricing-info p{width:min(360px,calc(100vw - 72px))}.cart-store-total span:nth-child(2){display:inline}}
+@media(max-width:620px){.payment-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.payment-grid .payment-option{height:76px;min-height:76px}.payment-grid .payment-brand,.payment-grid .payment-brand.cod-brand{flex-basis:54px;width:54px;height:54px}.checkout-pricing-info p{width:min(360px,calc(100vw - 72px))}.cart-store-total span:nth-child(2){display:inline}}
+@media(max-width:360px){.payment-grid .payment-option{height:70px;min-height:70px;padding:6px}.payment-grid .payment-brand,.payment-grid .payment-brand.cod-brand{flex-basis:48px;width:48px;height:48px}}
