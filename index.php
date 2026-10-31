@@ -25,7 +25,7 @@ $googleMapsApiKey = trim((string)($googleMapsConfig['api_key'] ?? ''));
   <meta property="og:image" content="/admin/assets/ayoo-logo-full.webp">
   <title><?= $ayooEnvironment==='test' ? '[TEST] ' : '' ?>AYOO — Ano ang kailangan mo? AYOO na.</title>
   <link rel="icon" type="image/webp" href="/admin/assets/ayoo-logo-full.webp">
-  <link rel="stylesheet" href="/assets/landing.css?v=checkout-deploy-20261031b">
+  <link rel="stylesheet" href="/assets/landing.css?v=payment-logo-fix-20261031">
 <?php if(isset($ayooStorePageId)):?><link rel="stylesheet" href="/store/store.css?v=popular-3"><?php endif;?>
 <?php if(!empty($ayooPabiliCatalog)):?><link rel="stylesheet" href="/assets/pabili-catalog.css?v=13"><?php endif;?>
 </head>
@@ -246,7 +246,7 @@ $googleMapsApiKey = trim((string)($googleMapsConfig['api_key'] ?? ''));
 <script src="/assets/customer-auth.js?v=1" defer></script>
 <script src="/assets/registration-draft.js?v=1" defer></script>
 <script src="/assets/customer-navigation.js?v=1" defer></script>
-<script src="/assets/landing.js?v=checkout-deploy-20261031b" defer></script>
+<script src="/assets/landing.js?v=payment-logo-fix-20261031" defer></script>
 <script src="/assets/universal-shop.js?v=1" defer></script>
 <?php if(isset($ayooStorePageId)):?><script src="/store/store.js?v=clean-auto-refresh-20261028" defer></script><?php endif;?>
 <?php if(!empty($ayooPabiliCatalog)):?><script src="/assets/pabili-catalog.js?v=clean-topbar-20261028" defer></script><?php endif;?>
