@@ -1,4 +1,5 @@
 ---
 deployment:
   tasks:
+    - /bin/bash deployment/deploy-customer-checkout.sh
     - /bin/bash deployment/deploy-verified-cod-fix.sh
