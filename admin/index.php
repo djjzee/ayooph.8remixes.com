@@ -10,6 +10,7 @@ require_once dirname(__DIR__) . '/api/v1/_order_display.php';
 require_once dirname(__DIR__) . '/api/v1/_catalog.php';
 require_once dirname(__DIR__) . '/config/app_downloads.php';
 require_once __DIR__ . '/_financial_flow.php';
+require_once __DIR__ . '/_test_earnings_preview.php';
 require_once dirname(__DIR__).'/api/v1/_schema_prerequisites.php';
 $admin = requireAdmin();
 $pdo = adminDb();
@@ -200,7 +201,10 @@ if($section==='reports'){
 
 $recentTransactions=[];$chart=[];$dashboardRevenue=[];$dashboardPeriods=[];
 $dashboardPendingSmartPabili=['pending_count'=>0,'paid_count'=>0,'final_customer_total_cents'=>0];
+$dashboardTestPreview=['rows'=>[],'count'=>0,'error'=>false,'skipped'=>0,'limited'=>false,
+'handling_cents'=>0,'rider_commission_cents'=>0,'gross_cents'=>0,'estimated_net_cents'=>0];
 if($section==='dashboard'){
+    if(ayooFinancialLivemode()===0)$dashboardTestPreview=adminTestEarningsPreview($pdo);
     // A delivered order is not automatically a recognized AYOO income posting.
     // Show unsettled Smart Pabili volume separately, with explicit financial mode.
     if(ayooSpOperationalReady($pdo)){
@@ -271,6 +275,29 @@ $title=$sectionMeta[0];$subtitle=$sectionMeta[1];
  <div class="finance-hero-main"><span class="finance-eyebrow">ALL-TIME · ESTIMATED NET PLATFORM INCOME</span><strong class="finance-total <?=$dashboardRevenue['net_income']<0?'negative':''?>"><?=money($dashboardRevenue['net_income'])?></strong><p>Gross AYOO income <?=money($dashboardRevenue['gross_income'])?> minus recorded deductions <?=money($dashboardRevenue['deductions'])?>, plus recoveries <?=money($dashboardRevenue['recoveries'])?>.</p><div class="finance-source-row"><span><i class="vendor"></i>Vendors <b><?=money($dashboardRevenue['vendor_commission'])?></b></span><span><i class="rider"></i>Riders <b><?=money($dashboardRevenue['rider_commission'])?></b></span><span><i class="customer"></i>Customers <b><?=money($dashboardRevenue['customer_fee'])?></b></span></div></div>
  <div class="finance-hero-side"><span>TOTAL ORDERS</span><strong><?=$counts['orders']?></strong><small><?=$counts['active_orders']?> currently active</small><a href="?section=reports">Open detailed reports →</a></div>
 </section>
+<?php if(ayooFinancialLivemode()===0 && ($dashboardTestPreview['count']>0 || $dashboardTestPreview['skipped']>0 || $dashboardTestPreview['error'])):?>
+<section class="panel" aria-label="Unposted TEST simulation fees" style="margin-top:12px;padding:18px">
+ <div class="panel-head"><div><h2>TEST · Simulated AYOO Earnings (not posted)</h2><p>Demonstration amounts calculated from delivered TEST orders. These are NOT wallet funds, verified revenue, or withdrawable money.</p></div></div>
+ <?php if($dashboardTestPreview['error']):?>
+ <p class="alert warning">Unable to calculate TEST estimates. Check server error logs; no payment or ledger data was modified.</p>
+ <?php else:?>
+ <div class="finance-period-grid">
+  <article class="finance-period-card"><span>Potential gross fees</span><strong><?=money($dashboardTestPreview['gross_cents']/100)?></strong><small>Handling fee + AYOO share of delivery</small></article>
+  <article class="finance-period-card"><span>Handling fees</span><strong><?=money($dashboardTestPreview['handling_cents']/100)?></strong><small>Recorded TEST handling amounts</small></article>
+  <article class="finance-period-card"><span>Delivery commissions</span><strong><?=money($dashboardTestPreview['rider_commission_cents']/100)?></strong><small>After rider earnings and recorded tips</small></article>
+  <article class="finance-period-card"><span>Estimated net (unposted)</span><strong><?=money($dashboardTestPreview['estimated_net_cents']/100)?></strong><small>After recorded incentives, developer share and secure fee; other costs may apply</small></article>
+ </div>
+ <p style="margin:12px 0">From <b><?=(int)$dashboardTestPreview['count']?></b> internally consistent TEST order(s). <b>None of these preview amounts is added to the real net-income header or rider wallet.</b></p>
+ <?php if($dashboardTestPreview['rows']):?><div class="table-wrap"><table>
+ <thead><tr><th>TEST order</th><th>Handling</th><th>Delivery commission</th><th>Potential gross</th><th>Estimated net</th></tr></thead><tbody>
+ <?php foreach($dashboardTestPreview['rows'] as $sim):?>
+ <tr><td>Order #<?=(int)$sim['order_id']?></td><td><?=money($sim['handling_cents']/100)?></td><td><?=money($sim['rider_commission_cents']/100)?></td><td><?=money($sim['gross_cents']/100)?></td><td><?=money($sim['estimated_net_cents']/100)?></td></tr>
+ <?php endforeach;?></tbody></table></div><?php endif;?>
+ <?php if($dashboardTestPreview['skipped']>0):?><p class="alert warning"><?=(int)$dashboardTestPreview['skipped']?> TEST order(s) omitted because required financial amounts were missing or inconsistent.</p><?php endif;?>
+ <?php if($dashboardTestPreview['limited']):?><p class="alert warning">Preview limited to the 500 most recent eligible TEST orders. Totals are not all-time.</p><?php endif;?>
+ <?php endif;?>
+</section>
+<?php endif;?>
 <div class="finance-period-grid"><?php foreach(['today'=>'Today','yesterday'=>'Yesterday','week'=>'This Week','month'=>'This Month'] as $periodKey=>$periodLabel):$period=$dashboardPeriods[$periodKey];?><article class="finance-period-card"><span><?=$periodLabel?></span><strong class="<?=$period['net_income']<0?'negative':''?>"><?=money($period['net_income'])?></strong><small><b><?=money($period['gross_income'])?></b> gross <em>−<?=money($period['deductions'])?></em> deductions</small></article><?php endforeach;?></div>
 <div class="finance-breakdown-grid"><section class="panel finance-breakdown"><div class="panel-head"><div><h2>Income and deductions</h2><p>Actual recorded components behind the all-time net figure.</p></div></div><div class="finance-lines"><div class="positive"><span>Vendor commissions</span><b>+<?=money($dashboardRevenue['vendor_commission'])?></b></div><div class="positive"><span>Rider commissions</span><b>+<?=money($dashboardRevenue['rider_commission'])?></b></div><div class="positive"><span>Customer platform fees</span><b>+<?=money($dashboardRevenue['customer_fee'])?></b></div><div class="negative"><span>Refunds recorded</span><b>−<?=money($dashboardRevenue['refunds'])?></b></div><div class="negative"><span>Promos and discounts</span><b>−<?=money($dashboardRevenue['discounts'])?></b></div><div class="negative"><span>Pickup incentives</span><b>−<?=money($dashboardRevenue['pickup_incentives'])?></b></div><div class="negative"><span>Manual credits</span><b>−<?=money($dashboardRevenue['manual_credits'])?></b></div><div class="positive"><span>Debits and fee recoveries</span><b>+<?=money($dashboardRevenue['recoveries'])?></b></div><div class="total"><span>Estimated net AYOO income</span><b><?=money($dashboardRevenue['net_income'])?></b></div></div><p class="finance-disclaimer">Management estimate from paid delivered bookings and recorded adjustments. Taxes, payment-gateway charges, and unrecorded external costs are not included.</p></section><section class="panel"><div class="panel-head"><div><h2>Orders Overview</h2><p>7-day activity across Orders + Pabili + Pharmacy</p></div></div><div class="bar-chart"><?php foreach($chart as $c):?><div class="bar-col"><span class="bar-value"><?=$c['count']?></span><div class="bar" style="height:<?=max(8,($c['count']/$maxChart)*150)?>px"></div><small><?=date('D',strtotime($c['day']))?></small></div><?php endforeach;?></div></section></div>
 <div class="service-strip"><a href="?section=orders"><span>Food & Store Orders</span><b><?=$counts['active_orders']?></b><small>active</small></a><a href="?section=pabili"><span>Pabili</span><b><?=$counts['active_pabili']?></b><small>active</small></a><a href="?section=pharmacy"><span>Pharmacy</span><b><?=$counts['active_pharmacy']?></b><small>active</small></a><a href="?section=social"><span>Social Reports</span><b><?=$counts['social_reports']?></b><small>open</small></a></div>
