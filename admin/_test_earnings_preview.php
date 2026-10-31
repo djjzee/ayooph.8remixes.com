@@ -38,6 +38,9 @@ function adminTestEarningsPreviewRow(array $r): ?array
         );
         return [
             'order_id'=>(int)$r['id'],
+            // Use the delivered status event, never a later financial-reconciliation
+            // timestamp. Same local clock convention as the Admin order history.
+            'delivered_at'=>(string)($r['delivered_at']??''),
             'handling_cents'=>$a['handling_cents'],
             'rider_commission_cents'=>$a['delivery_commission_cents'],
             'gross_cents'=>$a['ayoo_gross_cents'],
@@ -56,13 +59,18 @@ function adminTestEarningsPreview(PDO $pdo): array
 {
     $out=['rows'=>[], 'count'=>0, 'skipped'=>0,'handling_cents'=>0,
           'rider_commission_cents'=>0,'gross_cents'=>0,'estimated_net_cents'=>0,
-          'error'=>false,'limited'=>false];
+          'incentive_cents'=>0,'developer_share_cents'=>0,'secure_fee_cents'=>0,
+          'all_rows'=>[], 'error'=>false,'limited'=>false];
     if (ayooFinancialLivemode()!==0 || !ayooSpOperationalReady($pdo)) return $out;
     try {
         $expenseSql=adminTableExists($pdo,'ayoo_phase2_operating_expenses')
             ?"(SELECT COALESCE(SUM(e.amount),0) FROM ayoo_phase2_operating_expenses e WHERE e.order_id=o.id)"
             :"0";
+        $deliveredSql=adminTableExists($pdo,'order_status_history')
+            ?"(SELECT MIN(h.created_at) FROM order_status_history h WHERE h.order_id=o.id AND h.status='delivered')"
+            :"NULL";
         $sql="SELECT o.id,o.status,o.payment_status,o.financial_livemode,
+                     COALESCE({$deliveredSql},o.updated_at) AS delivered_at,
                      o.delivery_fee,o.rider_earning,o.tip_amount,
                      s.financial_state,s.settlement_json,s.actual_cents,
                      s.handling_cents,s.final_total_cents,s.developer_share_bp,
@@ -87,8 +95,10 @@ function adminTestEarningsPreview(PDO $pdo): array
             $a=adminTestEarningsPreviewRow($r);
             if($a===null){$out['skipped']++;continue;}
             $out['count']++;
-            foreach(['handling_cents','rider_commission_cents','gross_cents','estimated_net_cents'] as $k)
+            foreach(['handling_cents','rider_commission_cents','gross_cents','estimated_net_cents',
+                     'incentive_cents','developer_share_cents','secure_fee_cents'] as $k)
                 $out[$k]+=$a[$k];
+            $out['all_rows'][]=$a;
             if(count($out['rows'])<12)$out['rows'][]=$a;
         }
     }catch(Throwable $e){
@@ -96,7 +106,36 @@ function adminTestEarningsPreview(PDO $pdo): array
         error_log('[AYOO TEST earnings preview] '.$e->getMessage());
         $out['error']=true;
         $out['rows']=[];$out['count']=0;$out['skipped']=0;
-        foreach(['handling_cents','rider_commission_cents','gross_cents','estimated_net_cents'] as $k)$out[$k]=0;
+        $out['all_rows']=[];
+        foreach(['handling_cents','rider_commission_cents','gross_cents','estimated_net_cents',
+                 'incentive_cents','developer_share_cents','secure_fee_cents'] as $k)$out[$k]=0;
     }
     return $out;
+}
+
+/**
+ * Financial periods use order delivery timestamp (first delivered status
+ * event, otherwise orders.updated_at), not the later TEST reconciliation date.
+ * Date bounds are PHP Asia/Manila and end-exclusive for correct midnight cases.
+ */
+function adminTestEarningsPreviewPeriod(array $preview,DateTimeImmutable $from,DateTimeImmutable $to):array
+{
+    $period=['count'=>0,'gross_cents'=>0,'estimated_net_cents'=>0,
+             'handling_cents'=>0,'rider_commission_cents'=>0,
+             'incentive_cents'=>0,'developer_share_cents'=>0,'secure_fee_cents'=>0,
+             'undated_count'=>0];
+    foreach($preview['all_rows']??[] as $row){
+        $raw=substr((string)($row['delivered_at']??''),0,19);
+        $dt=DateTimeImmutable::createFromFormat('!Y-m-d H:i:s',$raw,$from->getTimezone());
+        if(!$dt || $dt->format('Y-m-d H:i:s')!==$raw){
+            $period['undated_count']++;
+            continue;
+        }
+        if($dt<$from || $dt>=$to)continue;
+        $period['count']++;
+        foreach(['gross_cents','estimated_net_cents','handling_cents','rider_commission_cents',
+                 'incentive_cents','developer_share_cents','secure_fee_cents'] as $key)
+            $period[$key]+=(int)$row[$key];
+    }
+    return $period;
 }
