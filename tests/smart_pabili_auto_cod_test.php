@@ -34,7 +34,7 @@ $pdo->exec("INSERT INTO test_store_paid VALUES(131)");
 foreach(['receipt','pickup_items','dropoff_package'] as $kind)$pdo->prepare("INSERT INTO test_proofs VALUES(131,?)")->execute([$kind]);
 $order=['id'=>131,'rider_id'=>3,'payment_method'=>'cod','status'=>'delivered','payment_status'=>'paid',
         'financial_livemode'=>0,'actual_cents'=>42200,'handling_cents'=>8440,'final_total_cents'=>56740,
-        'collected_cents'=>56740,'refunded_cents'=>0,'delivery_fee'=>'60.00','tip_amount'=>'0.00',
+        'collected_cents'=>56740,'refunded_cents'=>0,'delivery_fee'=>'61.00','tip_amount'=>'0.00',
         'rider_cod_confirmed_at_utc'=>'2026-10-30 08:43:50','settled_at_utc'=>null];
 verify(!ayooSpAutoCodTestEnabled(),'TEST flag is OFF by default');
 verify(!ayooSpAutoCodReady($pdo,$order),'No posting while default OFF');
