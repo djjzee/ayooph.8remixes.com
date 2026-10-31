@@ -42,8 +42,11 @@ function ayooSpOrderGcashApply(PDO $pdo,array $topup,int $providerAmountCents):a
 {
     $orderId=ayooSpOrderGcashId($topup);
     if($orderId<1)throw new RuntimeException('Invalid order-bound payment reference.');
-    if(!ayooSpOrderGcashEnabled() || (int)$topup['livemode']!==0)
-        throw new RuntimeException('Order-linked GCash is disabled in this payment mode.');
+    // Always reconcile a provider-confirmed TEST payment issued while the pilot
+    // was enabled, even if the switch was later turned off. Otherwise genuinely
+    // paid customer funds could be stranded; new requests remain default-OFF.
+    if(ayooFinancialLivemode()!==0 || (int)$topup['livemode']!==0)
+        throw new RuntimeException('Order payment mode mismatch.');
     if(!$pdo->inTransaction())throw new LogicException('Order payment must be atomic with gateway reconciliation.');
     if($providerAmountCents<1||(int)$topup['amount_cents']!==$providerAmountCents)
         throw new RuntimeException('Verified payment amount does not match the order payment request.');
