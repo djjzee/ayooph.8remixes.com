@@ -203,12 +203,12 @@ $googleMapsApiKey = trim((string)($googleMapsConfig['api_key'] ?? ''));
     </label>
 
     <div class="delivery-map-shell">
-      <div id="deliveryMap" class="delivery-map" aria-label="Choose exact delivery point on Google Maps"></div>
+      <div id="deliveryMap" class="delivery-map" aria-label="Choose exact delivery point on OpenStreetMap"></div>
       <div class="delivery-map-guide"><span>⌖</span><div><b>Exact delivery point</b><small>Drag the pin or tap the map. The address above will update automatically.</small></div></div>
     </div>
 
     <button class="primary-modal-btn" id="saveAddressBtn" type="button">Use this location <span>→</span></button>
-    <div class="location-credit">Address and map powered by Google</div>
+    <div class="location-credit">Address suggestions © Geoapify · Map data © OpenStreetMap contributors</div>
     <div class="or"><span>or</span></div>
     <button class="gps-btn" id="gpsBtn" type="button"><span>⌖</span><div><b>Use current location</b><small>Use phone GPS, then adjust the pin if needed</small></div></button>
     <p class="modal-status" id="locationStatus"></p>
@@ -246,7 +246,7 @@ $googleMapsApiKey = trim((string)($googleMapsConfig['api_key'] ?? ''));
 <script src="/assets/customer-auth.js?v=1" defer></script>
 <script src="/assets/registration-draft.js?v=1" defer></script>
 <script src="/assets/customer-navigation.js?v=1" defer></script>
-<script src="/assets/landing.js?v=payment-logo-fix-20261031" defer></script>
+<script src="/assets/landing.js?v=geoapify-20261101" defer></script>
 <script src="/assets/universal-shop.js?v=1" defer></script>
 <?php if(isset($ayooStorePageId)):?><script src="/store/store.js?v=clean-auto-refresh-20261028" defer></script><?php endif;?>
 <?php if(!empty($ayooPabiliCatalog)):?><script src="/assets/pabili-catalog.js?v=clean-topbar-20261028" defer></script><?php endif;?>
