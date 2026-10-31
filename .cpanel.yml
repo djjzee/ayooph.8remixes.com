@@ -1,5 +1,6 @@
 ---
+# Scoped AYOO Geoapify rollout. Historic checkout/COD deploy scripts remain
+# in deployment/ but must not run for an address-only change.
 deployment:
   tasks:
-    - /bin/bash deployment/deploy-customer-checkout.sh
-    - /bin/bash deployment/deploy-verified-cod-fix.sh
+    - /bin/bash deployment/deploy-geoapify-addresses.sh
