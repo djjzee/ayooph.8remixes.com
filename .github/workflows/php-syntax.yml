@@ -10,6 +10,7 @@ on:
       - "cli/smart_pabili_maintenance.php"
       - "tests/smart_pabili_auto_cod_test.php"
       - "tests/sandbox_purchase_fund_test.php"
+      - "tests/order_pricing_net_cod_test.php"
       - ".github/workflows/php-syntax.yml"
   workflow_dispatch:
 
@@ -43,6 +44,11 @@ jobs:
           grep -Fq 'admin/smart_pabili_test.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'admin/_smart_pabili_test_setup.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'admin/transaction_control_api.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_cod_allocation_policy.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_phase5_cod.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/rider/finance/index.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/customer/orders/detail.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_order_pricing_breakdown.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_smart_pabili_cod_readiness.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_smart_pabili_v3_proofs.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_wallet_paymongo.php' deployment/deploy-verified-cod-fix.sh
@@ -55,6 +61,8 @@ jobs:
         run: php tests/smart_pabili_auto_cod_test.php
       - name: Test Sandbox Purchase Fund balance and LIVE isolation
         run: php tests/sandbox_purchase_fund_test.php
+      - name: Test Service fee reconciliation and net COD remittance
+        run: php tests/order_pricing_net_cod_test.php
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files

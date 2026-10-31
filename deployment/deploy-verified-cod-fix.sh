@@ -26,6 +26,11 @@ FILES=(
   "api/v1/_smart_pabili_v3.php"
   "api/v1/_smart_pabili_cod_readiness.php"
   "api/v1/_smart_pabili_v3_proofs.php"
+  "api/v1/_cod_allocation_policy.php"
+  "api/v1/_phase5_cod.php"
+  "api/v1/rider/finance/index.php"
+  "api/v1/customer/orders/detail.php"
+  "api/v1/_order_pricing_breakdown.php"
   "api/v1/_wallet_paymongo.php"
   "cli/smart_pabili_maintenance.php"
 )
@@ -76,6 +81,7 @@ for rel in "admin/_financial_flow.php" "admin/index.php"; do
   expected_deployed=""
   expected_current=""
   expected_latest=""
+  expected_new=""
   case "$rel" in
     "admin/_financial_flow.php")
       expected_old="41c70d3da2df375bc4694b579aab2ee0354dcea1"
@@ -88,11 +94,12 @@ for rel in "admin/_financial_flow.php" "admin/index.php"; do
       expected_deployed="eb9b2cffa3e20dc3a068af32d5a0741382ee232c"
       expected_current="5976a72b0c34f1124fb126e81710cc789da845dc"
       expected_latest="675d4678ac1e514ff5c9db2db43a0402b5048a84"
+      expected_new="f25cd8fb49d5130ef1b70d9f747090ae0e837af6"
       ;;
   esac
   livehash="$(git hash-object "$LIVE/$rel")"
   wantedhash="$(git hash-object "$SOURCE/$rel")"
-  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$expected_recent" && "$livehash" != "$expected_deployed" && "$livehash" != "$expected_current" && "$livehash" != "$expected_latest" && "$livehash" != "$wantedhash" ]]; then
+  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$expected_recent" && "$livehash" != "$expected_deployed" && "$livehash" != "$expected_current" && "$livehash" != "$expected_latest" && "$livehash" != "$expected_new" && "$livehash" != "$wantedhash" ]]; then
     echo "ERROR: Live $rel differs from reviewed GitHub baseline. Nothing deployed."
     echo "Actual Git blob hash: $livehash"
     exit 1
@@ -105,8 +112,11 @@ if [[ ! -d "$LIVE/cli" ]]; then
   exit 1
 fi
 for rel in "api/v1/_smart_pabili_v3_proofs.php" "api/v1/_wallet_paymongo.php" "cli/smart_pabili_maintenance.php"; do
+  reviewed_current=""
   case "$rel" in
-    "api/v1/_smart_pabili_v3_proofs.php") reviewed_old="63cd0f1ce0fa499ea84a4f8a3d77a1b7e6b359e1" ;;
+    "api/v1/_smart_pabili_v3_proofs.php")
+      reviewed_old="63cd0f1ce0fa499ea84a4f8a3d77a1b7e6b359e1"
+      reviewed_current="bc0c01ddd4cb9e8057602f4bbc93eec710ca67ba" ;;
     "api/v1/_wallet_paymongo.php") reviewed_old="0df924cd6f01327c3babfa12c9af47700e29b408" ;;
     "cli/smart_pabili_maintenance.php") reviewed_old="69ce4d328a58f5a4ba07e704ddcccc522ebd5d24" ;;
   esac
@@ -116,7 +126,7 @@ for rel in "api/v1/_smart_pabili_v3_proofs.php" "api/v1/_wallet_paymongo.php" "c
   fi
   livehash="$(git hash-object "$LIVE/$rel")"
   wantedhash="$(git hash-object "$SOURCE/$rel")"
-  if [[ "$livehash" != "$reviewed_old" && "$livehash" != "$wantedhash" ]]; then
+  if [[ "$livehash" != "$reviewed_old" && "$livehash" != "$reviewed_current" && "$livehash" != "$wantedhash" ]]; then
     echo "ERROR: Live $rel differs from audited old/new code. Nothing deployed."
     echo "Actual Git blob hash: $livehash"
     exit 1
@@ -182,6 +192,33 @@ if [[ -f "$LIVE/api/v1/_smart_pabili_test_fund.php" ]]; then
   fi
 fi
 
+# Scoped COD and order detail changes: only replace exact reviewed baselines
+# or files already identical to the target; always refuse unreviewed live edits.
+for spec in \
+  "api/v1/_cod_allocation_policy.php:34ac233ac76351c7e2370a871c7f09f9fe804c48" \
+  "api/v1/_phase5_cod.php:71d950fbbd365b15c6882e4012cda49303c4543d" \
+  "api/v1/rider/finance/index.php:b0960d7f8a3bfa7bbb54a6681fb645581f8a67c5" \
+  "api/v1/customer/orders/detail.php:110b1862078fdc783e8b0a24ad5335a8c8fe3406"; do
+  rel="${spec%%:*}"
+  approved_old="${spec#*:}"
+  if [[ -f "$LIVE/$rel" ]]; then
+    livehash="$(git hash-object "$LIVE/$rel")"
+    wantedhash="$(git hash-object "$SOURCE/$rel")"
+    if [[ "$livehash" != "$approved_old" && "$livehash" != "$wantedhash" ]]; then
+      echo "ERROR: Existing $rel differs from reviewed COD/order-detail source. Nothing deployed."
+      exit 1
+    fi
+  fi
+done
+if [[ -f "$LIVE/api/v1/_order_pricing_breakdown.php" ]]; then
+  livehash="$(git hash-object "$LIVE/api/v1/_order_pricing_breakdown.php")"
+  wantedhash="$(git hash-object "$SOURCE/api/v1/_order_pricing_breakdown.php")"
+  if [[ "$livehash" != "$wantedhash" ]]; then
+    echo "ERROR: Existing pricing breakdown helper differs from reviewed code."
+    exit 1
+  fi
+fi
+
 if [[ -f "$LIVE/admin/_test_earnings_preview.php" ]]; then
   livehash="$(git hash-object "$LIVE/admin/_test_earnings_preview.php")"
   wantedhash="$(git hash-object "$SOURCE/admin/_test_earnings_preview.php")"
@@ -238,4 +275,4 @@ for rel in "${FILES[@]}"; do
   echo "Deployed $rel"
 done
 trap - ERR
-echo "AYOO guarded Admin + single virtual Sandbox Purchase Fund code deployed from $REV; rollback backup: $BACKUP"
+echo "AYOO guarded COD net remittance + customer fee transparency deployed from $REV; rollback backup: $BACKUP"

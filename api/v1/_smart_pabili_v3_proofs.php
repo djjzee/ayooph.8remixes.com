@@ -56,7 +56,21 @@ function ayooSpV3SyncCodReservation(PDO $pdo,int $order,int $rider,int $actor,in
  if(!$ob||$ob['state']==='released'){ayooP5Reserve($pdo,'order',$order,$rider,ayooP5Php($due),$actor);return;}
  if((int)$ob['rider_id']!==$rider)throw new RuntimeException('COD reservation belongs to a different rider.');
  $current=ayooP5Money($ob['approved_amount']);
- if($ob['state']==='reserved'&&$current!==$due){if($due>$current){$summary=ayooP5Summary($pdo,$rider);if($due-$current>ayooP5Money($summary['available_cod_capacity']))throw new RuntimeException('The final COD balance exceeds the rider COD capacity. Ask AYOO support to review.');}$pdo->prepare('UPDATE ayoo_phase5_cod_obligations SET approved_amount=?,outstanding_amount=? WHERE id=?')->execute([ayooP5Php($due),ayooP5Php($due),(int)$ob['id']]);ayooP5Audit($pdo,$rider,'cod.approved_amount_repriced',(int)$ob['id'],null,'rider',$actor,['before'=>ayooP5Php($current),'after'=>ayooP5Php($due)]);return;}
+ $net=ayooP5Money(ayooCodNetExposure($pdo,'order',$order,ayooP5Php($due)));
+ $previousNet=ayooP5Money($ob['outstanding_amount']);
+ if($ob['state']==='reserved'&&($current!==$due||$previousNet!==$net)){
+    if($net>$previousNet){
+        $summary=ayooP5Summary($pdo,$rider);
+        if($net-$previousNet>ayooP5Money($summary['available_cod_capacity']))
+            throw new RuntimeException('Final net COD exceeds rider capacity. Ask AYOO support to review.');
+    }
+    $pdo->prepare('UPDATE ayoo_phase5_cod_obligations SET approved_amount=?,outstanding_amount=? WHERE id=?')
+        ->execute([ayooP5Php($due),ayooP5Php($net),(int)$ob['id']]);
+    ayooP5Audit($pdo,$rider,'cod.net_reservation_repriced',(int)$ob['id'],null,'system',$actor,
+        ['gross_before'=>ayooP5Php($current),'gross_after'=>ayooP5Php($due),
+         'net_before'=>ayooP5Php($previousNet),'net_after'=>ayooP5Php($net)]);
+    return;
+ }
  if($current!==$due)throw new RuntimeException('COD balance is already financially locked. Ask AYOO support to review.');
 }
 function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {

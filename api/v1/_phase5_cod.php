@@ -83,12 +83,12 @@ function ayooP5Reserve(PDO $pdo,string $service,int $serviceId,int $riderId,mixe
  if($old){
    if($old['state']!=='released')throw new RuntimeException('COD exposure already reserved or financially unresolved.');
    $pdo->prepare("UPDATE ayoo_phase5_cod_obligations SET rider_id=?,approved_amount=?,outstanding_amount=?,state='reserved',reserved_at_utc=UTC_TIMESTAMP(6),collected_at_utc=NULL,due_at_utc=NULL,released_at_utc=NULL WHERE id=?")
-     ->execute([$riderId,ayooP5Php($amount),ayooP5Php($amount),(int)$old['id']]);$id=(int)$old['id'];
+     ->execute([$riderId,ayooP5Php($amount),ayooP5Php($required),(int)$old['id']]);$id=(int)$old['id'];
  }else{
    $pdo->prepare("INSERT INTO ayoo_phase5_cod_obligations(service,service_id,rider_id,approved_amount,outstanding_amount,state,reserved_at_utc) VALUES(?,?,?,?,?,'reserved',UTC_TIMESTAMP(6))")
-     ->execute([$service,$serviceId,$riderId,ayooP5Php($amount),ayooP5Php($amount)]);$id=(int)$pdo->lastInsertId();
+     ->execute([$service,$serviceId,$riderId,ayooP5Php($amount),ayooP5Php($required)]);$id=(int)$pdo->lastInsertId();
  }
- ayooP5Audit($pdo,$riderId,'cod.reserved',$id,null,'rider',$actorId,['service'=>$service,'service_id'=>$serviceId,'amount'=>ayooP5Php($amount)]);
+ ayooP5Audit($pdo,$riderId,'cod.reserved',$id,null,'rider',$actorId,['service'=>$service,'service_id'=>$serviceId,'customer_cod'=>ayooP5Php($amount),'net_remittance'=>ayooP5Php($required)]);
  return ayooP5Summary($pdo,$riderId,$settings,$account);
 }
 function ayooP5Release(PDO $pdo,string $service,int $serviceId,int $riderId,int $actorId):void {
@@ -106,6 +106,15 @@ function ayooP5Collect(PDO $pdo,string $service,int $serviceId,int $riderId,int 
  if(!$ob||(int)$ob['rider_id']!==$riderId||$ob['state']!=='reserved')throw new RuntimeException('COD collection is not reserved for this rider or was already recorded.');
  $customerAmount=ayooP5Money($confirmedAmount);$netAmount=ayooP5Money(ayooCodNetExposure($pdo,$service,$serviceId,$confirmedAmount));
  if($customerAmount!==ayooP5Money($ob['approved_amount']))throw new RuntimeException('COD amount changed; Admin review is required.');
+ // Update older RESERVED (never collected/remitted) obligations created by
+ // the gross-only implementation. Confirming collection must not make the
+ // rider pay AYOO their own delivery earning a second time.
+ if(ayooP5Money($ob['outstanding_amount'])!==$netAmount){
+   $pdo->prepare("UPDATE ayoo_phase5_cod_obligations SET outstanding_amount=? WHERE id=? AND state='reserved'")
+       ->execute([ayooP5Php($netAmount),(int)$ob['id']]);
+   ayooP5Audit($pdo,$riderId,'cod.net_liability_corrected',(int)$ob['id'],null,'system',null,[
+       'prior_outstanding'=>$ob['outstanding_amount'],'net_outstanding'=>ayooP5Php($netAmount)]);
+ }
  $hours=(int)(ayooP5Settings($pdo)['remittance_deadline_hours']??24);if($hours<1||$hours>100000)throw new RuntimeException('Invalid COD deadline configuration.');
  $pdo->prepare("UPDATE ayoo_phase5_cod_obligations SET state='collected',collected_at_utc=UTC_TIMESTAMP(6),due_at_utc=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL ? HOUR) WHERE id=?")
      ->execute([$hours,(int)$ob['id']]);
