@@ -13,7 +13,6 @@ FILES=(
   "admin/_financial_allocation.php"
   "admin/_financial_flow.php"
   "admin/_test_earnings_preview.php"
-  "admin/_test_earnings_preview.php"
   "admin/index.php"
   "admin/_sidebar.php"
   "admin/transaction_control.php"
@@ -83,6 +82,7 @@ for rel in "admin/_financial_flow.php" "admin/index.php"; do
   expected_current=""
   expected_latest=""
   expected_new=""
+  expected_6f=""
   case "$rel" in
     "admin/_financial_flow.php")
       expected_old="41c70d3da2df375bc4694b579aab2ee0354dcea1"
@@ -96,11 +96,12 @@ for rel in "admin/_financial_flow.php" "admin/index.php"; do
       expected_current="5976a72b0c34f1124fb126e81710cc789da845dc"
       expected_latest="675d4678ac1e514ff5c9db2db43a0402b5048a84"
       expected_new="f25cd8fb49d5130ef1b70d9f747090ae0e837af6"
+      expected_6f="d2c93275d7cccdfd9db1316333457d71f5e847b7"
       ;;
   esac
   livehash="$(git hash-object "$LIVE/$rel")"
   wantedhash="$(git hash-object "$SOURCE/$rel")"
-  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$expected_recent" && "$livehash" != "$expected_deployed" && "$livehash" != "$expected_current" && "$livehash" != "$expected_latest" && "$livehash" != "$expected_new" && "$livehash" != "$wantedhash" ]]; then
+  if [[ "$livehash" != "$expected_old" && "$livehash" != "$expected_previous" && "$livehash" != "$expected_recent" && "$livehash" != "$expected_deployed" && "$livehash" != "$expected_current" && "$livehash" != "$expected_latest" && "$livehash" != "$expected_new" && "$livehash" != "$expected_6f" && "$livehash" != "$wantedhash" ]]; then
     echo "ERROR: Live $rel differs from reviewed GitHub baseline. Nothing deployed."
     echo "Actual Git blob hash: $livehash"
     exit 1
@@ -152,18 +153,20 @@ for spec in \
   approved_old="${spec#*:}"
   approved_current=""
   approved_previous=""
+  approved_6f=""
   case "$rel" in
     "admin/transaction_control.php") approved_current="38b789250fb667441a9a8e7921772767f0999867" ;;
     "admin/transaction_control_api.php")
       approved_current="f9118bbed910a78b66f577a883d939c4c503a262"
-      approved_previous="7d6444fed1ff735d04b71adc63872f1a39ad48f8" ;;
+      approved_previous="7d6444fed1ff735d04b71adc63872f1a39ad48f8"
+      approved_6f="d117318bb21fdc156d446439358ea79419accc0c" ;;
     "admin/assets/transaction-control.js") approved_current="f5ddcabb07f5a68e86c9a70d9e5a2fbe2d972cbe" ;;
     "admin/assets/transaction-control.css") approved_current="527dd8532008c4487fcf7a2d6def86a405a717f4" ;;
   esac
   if [[ -f "$LIVE/$rel" ]]; then
     livehash="$(git hash-object "$LIVE/$rel")"
     wantedhash="$(git hash-object "$SOURCE/$rel")"
-    if [[ "$livehash" != "$approved_old" && "$livehash" != "$approved_current" && "$livehash" != "$approved_previous" && "$livehash" != "$wantedhash" ]]; then
+    if [[ "$livehash" != "$approved_old" && "$livehash" != "$approved_current" && "$livehash" != "$approved_previous" && "$livehash" != "$approved_6f" && "$livehash" != "$wantedhash" ]]; then
       echo "ERROR: Existing $rel differs from exact audited versions. Nothing deployed."
       exit 1
     fi
