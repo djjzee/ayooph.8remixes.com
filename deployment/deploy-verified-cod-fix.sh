@@ -13,6 +13,7 @@ FILES=(
   "admin/_financial_allocation.php"
   "admin/_financial_flow.php"
   "admin/_test_earnings_preview.php"
+  "admin/_test_earnings_preview.php"
   "admin/index.php"
   "admin/_sidebar.php"
   "admin/transaction_control.php"
