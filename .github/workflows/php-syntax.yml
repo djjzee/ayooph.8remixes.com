@@ -7,6 +7,8 @@ on:
       - "deployment/**"
       - "admin/**"
       - "api/v1/**"
+      - "cli/smart_pabili_maintenance.php"
+      - "tests/smart_pabili_auto_cod_test.php"
       - ".github/workflows/php-syntax.yml"
   workflow_dispatch:
 
@@ -37,6 +39,10 @@ jobs:
           grep -Fq 'admin/index.php' deployment/deploy-verified-cod-fix.sh
       - name: Test Admin finance null and malformed settlement handling
         run: php tests/admin_financial_allocation_test.php
+      - name: Test TEST-only automatic COD settlement gates
+        run: php tests/smart_pabili_auto_cod_test.php
+      - name: Syntax-check Smart Pabili maintenance task
+        run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files
         shell: bash
         run: |
