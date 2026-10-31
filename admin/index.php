@@ -199,7 +199,7 @@ $customersForForms = $section==='finance' ? rowsQ($pdo,"SELECT id,name FROM user
 $reportFrom = (string)($_GET['from'] ?? date('Y-m-01'));$reportTo=(string)($_GET['to'] ?? date('Y-m-d'));
 if(strtotime($reportFrom)===false)$reportFrom=date('Y-m-01');if(strtotime($reportTo)===false)$reportTo=date('Y-m-d');
 $reportSummary=[];$topVendors=[];$topRiders=[];$topProducts=[];$financialFlow=[];
-$reportTestPreview=null;$reportTestPeriod=null;
+$reportTestPreview=null;$reportTestPeriod=null;$reportPendingPreview=null;$reportPendingPeriod=null;
 if($section==='reports'){
     $from=$reportFrom.' 00:00:00';$to=date('Y-m-d H:i:s',strtotime($reportTo.' +1 day')-1);
     $reportOrderVisible=adminTrashNotDeleted('order','o');$reportPabiliVisible=adminTrashNotDeleted('pabili','p');$reportPharmacyVisible=adminTrashNotDeleted('pharmacy','pr');
@@ -216,11 +216,13 @@ if($section==='reports'){
     $financialFlow=adminFinancialFlow($pdo,$from,$to);
     if(ayooFinancialLivemode()===0){
         $reportTestPreview=adminTestEarningsPreview($pdo);
+        $reportPendingPreview=adminSmartPabiliPendingPreview($pdo);
         $manila=new DateTimeZone('Asia/Manila');
         $rangeStart=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$reportFrom,$manila);
         $rangeEnd=DateTimeImmutable::createFromFormat('!Y-m-d',(string)$reportTo,$manila);
         if($rangeStart && $rangeEnd && $rangeEnd >= $rangeStart && !$reportTestPreview['error']){
             $reportTestPeriod=adminTestEarningsPreviewPeriod($reportTestPreview,$rangeStart,$rangeEnd->modify('+1 day'));
+            $reportPendingPeriod=adminSmartPabiliPendingPreviewPeriod($reportPendingPreview,$rangeStart,$rangeEnd->modify('+1 day'));
         }
     }
 }
@@ -230,8 +232,12 @@ $dashboardPendingSmartPabili=['pending_count'=>0,'paid_count'=>0,'final_customer
 $dashboardTestPreview=['rows'=>[],'count'=>0,'error'=>false,'skipped'=>0,'limited'=>false,
 'handling_cents'=>0,'rider_commission_cents'=>0,'gross_cents'=>0,'estimated_net_cents'=>0];
 $dashboardSimulated=false;$dashboardTestPeriods=[];
+$dashboardPendingPreview=null;
 if($section==='dashboard'){
-    if(ayooFinancialLivemode()===0)$dashboardTestPreview=adminTestEarningsPreview($pdo);
+    if(ayooFinancialLivemode()===0){
+        $dashboardTestPreview=adminTestEarningsPreview($pdo);
+        $dashboardPendingPreview=adminSmartPabiliPendingPreview($pdo);
+    }
     // A delivered order is not automatically a recognized AYOO income posting.
     // Show unsettled Smart Pabili volume separately, with explicit financial mode.
     if(ayooSpOperationalReady($pdo)){
@@ -303,6 +309,20 @@ $title=$sectionMeta[0];$subtitle=$sectionMeta[1];
 
 <?php if($unclassifiedFinancialRows):?><div class="alert warning" role="status"><b>Legacy financial records need review.</b> <?=array_sum($unclassifiedFinancialRows)?> records have no verified payment-mode history and are excluded from TEST/LIVE totals until reviewed. Their stored amounts and original ledger entries are unchanged.</div><?php endif;?>
 <?php if($section==='dashboard'):?>
+<?php if($dashboardPendingPreview && (int)($dashboardPendingPreview['count']??0)>0):?>
+<section class="panel" aria-label="Unposted Smart Pabili orders" style="margin:0 0 16px;padding:16px">
+ <div class="panel-head"><div><h2>TEST Smart Pabili · Pending Clearance</h2><p><strong>Not yet posted income.</strong> Rider COD confirmation does not automatically complete Customer Received or financial settlement.</p></div></div>
+ <div class="cards">
+  <div class="stat-card"><div><small>DELIVERED / PAID, NOT SETTLED</small><strong><?=(int)$dashboardPendingPreview['count']?></strong></div></div>
+  <div class="stat-card"><div><small>POTENTIAL AYOO NET · NOT POSTED</small><strong><?=money($dashboardPendingPreview['potential_net_cents']/100)?></strong></div></div>
+  <div class="stat-card"><div><small>NEEDS PRICE RECONCILIATION</small><strong><?=(int)$dashboardPendingPreview['review_count']?></strong></div></div>
+ </div>
+ <p class="finance-disclaimer">Only <?=(int)$dashboardPendingPreview['valid_count']?> internally consistent pending TEST order(s) contribute to potential net. Price mismatches are excluded. No ledger posting or wallet balance is created.</p>
+</section>
+<?php endif;?>
+<?php if(!empty($dashboardPendingPreview['error'])):?>
+<div class="alert warning">Pending TEST forecast unavailable. Posted financial records were not modified.</div>
+<?php endif;?>
 <?php if((int)$dashboardPendingSmartPabili['pending_count']>0):?><div class="alert warning" role="status"><b>Delivered Smart Pabili orders are awaiting financial settlement (<?=ayooFinancialLivemode()?'LIVE':'TEST'?> mode).</b> <?=(int)$dashboardPendingSmartPabili['pending_count']?> pending order(s), <?=(int)$dashboardPendingSmartPabili['paid_count']?> marked paid; <?=money((int)$dashboardPendingSmartPabili['final_customer_total_cents']/100)?> combined recorded customer totals. <b>Customer order totals are NOT AYOO profit</b> and are not included in the settled-income header. Review outstanding confirmation, payment and reconciliation evidence before posting earnings.</div><?php endif;?>
 <?php if((int)($dashboardRevenue['unverified_smart_pabili_settlements']??0)>0):?><div class="alert warning" role="status"><b>Financial report needs reconciliation.</b> <?=(int)$dashboardRevenue['unverified_smart_pabili_settlements']?> settled Smart Pabili record(s) have missing or invalid settlement breakdown. Their financial contributions are excluded from displayed income estimates until independently reviewed. No orders, payments, or ledger entries were modified.</div><?php endif;?>
 <section class="finance-hero">
@@ -427,6 +447,22 @@ $grossNormal=floatQ($pdo,"SELECT COALESCE(SUM(subtotal),0) FROM orders o WHERE "
 
 <?php elseif($section==='reports'):?>
 <div class="section-tools"><form class="search report-filter" method="get"><input type="hidden" name="section" value="reports"><input type="date" name="from" value="<?=e($reportFrom)?>"><span>to</span><input type="date" name="to" value="<?=e($reportTo)?>"><button>Apply</button></form><?php if(adminHasPermission('reports.export',$admin)):?><a class="btn primary" href="export.php?from=<?=urlencode($reportFrom)?>&to=<?=urlencode($reportTo)?>">Export CSV (posted records)</a><?php endif;?></div>
+<?php if(ayooFinancialLivemode()===0 && $reportPendingPeriod && $reportPendingPeriod['count']>0):?>
+<section class="panel" aria-label="Unposted Smart Pabili pipeline" style="margin-bottom:16px">
+ <div class="panel-head"><div><h2>Pending Clearance · TEST Orders</h2><p>Delivered orders not yet financially settled. Potential fees are <strong>not posted AYOO income</strong>.</p></div></div>
+ <div class="cards">
+  <div class="stat-card"><div><small>PAID, NOT SETTLED</small><strong><?=(int)$reportPendingPeriod['count']?></strong></div></div>
+  <div class="stat-card"><div><small>POTENTIAL SERVICE FEES</small><strong><?=money($reportPendingPeriod['handling_cents']/100)?></strong></div></div>
+  <div class="stat-card"><div><small>POTENTIAL NET · NOT POSTED</small><strong><?=money($reportPendingPeriod['potential_net_cents']/100)?></strong></div></div>
+  <div class="stat-card"><div><small>PRICE REVIEW</small><strong><?=(int)$reportPendingPeriod['review_count']?></strong></div></div>
+ </div>
+ <p class="finance-disclaimer">Only <?=(int)$reportPendingPeriod['valid_count']?> internally consistent candidates counted. Customer confirmation and settlement still required.</p>
+ <div class="table-wrap"><table><thead><tr><th>Order</th><th>Delivered</th><th>State</th><th>Potential net</th></tr></thead><tbody>
+ <?php foreach($reportPendingPeriod['rows'] as $p):?>
+ <tr><td>#<?=(int)$p['order_id']?></td><td><?=e((string)$p['delivered_at'])?></td><td><?=!empty($p['review'])?'PRICE REVIEW':e((string)$p['financial_state'])?></td><td><?=!empty($p['review'])?'Not counted':money($p['potential_net_cents']/100)?></td></tr>
+ <?php endforeach;?></tbody></table></div>
+</section>
+<?php endif;?>
 <?php if(ayooFinancialLivemode()===0):?>
 <section class="panel" aria-label="Simulated TEST orders report" style="margin-bottom:16px">
  <div class="panel-head"><div><h2>TEST · Smart Pabili Financial Breakdown (not posted)</h2><p>Read-only simulation for <?=e($reportFrom)?> to <?=e($reportTo)?>, grouped by delivery date (Asia/Manila). No actual funds, ledger settlement, or withdrawable earnings are created.</p></div></div>
