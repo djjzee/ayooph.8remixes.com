@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/_phase5_cod.php';
 
 /**
  * Deliberately OFF until TEST-mode reconciliation and accounting review pass.
@@ -34,7 +35,7 @@ function ayooSpV3AutoCodFactsReady(array $facts): bool
 function ayooSpV3AutoCodReady(PDO $pdo,int $id,array $o):bool
 {
     if(!ayooSpV3AutoCodEnabled()||($o['payment_method']??'')!=='cod')return false;
-    // A real remittance allocation must be fully confirmed; do not use the
+    // A PayMongo-verified remittance allocation must be fully confirmed; do not use the
     // rider's overall displayed COD capacity as proof of THIS order's cash.
     $q=$pdo->prepare("SELECT b.id,b.approved_amount,b.outstanding_amount,b.state
           FROM ayoo_phase5_cod_obligations b
@@ -45,7 +46,7 @@ function ayooSpV3AutoCodReady(PDO $pdo,int $id,array $o):bool
         $q=$pdo->prepare("SELECT COALESCE(SUM(a.allocated_amount),0)
            FROM ayoo_phase5_cod_allocations a
            JOIN ayoo_phase5_cod_remittances r ON r.id=a.remittance_id
-           WHERE a.obligation_id=? AND r.rider_id=? AND r.status='confirmed'");
+           WHERE a.obligation_id=? AND r.rider_id=? AND r.status='confirmed' AND r.request_key LIKE 'gateway-%'");
         $q->execute([(int)$ob['id'],(int)$o['rider_id']]);
         $cashVerified=ayooP5Money($q->fetchColumn()?:'0')===ayooP5Money($ob['approved_amount']);
     }
