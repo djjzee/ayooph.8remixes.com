@@ -46,7 +46,15 @@ function ayooSpCatalogTestReserve(PDO $pdo,int $order,int $amount):void {
  if(!$pdo->inTransaction()||!ayooSpCatalogTestOrder($pdo,$order)||$amount<1)throw new RuntimeException('Active TEST catalog order required.');
  $q=$pdo->prepare('SELECT t.purchase_cap_cents FROM ayoo_sp_catalog_test_branches t JOIN orders o ON o.vendor_id=t.vendor_id WHERE o.id=? AND t.enabled=1 FOR UPDATE');$q->execute([$order]);$cap=(int)$q->fetchColumn();
  if($cap<1||$amount>$cap)throw new RuntimeException('This estimate exceeds the TEST purchase limit.');
- $q=$pdo->prepare('SELECT state FROM ayoo_sp_v3_reservations WHERE order_id=? FOR UPDATE');$q->execute([$order]);$state=$q->fetchColumn();if($state!==false&&$state!=='held')throw new RuntimeException('Purchase already submitted; reconcile it first.');
+ require_once __DIR__.'/_smart_pabili_test_fund.php';
+ // The same locked Sandbox Purchase Fund applies to catalog TEST simulations.
+ // Only the reservation increase consumes additional virtual buying power.
+ $budget=ayooSpTestFundAvailable($pdo);
+ $q=$pdo->prepare('SELECT state,amount_cents,fee_cents FROM ayoo_sp_v3_reservations WHERE order_id=? FOR UPDATE');$q->execute([$order]);$existing=$q->fetch(PDO::FETCH_ASSOC);
+ if($existing && $existing['state']!=='held')throw new RuntimeException('Purchase already submitted; reconcile it first.');
+ $increase=$amount-($existing?(int)$existing['amount_cents']+(int)$existing['fee_cents']:0);
+ if($budget['shortfall_cents']>0 || $increase>$budget['available_cents'])
+     throw new RuntimeException('Sandbox Purchase Fund insufficient. Adjust virtual funds in Admin → Sandbox / Live.');
  $pdo->prepare("INSERT INTO ayoo_sp_v3_reservations(order_id,livemode,amount_cents,fee_cents) VALUES(?,0,?,0) ON DUPLICATE KEY UPDATE amount_cents=VALUES(amount_cents),updated_at_utc=UTC_TIMESTAMP(6)")->execute([$order,$amount]);
 }
 function ayooSpCatalogTestInitialize(PDO $pdo,array $o,array $evidence):void {
