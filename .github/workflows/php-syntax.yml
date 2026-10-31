@@ -9,6 +9,7 @@ on:
       - "api/v1/**"
       - "cli/smart_pabili_maintenance.php"
       - "tests/smart_pabili_auto_cod_test.php"
+      - "tests/order_gcash_balance_test.php"
       - ".github/workflows/php-syntax.yml"
   workflow_dispatch:
 
@@ -48,6 +49,8 @@ jobs:
         run: php tests/admin_test_earnings_preview_test.php
       - name: Test TEST-only automatic COD settlement gates
         run: php tests/smart_pabili_auto_cod_test.php
+      - name: Test TEST-only order-linked GCash planning without payment mutation
+        run: php tests/order_gcash_balance_test.php
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files
