@@ -157,13 +157,16 @@ function ayooSpTestCodConfirm(PDO $pdo,int $orderId,string $party,int $userId,?i
    $q=$pdo->prepare('SELECT customer_id FROM orders WHERE id=? AND status=\'delivered\' FOR UPDATE');$q->execute([$orderId]);if((int)$q->fetchColumn()!==$userId||!ayooSpV3HasProof($pdo,$orderId,'dropoff_package'))throw new RuntimeException('Owning customer and drop-off proof required.');
    $pdo->prepare('UPDATE ayoo_sp_orders SET customer_received_at_utc=COALESCE(customer_received_at_utc,UTC_TIMESTAMP(6)) WHERE order_id=?')->execute([$orderId]);ayooSpV3Settle($pdo,$orderId);return;
   }
-  $q=$pdo->prepare("SELECT o.customer_id,o.rider_id,o.status,o.payment_method,s.final_total_cents,s.customer_received_at_utc,s.rider_cod_confirmed_at_utc FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE");$q->execute([$orderId]);$o=$q->fetch(PDO::FETCH_ASSOC);
+  $q=$pdo->prepare("SELECT o.customer_id,o.rider_id,o.status,o.payment_method,s.final_total_cents,s.actual_cents,s.estimated_cents,s.original_total_cents,s.customer_received_at_utc,s.rider_cod_confirmed_at_utc FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE");$q->execute([$orderId]);$o=$q->fetch(PDO::FETCH_ASSOC);
   if(!$o||$o['status']!=='delivered'||$o['payment_method']!=='cod'||!ayooSpV3HasProof($pdo,$orderId,'dropoff_package'))throw new RuntimeException('Delivered TEST COD order and drop-off proof required.');
   $final=(int)($o['final_total_cents']??0);if($final<1)throw new RuntimeException('Final TEST COD amount is unavailable.');
   if($party==='customer'){
    if((int)$o['customer_id']!==$userId)throw new RuntimeException('Owning customer confirmation required.');
    $pdo->prepare('UPDATE ayoo_sp_orders SET customer_received_at_utc=COALESCE(customer_received_at_utc,UTC_TIMESTAMP(6)) WHERE order_id=?')->execute([$orderId]);
   }elseif($party==='rider'){
+    $expected=(int)$o['original_total_cents']+(int)$o['actual_cents']-(int)$o['estimated_cents'];
+    if($o['actual_cents']===null||$expected<1||$final!==$expected)
+      throw new RuntimeException('COD pricing mismatch: do not collect extra cash. Ask AYOO Admin to reconcile this order.');
    $q=$pdo->prepare('SELECT user_id FROM riders WHERE id=?');$q->execute([(int)$o['rider_id']]);if((int)$q->fetchColumn()!==$userId||$amount!==$final)throw new RuntimeException('Assigned rider and exact final TEST COD amount required.');
    require_once __DIR__.'/_phase5_cod.php';$ob=$pdo->prepare("SELECT approved_amount,state FROM ayoo_phase5_cod_obligations WHERE service='order' AND service_id=? AND rider_id=? FOR UPDATE");$ob->execute([$orderId,(int)$o['rider_id']]);$reserve=$ob->fetch(PDO::FETCH_ASSOC);if(!$reserve)throw new RuntimeException('TEST COD allocation reservation is missing.');
    $reserved=ayooP5Money($reserve['approved_amount']);if($reserve['state']==='reserved'&&$final<$reserved)ayooP5AdjustReserved($pdo,'order',$orderId,(int)$o['rider_id'],$final/100,$userId);
