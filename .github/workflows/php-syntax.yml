@@ -1,6 +1,13 @@
 name: PHP syntax check (safe PR validation)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'admin/**'
+      - 'deployment/**'
+      - 'tests/admin_pending_clearance_test.php'
+      - '.github/workflows/php-syntax.yml'
   pull_request:
     paths:
       - ".cpanel.yml"
@@ -57,6 +64,8 @@ jobs:
         run: php tests/admin_financial_allocation_test.php
       - name: Test read-only simulated TEST earnings preview
         run: php tests/admin_test_earnings_preview_test.php
+      - name: Test pending TEST clearance and duplicate-fee protection
+        run: php tests/admin_pending_clearance_test.php
       - name: Test TEST-only automatic COD settlement gates
         run: php tests/smart_pabili_auto_cod_test.php
       - name: Test Sandbox Purchase Fund balance and LIVE isolation
