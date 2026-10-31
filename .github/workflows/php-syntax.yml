@@ -44,6 +44,11 @@ jobs:
           grep -Fq 'admin/smart_pabili_test.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'admin/_smart_pabili_test_setup.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'admin/transaction_control_api.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_cod_allocation_policy.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_phase5_cod.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/rider/finance/index.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/customer/orders/detail.php' deployment/deploy-verified-cod-fix.sh
+          grep -Fq 'api/v1/_order_pricing_breakdown.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_smart_pabili_cod_readiness.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_smart_pabili_v3_proofs.php' deployment/deploy-verified-cod-fix.sh
           grep -Fq 'api/v1/_wallet_paymongo.php' deployment/deploy-verified-cod-fix.sh
