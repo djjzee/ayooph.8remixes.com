@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__,2) . '/_bootstrap.php';
 require_once dirname(__DIR__,2) . '/_order_receipt.php';
 require_once dirname(__DIR__,2) . '/_order_display.php';
+require_once dirname(__DIR__,2) . '/_order_pricing_breakdown.php';
 require_once dirname(__DIR__,2) . '/_smart_dispatch.php';
 require_once dirname(__DIR__,2) . '/_catalog.php';
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);
@@ -26,6 +27,14 @@ foreach($itemsStmt->fetchAll() as $i){
  $items[]=array_merge(['product_id'=>$i['product_id']!==null?(int)$i['product_id']:null,'name'=>(string)$i['item_name'],'unit_price'=>(float)$i['unit_price'],'quantity'=>(int)$i['quantity'],'line_total'=>(float)$i['line_total'],'image_url'=>$i['image_url']!==null?(string)$i['image_url']:null,'available'=>$available],ayooCatalogOrderItemPayload($i));
 }
 $reviewStmt=$pdo->prepare('SELECT rating,comment,created_at FROM order_reviews WHERE order_id=? LIMIT 1');$reviewStmt->execute([(int)$o['id']]);$review=$reviewStmt->fetch();
+$persistedFee=null;
+if(($o['fulfillment_mode']??'')==='smart_pabili' && ayooSpIsOrder($pdo,(int)$o['id'])){
+    $feeQuery=$pdo->prepare('SELECT handling_cents FROM ayoo_sp_orders WHERE order_id=?');
+    $feeQuery->execute([(int)$o['id']]);
+    $fee=$feeQuery->fetchColumn();
+    if($fee!==false)$persistedFee=(int)$fee;
+}
+$pricing=ayooOrderPricingBreakdown($o,$persistedFee);
 $receipt=ayooOrderReceipt($pdo,(int)$o['id']);
 $receiptStatus=$receipt?(string)$receipt['status']:((string)$o['status']==='delivered'?'waiting':null);
 $issues=$pdo->prepare('SELECT id,category,message,status,created_at FROM order_issues WHERE order_id=? AND customer_id=? ORDER BY id DESC LIMIT 10');$issues->execute([(int)$o['id'],(int)$user['id']]);
@@ -43,7 +52,13 @@ if($o['rider_profile_id']!==null){
 }
 $label=$dispatch&&$dispatch['state']==='queued'?'Rider reserved — completing a previous delivery':match((string)$o['status']){'pending'=>'Pending','accepted'=>'Accepted','preparing'=>'Preparing','ready_for_pickup'=>'Ready for pickup','rider_assigned'=>'Rider assigned','picked_up'=>'Picked up','on_the_way'=>'On the way','delivered'=>'Delivered','cancelled'=>'Cancelled',default=>ucwords(str_replace('_',' ',(string)$o['status']))};
 ayooJson(['success'=>true,'data'=>[
- 'order'=>['order_no'=>(string)$o['order_no'],'display_order_no'=>ayooOrderDisplayNumber($pdo,(int)$o['id']),'store_name'=>(string)$o['store_name'],'status'=>(string)$o['status'],'status_label'=>ayooSpStatusLabel($pdo,(int)$o['id'])??$label,'rider_id'=>$o['rider_id']!==null?(int)$o['rider_id']:null,'dispatch_state'=>$dispatch['state']??null,'rider_completing_previous_delivery'=>($dispatch['state']??null)==='queued','estimated_pickup_seconds'=>isset($dispatch['pickup_eta_seconds'])?(int)$dispatch['pickup_eta_seconds']:null,'tracking_available'=>(string)($o['fulfillment_method']??'delivery')==='delivery'&&$o['rider_id']!==null&&in_array((string)$o['status'],['rider_assigned','picked_up','on_the_way'],true),'payment_method'=>(string)$o['payment_method'],'payment_status'=>(string)$o['payment_status'],'subtotal'=>(float)$o['subtotal'],'delivery_fee'=>(float)$o['delivery_fee'],'tip_amount'=>(float)($o['tip_amount']??0),'total'=>(float)$o['total'],'delivery_address'=>(string)$o['delivery_address'],'eta'=>(string)$o['status']==='delivered'?'Completed':(string)$o['delivery_minutes'],'created_at'=>(string)$o['created_at']],
+ 'order'=>['order_no'=>(string)$o['order_no'],'display_order_no'=>ayooOrderDisplayNumber($pdo,(int)$o['id']),'store_name'=>(string)$o['store_name'],'status'=>(string)$o['status'],'status_label'=>ayooSpStatusLabel($pdo,(int)$o['id'])??$label,'rider_id'=>$o['rider_id']!==null?(int)$o['rider_id']:null,'dispatch_state'=>$dispatch['state']??null,'rider_completing_previous_delivery'=>($dispatch['state']??null)==='queued','estimated_pickup_seconds'=>isset($dispatch['pickup_eta_seconds'])?(int)$dispatch['pickup_eta_seconds']:null,'tracking_available'=>(string)($o['fulfillment_method']??'delivery')==='delivery'&&$o['rider_id']!==null&&in_array((string)$o['status'],['rider_assigned','picked_up','on_the_way'],true),'payment_method'=>(string)$o['payment_method'],'payment_status'=>(string)$o['payment_status'],'subtotal'=>(float)$o['subtotal'],'delivery_fee'=>(float)$o['delivery_fee'],'tip_amount'=>(float)($o['tip_amount']??0),'total'=>(float)$o['total'],
+    'service_fee'=>$pricing['service_fee_cents']/100,
+    'discount_amount'=>$pricing['discount_cents']/100,
+    'pricing_difference'=>$pricing['difference_cents']/100,
+    'pricing_reconciled'=>$pricing['reconciled'],
+    'service_fee_review_required'=>$pricing['high_service_fee'],
+    'delivery_address'=>(string)$o['delivery_address'],'eta'=>(string)$o['status']==='delivered'?'Completed':(string)$o['delivery_minutes'],'created_at'=>(string)$o['created_at']],
  'items'=>$items,'pabili_dispatch'=>$pabiliFlow,'cancellation_reason'=>$cancellationReason,'can_cancel'=>$pabiliFlow!==null?$pabiliFlow['can_cancel']:in_array((string)$o['status'],['pending','accepted'],true),'can_edit'=>false,'can_add_items'=>$pabiliFlow===null&&in_array((string)$o['status'],['pending','accepted'],true),'can_review'=>(string)$o['status']==='delivered'&&$receiptStatus==='received'&&!$review,
  'can_confirm_receipt'=>(string)$o['status']==='delivered'&&$receiptStatus!=='received',
  'receipt'=>$receiptStatus!==null?['status'=>$receiptStatus,'reason'=>$receipt&&$receipt['not_received_reason']!==null?(string)$receipt['not_received_reason']:null,'note'=>$receipt&&$receipt['customer_note']!==null?(string)$receipt['customer_note']:null,'responded_at'=>$receipt&&$receipt['responded_at']!==null?(string)$receipt['responded_at']:null]:null,
