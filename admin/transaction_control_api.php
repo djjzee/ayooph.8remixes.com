@@ -105,7 +105,7 @@ function tcSandboxPreflight(PDO $pdo):void {
   if(!tcTableExists($pdo,$table))continue;
   $col=tcModeColumn($pdo,$table);
   if($col===null)throw new RuntimeException('Financial mode marker missing in '.$table.'.');
-  $n=(int)$pdo->query('SELECT COUNT(*) FROM '+chr(96)+$table+chr(96)+' WHERE '+chr(96)+$col+chr(96)+'=1 OR '+chr(96)+$col+chr(96)+' IS NULL')->fetchColumn();
+  $n=(int)$pdo->query('SELECT COUNT(*) FROM '.chr(96).$table.chr(96).' WHERE '.chr(96).$col.chr(96).'=1 OR '.chr(96).$col.chr(96).' IS NULL')->fetchColumn();
   if($n>0)throw new RuntimeException('LIVE or unclassified records exist in '.$table.'. Isolate the TEST dataset first.');
  }
  foreach([
@@ -116,7 +116,7 @@ function tcSandboxPreflight(PDO $pdo):void {
   if(!tcTableExists($pdo,$table))continue;
   $col=tcModeColumn($pdo,$table);
   $allowed=implode(',',array_map(static fn($v)=>$pdo->quote($v),$statuses));
-  $sql='SELECT COUNT(*) FROM '+chr(96)+$table+chr(96)+' WHERE '+chr(96)+$col+chr(96)+'=0 AND (status IS NULL OR status NOT IN ('.$allowed.'))';
+  $sql='SELECT COUNT(*) FROM '.chr(96).$table.chr(96).' WHERE '.chr(96).$col.chr(96).'=0 AND (status IS NULL OR status NOT IN ('.$allowed.'))';
   if((int)$pdo->query($sql)->fetchColumn()>0)throw new RuntimeException('Pending provider transaction in '.$table.'. Resolve before reset.');
  }
 }
