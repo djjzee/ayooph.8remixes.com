@@ -1,7 +1,6 @@
 ---
-# AYOO Smart Pabili verified-prepaid receipt adjustment release.
-# Exactly four audited backend files. No SQL, wallet balance mutation, COD
-# allocation reset, migration, Android build or unrelated Maps deployment.
+# AYOO Customer Credit V1: reviewed TEST-only eight-file PHP release.
+# No SQL, no .env, no Android artifacts and no financial ledger resets.
 deployment:
   tasks:
-    - /bin/bash deployment/deploy-model2-prepaid-adjustments.sh
+    - /bin/bash deployment/deploy-customer-credit-test-v1.sh
