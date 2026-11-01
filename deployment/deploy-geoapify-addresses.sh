@@ -31,13 +31,13 @@ declare -A PREVIOUS=(
   ["admin/store_organizer.php"]="6f8253d5baf8ee031bd3ca2f5e982c652f8b03c8"
 )
 declare -A TARGET=(
-  ["api/v1/location/address_lookup.php"]="ddb1a08b33544aa64bc8edeee74d86f55116f93c"
-  ["rider/assets/address.js"]="e4ae068127a89dc5933b5d64986b4c6ba9a9f78f"
-  ["rider/address.php"]="406723b10d219d804ab87d4a625b8e6a9883f8f5"
+  ["api/v1/location/address_lookup.php"]="7fba85b384abdfeeaf99780480e0c090f256cca0"
+  ["rider/assets/address.js"]="55d0e536413d72b6cd5ddd7699fe620b24f6a189"
+  ["rider/address.php"]="b65d34a15a11fb03e9044a755c16316424a95412"
   ["assets/address-sync.js"]="cd93aae59fc899c231223c0c068378bfd956eb09"
-  ["assets/landing.js"]="ef71d48219a8b28865dbc60fb687e20d7f0cfb3b"
-  ["index.php"]="704f33d8499473d2c9795f498561fb07df31f443"
-  ["admin/assets/store-organizer-maps.js"]="3acc502b64c68d3b6fb1b3849bb64d078310d376"
+  ["assets/landing.js"]="01829ebf4dd07861fae23e598a1937dd8a056f72"
+  ["index.php"]="7da7868e46143f77c74961f452cd89df452aa6fc"
+  ["admin/assets/store-organizer-maps.js"]="3b2e3c7f038b2c3dbe31771031b3f018abd6f324"
   ["admin/store_organizer.php"]="cf1b731c7cc82da852b8e15bf33c1b76300018ae"
 )
 
@@ -50,6 +50,18 @@ fi
 }
 command -v git >/dev/null 2>&1 || { echo "ERROR: git CLI missing."; exit 1; }
 command -v php >/dev/null 2>&1 || { echo "ERROR: php CLI missing."; exit 1; }
+
+# The already-deployed first Geoapify release is an acceptable source for this precision patch.
+declare -A INTERMEDIATE=(
+  ["api/v1/location/address_lookup.php"]="ddb1a08b33544aa64bc8edeee74d86f55116f93c"
+  ["rider/assets/address.js"]="e4ae068127a89dc5933b5d64986b4c6ba9a9f78f"
+  ["rider/address.php"]="406723b10d219d804ab87d4a625b8e6a9883f8f5"
+  ["assets/address-sync.js"]="cd93aae59fc899c231223c0c068378bfd956eb09"
+  ["assets/landing.js"]="ef71d48219a8b28865dbc60fb687e20d7f0cfb3b"
+  ["index.php"]="704f33d8499473d2c9795f498561fb07df31f443"
+  ["admin/assets/store-organizer-maps.js"]="3acc502b64c68d3b6fb1b3849bb64d078310d376"
+  ["admin/store_organizer.php"]="cf1b731c7cc82da852b8e15bf33c1b76300018ae"
+)
 
 # Full preflight: refuse to overwrite unknown production changes.
 for rel in "${FILES[@]}"; do
@@ -64,7 +76,7 @@ for rel in "${FILES[@]}"; do
   fi
   if [[ -f "$dest" ]]; then
     live_blob="$(git hash-object "$dest")"
-    if [[ "$live_blob" != "${PREVIOUS[$rel]}" && "$live_blob" != "${TARGET[$rel]}" ]]; then
+    if [[ "$live_blob" != "${PREVIOUS[$rel]}" && "$live_blob" != "${INTERMEDIATE[$rel]}" && "$live_blob" != "${TARGET[$rel]}" ]]; then
       echo "ERROR: Live $rel has unreviewed changes (blob: $live_blob). No files deployed."
       echo "ACTION: Compare the live file against GitHub before retrying. Do not force overwrite."
       exit 1
