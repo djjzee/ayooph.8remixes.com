@@ -65,6 +65,7 @@ function ayooSharedLiveRoute(PDO $pdo,string $service,int $id,?int $expectedRide
     $destLng=$row[$phase==='pickup'?'pickup_longitude':'delivery_longitude']===null?null:(float)$row[$phase==='pickup'?'pickup_longitude':'delivery_longitude'];
     if(!ayooLiveRoutePointValid($originLat,$originLng)||!ayooLiveRoutePointValid($destLat,$destLng))throw new RuntimeException('active_route_gps_unavailable');
 
+    require_once __DIR__.'/_free_routing.php';
     $cacheDir=dirname(__DIR__,2).'/storage/runtime/live-routes';
     if(!is_dir($cacheDir)&&!@mkdir($cacheDir,0770,true)&&!is_dir($cacheDir))throw new RuntimeException('active_route_cache_unavailable');
     $cacheFile=$cacheDir.'/'.$service.'-'.$id.'-'.$riderId.'-'.$phase.'.json';
@@ -73,40 +74,32 @@ function ayooSharedLiveRoute(PDO $pdo,string $service,int $id,?int $expectedRide
         if(!flock($handle,LOCK_EX))throw new RuntimeException('active_route_cache_unavailable');
         rewind($handle);$cached=json_decode(stream_get_contents($handle)?:'',true);
         $fresh=is_array($cached)&&isset($cached['generated_unix'],$cached['origin']['latitude'],$cached['origin']['longitude'],$cached['destination']['latitude'],$cached['destination']['longitude'])
+          &&($cached['source']??'')==='ayoo_shared_geoapify_motorcycle'
           &&time()-(int)$cached['generated_unix']<=20
           &&ayooLiveRouteMeters($originLat,$originLng,(float)$cached['origin']['latitude'],(float)$cached['origin']['longitude'])<=80
           &&ayooLiveRouteMeters($destLat,$destLng,(float)$cached['destination']['latitude'],(float)$cached['destination']['longitude'])<=10;
         if($fresh){$cached['cache_hit']=true;return $cached;}
 
-        $key=ayooEnv('GOOGLE_ROUTES_API_KEY',ayooEnv('GOOGLE_MAPS_API_KEY'));
-        if($key==='')throw new RuntimeException('active_route_not_configured');
-        if(!function_exists('curl_init'))throw new RuntimeException('active_route_transport_unavailable');
-        $request=json_encode([
-          'origin'=>['location'=>['latLng'=>['latitude'=>$originLat,'longitude'=>$originLng]]],
-          'destination'=>['location'=>['latLng'=>['latitude'=>$destLat,'longitude'=>$destLng]]],
-          'travelMode'=>'TWO_WHEELER','routingPreference'=>'TRAFFIC_AWARE','computeAlternativeRoutes'=>false,
-          'polylineQuality'=>'HIGH_QUALITY','polylineEncoding'=>'ENCODED_POLYLINE','languageCode'=>'en','units'=>'METRIC',
-        ],JSON_THROW_ON_ERROR);
+        // Use the same audited motorcycle road provider for pricing and live rider routes.
+        // No Google route tokens, Google billing or fallback. Rider route shape is unchanged.
         if(session_status()===PHP_SESSION_ACTIVE)session_write_close();
-        $curl=curl_init('https://routes.googleapis.com/directions/v2:computeRoutes');
-        curl_setopt_array($curl,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$request,CURLOPT_HTTPHEADER=>[
-          'Content-Type: application/json','X-Goog-Api-Key: '.$key,
-          'X-Goog-FieldMask: routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.routeToken',
-        ],CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>8,CURLOPT_FOLLOWLOCATION=>false]);
-        if(strtolower(ayooEnv('APP_ENV'))==='local')curl_setopt_array($curl,[CURLOPT_PROXY=>'',CURLOPT_NOPROXY=>'routes.googleapis.com']);
-        if(PHP_OS_FAMILY==='Windows'&&defined('CURLSSLOPT_NATIVE_CA'))curl_setopt($curl,CURLOPT_SSL_OPTIONS,CURLSSLOPT_NATIVE_CA);
-        $body=curl_exec($curl);$status=(int)curl_getinfo($curl,CURLINFO_HTTP_CODE);curl_close($curl);
-        if(!is_string($body)||$status!==200)throw new RuntimeException('active_route_provider_unavailable');
-        $decoded=json_decode($body,true);$google=$decoded['routes'][0]??null;
-        $encoded=is_array($google)?(string)($google['polyline']['encodedPolyline']??''):'';
-        $meters=is_array($google)?(int)($google['distanceMeters']??0):0;$seconds=is_array($google)?(int)ceil((float)rtrim((string)($google['duration']??''),'s')):0;
-        if($encoded===''||$meters<1||$seconds<1)throw new RuntimeException('active_route_provider_unavailable');
+        try{
+          $road=ayooFreeRoadRoute($originLat,$originLng,$destLat,$destLng,true);
+        }catch(RuntimeException $e){
+          throw new RuntimeException('active_route_provider_unavailable',0,$e);
+        }
+        $encoded=(string)$road['encoded_polyline'];
+        $meters=(int)$road['distance_meters'];$seconds=(int)$road['duration_seconds'];
+        if($encoded===''||$meters<1||$seconds<1)
+          throw new RuntimeException('active_route_provider_unavailable');
         $generated=time();$route=[
           'service'=>$service,'id'=>$id,'rider_id'=>$riderId,'phase'=>$phase,
-          'encoded_polyline'=>$encoded,'route_token'=>(string)($google['routeToken']??''),'distance_meters'=>$meters,'duration_seconds'=>$seconds,
-          'origin'=>['latitude'=>$originLat,'longitude'=>$originLng],'destination'=>['latitude'=>$destLat,'longitude'=>$destLng],
+          'encoded_polyline'=>$encoded,'route_token'=>'','distance_meters'=>$meters,'duration_seconds'=>$seconds,
+          'origin'=>['latitude'=>$originLat,'longitude'=>$originLng],
+          'destination'=>['latitude'=>$destLat,'longitude'=>$destLng],
           'destination_name'=>$phase==='pickup'?(string)$row['pickup_name']:(string)$row['customer_name'],
-          'source'=>'ayoo_shared_google_two_wheeler','generated_at'=>date(DATE_ATOM,$generated),'generated_unix'=>$generated,'cache_hit'=>false,
+          'source'=>'ayoo_shared_geoapify_motorcycle','generated_at'=>date(DATE_ATOM,$generated),
+          'generated_unix'=>$generated,'cache_hit'=>false,
         ];
         $route['route_version']=substr(hash('sha256',$service.'|'.$id.'|'.$riderId.'|'.$phase.'|'.$encoded.'|'.$generated),0,20);
         ftruncate($handle,0);rewind($handle);fwrite($handle,json_encode($route,JSON_UNESCAPED_SLASHES));fflush($handle);
