@@ -30,7 +30,7 @@ foreach($stmt->fetchAll() as $row){
             if($p2Attempts++>=15)continue; // cap candidate lookups to bound API usage
             $offer=ayooPhase2Offer($pdo,$row,$ctx['rider'],$phase2Settings);
             $row['rider_to_store_km']=$offer['distance_km'];
-            $row['rider_earning']=round((float)$phase2Financial['rider_base_earning']+$offer['incentive'],2);
+            $row['rider_earning']=round((float)$phase2Financial['rider_base_earning']+$offer['incentive']+(float)($row['tip_amount']??0),2);
             $p2Count++;
         }catch(Throwable $e){$p2Error=$e->getMessage();$blockedOfferCount++;continue;}
     }
