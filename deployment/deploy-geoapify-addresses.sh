@@ -38,7 +38,7 @@ declare -A TARGET=(
   ["assets/landing.js"]="01829ebf4dd07861fae23e598a1937dd8a056f72"
   ["index.php"]="7da7868e46143f77c74961f452cd89df452aa6fc"
   ["admin/assets/store-organizer-maps.js"]="3b2e3c7f038b2c3dbe31771031b3f018abd6f324"
-  ["admin/store_organizer.php"]="cf1b731c7cc82da852b8e15bf33c1b76300018ae"
+  ["admin/store_organizer.php"]="d057ddda3e3011e8b708b9e65494eb252c0036e1"
 )
 
 if [[ "$SOURCE" == "$LIVE" || "$SOURCE" == "$LIVE/"* ]]; then
