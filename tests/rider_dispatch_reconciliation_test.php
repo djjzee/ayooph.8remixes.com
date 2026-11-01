@@ -36,10 +36,19 @@ $assert=function(bool $expected,string $name)use($check):void{
     echo "PASS #$number $name\n";
 };
 $assert(false,'Verified full COD remittance, proof uploads, paid store, no customer rating: next job eligible');
-$pdo->exec("UPDATE ayoo_phase5_cod_obligations SET state='collected'");
-$assert(true,'Merely collected COD without remittance still blocks');
+// The COD ledger, not a global settlement timestamp, owns the capacity
+// reservation. Collected/partial obligations count against available capacity
+// and overdue checks run in the separate Phase 5 new-booking gate.
+$pdo->exec("UPDATE ayoo_phase5_cod_obligations SET state='collected',outstanding_amount=567.40");
+$assert(false,'Collected COD exposure is capacity-reserved, not globally blocked');
+$pdo->exec("UPDATE ayoo_phase5_cod_obligations SET state='partial',outstanding_amount=200.00");
+$assert(false,'Partial COD remittance leaves reserved exposure; other capacity remains usable');
+$pdo->exec("UPDATE ayoo_phase5_cod_obligations SET state='reserved'");
+$assert(true,'Unconfirmed COD collection still blocks');
+$pdo->exec("UPDATE ayoo_phase5_cod_obligations SET state='disputed'");
+$assert(true,'Disputed COD still blocks even with remaining capacity');
 $pdo->exec("UPDATE ayoo_phase5_cod_obligations SET state='settled',outstanding_amount=2");
-$assert(true,'Positive remaining COD liability still blocks');
+$assert(true,'Settled ledger with nonzero outstanding is invalid and blocks');
 $pdo->exec("UPDATE ayoo_phase5_cod_obligations SET outstanding_amount=0");
 $storePaid=false;
 $assert(true,'Unverified store purchase still blocks');
@@ -62,8 +71,16 @@ $pdo->exec("UPDATE ayoo_sp_orders SET collected_cents=56740,rider_cod_confirmed_
 $assert(true,'Missing rider COD confirmation blocks');
 $pdo->exec("UPDATE ayoo_sp_orders SET rider_cod_confirmed_at_utc='2026-10-30 08:43:50'");
 $pdo->exec("UPDATE orders SET payment_status='unpaid'");
-$assert(true,'Unpaid order blocks');
+$assert(false,'Stale unpaid flag alone cannot block COD when receipt, cash and obligation are independently verified');
 $pdo->exec("UPDATE orders SET payment_status='paid'");
+$pdo->exec("UPDATE ayoo_sp_orders SET execution_mode='operational'");
+$assert(true,'Legacy operational shopping advances still require separate fund reconciliation');
+$pdo->exec("UPDATE ayoo_sp_orders SET execution_mode='secure_v3'");
+$pdo->exec("UPDATE orders SET payment_method='wallet',payment_status='unpaid'");
+$assert(true,'Unpaid wallet order still blocks because no COD ledger backs the risk');
+$pdo->exec("UPDATE orders SET payment_status='paid'");
+$assert(false,'Fully prepaid shopping with purchase and delivery proof does not block new job');
+$pdo->exec("UPDATE orders SET payment_method='cod'");
 $mode=1;
 $assert(false,'Old TEST order does not block LIVE rider job');
 $mode=0;
@@ -71,4 +88,6 @@ $pdo->exec("UPDATE ayoo_sp_orders SET settled_at_utc='2026-10-30 09:00:00'");
 $assert(false,'Fully settled order no longer needs a hold');
 $pdo->exec("UPDATE ayoo_sp_orders SET settled_at_utc=NULL");
 $assert(false,'Cleared TEST COD still eligible without customer rating');
+$pdo->exec("DELETE FROM ayoo_phase5_cod_obligations");
+$assert(true,'Delivered COD with no reservation ledger never bypasses financial controls');
 echo "All reconciliation eligibility regression tests passed.\n";
