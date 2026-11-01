@@ -124,8 +124,8 @@ function ayooCustomerCreditApplyTopup(PDO $pdo,int $user,int $topupId,int $amoun
     ['user:'.$user=>-$pay,'system:customer-credit-receivable'=>$pay],
     'Automatic repayment of accepted AYOO Customer Credit via verified top-up');
   $pdo->prepare("UPDATE ayoo_customer_credit SET remaining_cents=remaining_cents-?,
-     state=IF(remaining_cents=?,'settled','issued') WHERE id=? AND state='issued'")
-     ->execute([$pay,$pay,(int)$c['id']]);
+     state=IF(remaining_cents=0,'settled','issued') WHERE id=? AND state='issued'")
+     ->execute([$pay,(int)$c['id']]);
   $left-=$pay;$paid+=$pay;
  }
  return $paid;
