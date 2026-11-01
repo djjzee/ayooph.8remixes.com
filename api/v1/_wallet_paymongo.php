@@ -90,6 +90,10 @@ function ayooWalletReconcileTopup(PDO $pdo, string $checkoutId, ?callable $fetch
                 ayooWalletPost($pdo,'topup:'.$topup['reference'],$deltas,'Rider COD reserve top-up via GCash');
             } else {
                 ayooWalletPost($pdo,'topup:'.$topup['reference'],['user:'.$topup['user_id']=>$amount,'system:clearing'=>-$amount],'AYOO Pay top-up');
+                // Customer Credit repayment happens only AFTER provider-confirmed
+                // top-up, atomically with the wallet credit and in oldest-first order.
+                require_once __DIR__.'/_customer_credit.php';
+                ayooCustomerCreditApplyTopup($pdo,(int)$topup['user_id'],(int)$topup['id'],$amount);
             }
             if($fee>0)ayooWalletPost($pdo,'topup-fee:'.$topup['reference'],['system:fees'=>-$fee,'system:clearing'=>$fee],'Top-up processing fee paid by AYOO');
             $pdo->prepare("UPDATE ayoo_wallet_topups SET status='paid',payment_id=?,provider_fee_cents=?,paid_at=NOW() WHERE id=?")->execute([$pid,$fee,(int)$topup['id']]);
