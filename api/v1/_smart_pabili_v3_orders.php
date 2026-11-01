@@ -33,7 +33,9 @@ function ayooSpV3Action(PDO $pdo,array $o,array $user,array $in):array {
  $id=(int)$o['id'];$action=(string)($in['action']??'');$rider=$user['role']==='rider';
  if($action==='cancel_review'&&$user['role']==='customer'&&(int)$o['customer_id']===(int)$user['id']){ayooPabiliCancel($pdo,$id,(int)$user['id'],(int)$user['id'],'Cancelled by customer.');return ayooSpPayload($pdo,$id);}
  if($rider){
-  ayooSpV3Context($pdo,$id,(int)$user['id'],(string)($in['device_hash']??''));
+  // A shortfall report happens at drop-off, not at the original pickup.
+  // Keep approved-device and prepaid checks; omit only pickup GPS for reports.
+  ayooSpV3Context($pdo,$id,(int)$user['id'],(string)($in['device_hash']??''),$action!=='report_shortfall');
   if($action==='complete_purchase'){ayooSpRequireRequestKey($in);$q=$pdo->prepare('SELECT version FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);if((int)$q->fetchColumn()!==(int)($in['version']??-1))throw new RuntimeException('Shopping list changed. Refresh before completing purchase.');ayooSpV3CompletePurchase($pdo,$o,(int)$user['id']);return ayooSpPayload($pdo,$id,'rider');}
   if($action==='report_shortfall'){
    ayooSpRequireRequestKey($in);
