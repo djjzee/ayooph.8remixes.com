@@ -1,5 +1,5 @@
 <?php
-/** Source-level invariants; does not replace MySQL/Google Routes integration testing. */
+/** Source-level invariants; does not replace MySQL/Geoapify motorcycle routing integration testing. */
 declare(strict_types=1);
 $root=dirname(__DIR__);
 function readP2(string $name):string {global $root;$src=file_get_contents($root.'/'.$name);if(!is_string($src))throw new RuntimeException('Cannot read '.$name);return $src;}
@@ -16,7 +16,10 @@ $vendor=readP2('api/v1/vendor/orders/status.php');
 $web=readP2('assets/landing.js');
 $sql=readP2('database/036_phase2_road_delivery_test.sql');
 ckP2(str_contains($route,'ayooEnvironmentIsTest()')&&str_contains($route,'AYOO_PHASE2_DELIVERY_ENABLED'),'LIVE cannot enter new pricing engine');
-ckP2(str_contains($route,'routes.googleapis.com/directions/v2:computeRoutes')&&str_contains($route,'routes.distanceMeters,routes.duration'),'Google road route used as source of pricing and ETA');
+$freeRoute=readP2('api/v1/_free_routing.php');
+ckP2(str_contains($route,'ayooFreeRoadRoute')&&str_contains($freeRoute,'api.geoapify.com/v1/routing')&&str_contains($freeRoute,"'mode'=>'motorcycle'"),'free-tier motorcycle road route source for pricing and ETA');
+ckP2(!str_contains($route,'routes.googleapis.com')&&!str_contains($freeRoute,'routes.googleapis.com'),'No billable Google Routes fallback in pricing');
+ckP2(str_contains($freeRoute,">=450")&&str_contains($freeRoute,'Free routing quota is temporarily exhausted'),'Road routing has fail-closed daily free credit budget');
 ckP2(str_contains($route,'ayooPhase2Settings($pdo)')&&str_contains($route,'ayooPhase1Calculate($settings'),'Phase 1 DB settings and simulator engine reused');
 ckP2(str_contains($cart,'ayooPhase2ApplyStores($pdo,$groups')&&str_contains($checkout,'ayooPhase2ApplyStores($pdo,$groups')&&str_contains($paid,'ayooPhase2ApplyStores($pdo,$groups'),'quote, checkout, and payment pre-snapshot share pricing');
 ckP2(str_contains($checkout,'ayooPhase2AssertClientPrice($in,$phase2Quote)')&&str_contains($paymentStart,'ayooPhase2AssertClientPrice($in,$snapshot)'),'COD/wallet/PayMongo reject client price tampering');
