@@ -7,12 +7,11 @@ if (!adminRbacReady(adminDb()) || ($actor['admin_level'] ?? '') !== 'master' || 
     http_response_code(403);
     exit('Master Admin Map Editor is only available to the Master Admin in TEST MODE.');
 }
-$googleMaps = require dirname(__DIR__) . '/config/google_maps.php';
-$key = (string)($googleMaps['api_key'] ?? '');
 ?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Master Map Editor · AYOO</title>
 <link rel="stylesheet" href="assets/master-map.css?v=4">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.css">
 </head><body>
 <div class="editor-shell">
   <aside class="side" id="side">
@@ -49,6 +48,7 @@ $key = (string)($googleMaps['api_key'] ?? '');
     </section>
   </main>
 </div>
-<script>window.AYOO_MASTER_MAP={csrf:<?=json_encode(csrfToken(),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT)?>,api:'master_map_api.php',key:<?=json_encode($key,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT)?>};</script>
-  <script src="assets/master-map.js?v=7"></script>
+<script>window.AYOO_MASTER_MAP={csrf:<?=json_encode(csrfToken(),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT)?>,api:'master_map_api.php'};</script>
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js"></script>
+  <script src="assets/master-map-free.js?v=1"></script>
 </body></html>
