@@ -20,7 +20,9 @@ $userId = (int)$ctx['user']['id'];
 $in = ayooInput();
 $orderId = (int)($in['order_id'] ?? 0);
 $newStatus = trim((string)($in['status'] ?? ''));
+$customerCreditSelected=($in['customer_credit']??false)===true;
 $confirmedCodCents=null;if(array_key_exists('cod_amount',$in)&&$in['cod_amount']!==null&&$in['cod_amount']!==''){try{$confirmedCodCents=ayooP5Money($in['cod_amount']);}catch(Throwable $e){ayooJson(['success'=>false,'message'=>'Enter the exact cash amount received.'],422);}}
+if($customerCreditSelected && $newStatus!=='delivered')ayooJson(['success'=>false,'message'=>'Customer Credit is only allowed at final delivery.'],422);
 if ($orderId <= 0 || $newStatus === '') {
     ayooJson(['success' => false, 'message' => 'Order and status are required.'], 422);
 }
@@ -83,8 +85,21 @@ try {
         if($newStatus==='delivered'){
             ayooSpV3DropoffGps($pdo,$order);if(!ayooSpV3HasProof($pdo,$orderId,'dropoff_package'))throw new RuntimeException('Capture the package drop-off photo before completing delivery.');
             $money=$pdo->prepare('SELECT final_total_cents,collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$money->execute([$orderId]);$shopping=$money->fetch(PDO::FETCH_ASSOC);if(!$shopping||$shopping['final_total_cents']===null)throw new RuntimeException('Final customer total is unavailable.');
-            $shoppingCodDue=ayooSpV3CodDue($shopping,(int)$shopping['final_total_cents']);ayooSpV3SyncCodReservation($pdo,$orderId,$riderId,$userId,$shoppingCodDue);
-            if($shoppingCodDue>0){if($confirmedCodCents!==$shoppingCodDue)throw new RuntimeException('Confirm the exact cash due from the customer: '.ayooP5Php($shoppingCodDue).'.');ayooP5Collect($pdo,'order',$orderId,$riderId,$userId,ayooP5Php($shoppingCodDue));$pdo->prepare('UPDATE ayoo_sp_orders SET rider_cod_confirmed_at_utc=COALESCE(rider_cod_confirmed_at_utc,UTC_TIMESTAMP(6)),collected_cents=collected_cents+? WHERE order_id=?')->execute([$shoppingCodDue,$orderId]);}
+            $shoppingCodDue=ayooSpV3CodDue($shopping,(int)$shopping['final_total_cents']);
+            require_once dirname(__DIR__,2).'/_customer_credit.php';
+            if($customerCreditSelected){
+                if($confirmedCodCents!==null||$order['payment_method']==='cod')throw new RuntimeException('Customer Credit cannot be combined with rider cash collection or COD.');
+                ayooCustomerCreditIssue($pdo,$orderId,$riderId,(int)$order['customer_id'],$shoppingCodDue);
+                ayooSpV3SyncCodReservation($pdo,$orderId,$riderId,$userId,0);
+            }else{
+                ayooCustomerCreditCloseOffer($pdo,$orderId);
+                ayooSpV3SyncCodReservation($pdo,$orderId,$riderId,$userId,$shoppingCodDue);
+                if($shoppingCodDue>0){
+                    if($confirmedCodCents!==$shoppingCodDue)throw new RuntimeException('Confirm exact cash received: '.ayooP5Php($shoppingCodDue));
+                    ayooP5Collect($pdo,'order',$orderId,$riderId,$userId,ayooP5Php($shoppingCodDue));
+                    $pdo->prepare('UPDATE ayoo_sp_orders SET rider_cod_confirmed_at_utc=COALESCE(rider_cod_confirmed_at_utc,UTC_TIMESTAMP(6)),collected_cents=collected_cents+? WHERE order_id=?')->execute([$shoppingCodDue,$orderId]);
+                }
+            }
         }
     }
     if((ayooPhase4Enabled()||ayooSharedRequiresHandover($pdo,$orderId))&&!$isShopping) {
