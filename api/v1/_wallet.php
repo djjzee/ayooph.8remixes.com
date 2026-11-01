@@ -285,6 +285,11 @@ function ayooWalletCharge(PDO $pdo, int $userId, string $service, int $id, int $
 {
     if ($cents<1) throw new RuntimeException('Wallet payment must be greater than zero.');
     ayooWalletInit($pdo,$userId);
+    // Previously consented, separately recorded credit is repaid before a new
+    // AYOO Pay checkout. This is the customer's existing funded wallet cash,
+    // NEVER a loan against the next order and NEVER a rider deduction.
+    require_once __DIR__.'/_customer_credit.php';
+    ayooCustomerCreditApplyCheckout($pdo,$userId,$service,$id);
     ayooWalletPost($pdo,'charge:'.$service.':'.$id,['user:'.$userId=>-$cents,'system:escrow'=>$cents],'AYOO Pay payment · '.$service.' #'.$id);
 }
 function ayooWalletAdjustCharge(PDO $pdo,int $userId,int $orderId,int $difference,string $service='order'): void
