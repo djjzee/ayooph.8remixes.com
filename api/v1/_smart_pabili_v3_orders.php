@@ -39,8 +39,6 @@ function ayooSpV3Action(PDO $pdo,array $o,array $user,array $in):array {
   if($action==='complete_purchase'){ayooSpRequireRequestKey($in);$q=$pdo->prepare('SELECT version FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);if((int)$q->fetchColumn()!==(int)($in['version']??-1))throw new RuntimeException('Shopping list changed. Refresh before completing purchase.');ayooSpV3CompletePurchase($pdo,$o,(int)$user['id']);return ayooSpPayload($pdo,$id,'rider');}
   if($action==='report_shortfall'){
    ayooSpRequireRequestKey($in);
-   // Report only: the rider cannot grant credit, write customer debt or
-   // acknowledge cash that was not physically received.
    if(!in_array((string)$o['status'],['picked_up','on_the_way'],true)
       ||!ayooSpV3HasProof($pdo,$id,'dropoff_package'))
      throw new RuntimeException('Capture the package drop-off photo before reporting nonpayment.');
@@ -48,8 +46,20 @@ function ayooSpV3Action(PDO $pdo,array $o,array $user,array $in):array {
    $q->execute([$id]);$shopping=$q->fetch(PDO::FETCH_ASSOC)?:[];
    $due=ayooSpV3CodDue($shopping,(int)($shopping['final_total_cents']??0));
    if($due<1)throw new RuntimeException('There is no remaining amount to report.');
-   ayooSpV3Incident($pdo,$id,(int)$user['id'],'customer_unable_to_pay',
-     'Customer unable to pay PHP '.number_format($due/100,2).'. No cash receipt acknowledged. AYOO Finance review required.');
+   require_once __DIR__.'/_customer_credit.php';
+   if(ayooCustomerCreditOfferEnabled($pdo)
+       &&in_array((string)$o['payment_method'],['gcash','maya','shopeepay','qrph','card','bpi','ubp'],true)
+       &&ayooCustomerCreditAllowedAmount($due)){
+     ayooCustomerCreditOffer($pdo,$o,$due);
+     require_once __DIR__.'/_customer_push.php';
+     ayooPushEvent($pdo,(int)$o['customer_id'],'customer-credit:offer:'.$id,
+       'CUSTOMER_CREDIT_OFFER','AYOO Customer Credit',
+       'Your rider reported ₱'.number_format($due/100,2).' unpaid. Open AYOO Pay to approve a no-interest deduction from your next top-up. No debt is created without your consent.',
+       'payment_alerts',$id,(int)$o['rider_id']);
+   }else {
+     ayooSpV3Incident($pdo,$id,(int)$user['id'],'customer_unable_to_pay',
+       'Customer unable to pay PHP '.number_format($due/100,2).'. No cash receipt acknowledged. AYOO Finance review required.');
+   }
    return ayooSpPayload($pdo,$id,'rider');
   }
   if(in_array($action,['receipt','confirm_advance','transfer_return'],true))throw new RuntimeException('secure_funding_required: V3 uses company-held QR funding and order-bound camera proofs, not personal cash or gallery receipts.');
@@ -67,6 +77,10 @@ function ayooSpV3Payload(PDO $pdo,int $id,string $audience):array {
  $q=$pdo->prepare('SELECT id,kind,state,uploaded_at_utc FROM ayoo_sp_v3_proofs WHERE order_id=? ORDER BY id');$q->execute([$id]);$s['proofs']=$q->fetchAll(PDO::FETCH_ASSOC);$s['simulated']=ayooSpV3Simulator($pdo);$s['protocol']=3;$s['model2_cod_enabled']=ayooSpSandboxCodOrder($pdo,$id);
  $s['sandbox']=ayooSpSandboxOrder($pdo,$id);$s['catalog_test']=ayooSpCatalogTestOrder($pdo,$id);if($s['catalog_test'])$s['simulated']=true;
  $s['funding_instructions']='AYOO pays the independently approved store QR from its separate Purchase Fund. Never use earnings, COD allocation or personal cash. Scan does not send payment. Receipt, pickup and drop-off camera evidence are required.';
+ require_once __DIR__.'/_customer_credit.php';
+ $credit=ayooCustomerCreditOrder($pdo,$id);
+ $s['customer_credit']=$credit?['state'=>(string)$credit['state'],
+  'amount_cents'=>(int)$credit['amount_cents'],'remaining_cents'=>(int)$credit['remaining_cents']]:null;
  $s['disclosure']='AYOO Smart Pabili — Admin-Managed Catalog. This is an assisted retail purchase; official merchant partnership is not implied. Prices are estimates. Any approved reduction is returned to AYOO Pay.';
  if($s['sandbox']){$s['disclosure']='PAYMONGO TEST ONLY — no real merchant is paid and no real goods should be collected.';$s['funding_instructions']='PayMongo sandbox account and published PHP25 TEST MERCHANT QR only. Customer payment, store payment and earnings are TEST entries. Never use a real merchant QR or personal cash.';}
  if($s['catalog_test']){$s['disclosure']='CATALOG TEST — no real merchant is paid. Do not collect real goods.';$s['funding_instructions']='Scan the TEST QR from Admin Payment Test. Store payment is simulated at the approved catalog total. Customer e-wallet uses PayMongo TEST payments; COD requires account verification.';}
