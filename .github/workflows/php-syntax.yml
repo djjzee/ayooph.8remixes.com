@@ -6,6 +6,8 @@ on:
     paths:
       - 'admin/**'
       - 'deployment/**'
+      - 'api/v1/_smart_dispatch_reconciliation.php'
+      - 'tests/rider_dispatch_reconciliation_test.php'
       - 'tests/admin_pending_clearance_test.php'
       - '.github/workflows/php-syntax.yml'
   pull_request:
