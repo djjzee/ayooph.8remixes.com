@@ -41,8 +41,13 @@
     candidate={lat:Number(lat),lng:Number(lng)};
     hasPickedLocation=true;
     if(!map)return;
-    if(!marker)marker=new maplibregl.Marker({draggable:true,color:'#ce247d'}).setLngLat([candidate.lng,candidate.lat]).addTo(map);
-    else marker.setLngLat([candidate.lng,candidate.lat]);
+    if(!marker){
+      marker=new maplibregl.Marker({draggable:true,color:'#ce247d'}).setLngLat([candidate.lng,candidate.lat]).addTo(map);
+      marker.on('dragend',()=>{
+        const point=marker.getLngLat();
+        void confirmAt(point.lat,point.lng,{reverse:true});
+      });
+    }else marker.setLngLat([candidate.lng,candidate.lat]);
     map.easeTo({center:[candidate.lng,candidate.lat],zoom,duration:280});
   }
   async function confirmAt(lat,lng,{reverse=false}={}){
@@ -160,23 +165,6 @@
     }
   }
   initMap();
-  // Install marker drag handler when the marker is first created.
-  const moveOriginal=moveCandidate;
-  // MapLibre markers are added lazily. Observe their creation only via the function below.
-  // Use a canvas-independent pointer on the marker, never on the Google Maps SDK.
-  const attachDrag=()=>{
-    if(marker&&!marker.__ayooDragAttached){
-      marker.__ayooDragAttached=true;
-      marker.on('dragend',()=>{
-        const point=marker.getLngLat();
-        void confirmAt(point.lat,point.lng,{reverse:true});
-      });
-    }
-  };
-  // Wrap every use of moveCandidate by registering drag handlers after a candidate exists.
-  // Event handlers are invoked in the browser task queue, so the observer is sufficient here.
-  map?.on('render',attachDrag);
-
   fetch('../api/v1/service-areas.php?role=vendor',{cache:'no-store'})
     .then(r=>r.json()).then(j=>{
       $('#vendorCities').textContent=j.success
