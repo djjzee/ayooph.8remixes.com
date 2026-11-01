@@ -1,6 +1,7 @@
 ---
-# Scoped AYOO Geoapify rollout. Historic checkout/COD deploy scripts remain
-# in deployment/ but must not run for an address-only change.
+# Urgent, scoped AYOO Rider COD capacity fix.
+# Deploys exactly one reviewed reconciliation helper. Unrelated address/maps
+# changes remain committed in GitHub and will require their own rollout later.
 deployment:
   tasks:
-    - /bin/bash deployment/deploy-geoapify-addresses.sh
+    - /bin/bash deployment/deploy-rider-cod-capacity-fix.sh
