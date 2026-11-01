@@ -33,7 +33,7 @@ function ayooPhase2Route(float $originLat, float $originLng, float $destLat, flo
  }
  $meters=$result['distance_meters']??null;
  $duration=$result['duration_seconds']??null;
- if(!is_numeric($meters)||(int)$meters<0||(int)$meters>1000000||(float)$meters!==(float)(int))
+ if(!is_numeric($meters)||(int)$meters<0||(int)$meters>1000000||(float)$meters!==(float)(int)$meters)
   throw new RuntimeException('Road route distance is unavailable.');
  if($duration!==null&&(!is_numeric($duration)||!is_finite((float)$duration)||(float)$duration<0))
   throw new RuntimeException('Invalid route travel time.');
