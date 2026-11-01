@@ -204,9 +204,11 @@ $googleMapsApiKey = trim((string)($googleMapsConfig['api_key'] ?? ''));
 
     <div class="delivery-map-shell">
       <div id="deliveryMap" class="delivery-map" aria-label="Choose exact delivery point on OpenStreetMap"></div>
-      <div class="delivery-map-guide"><span>⌖</span><div><b>Exact delivery point</b><small>Drag the pin or tap the map. The address above will update automatically.</small></div></div>
+      <div class="delivery-map-guide"><span>⌖</span><div><b>Exact delivery point</b><small>Address suggestions are approximate. Drag the pin or tap the exact pickup/drop-off entrance. Your typed address will not be overwritten.</small></div></div>
     </div>
 
+    <button type="button" class="gps-btn" id="confirmDeliveryPin" style="justify-content:center;margin:8px 0"><b>✓ Confirm this exact map pin</b></button>
+    <label class="address-field"><span>House / Unit / Building / Landmark (optional)</span><input id="addressDetailsInput" type="text" maxlength="200" placeholder="e.g. 2nd floor, near gate, green house" autocomplete="off"></label>
     <button class="primary-modal-btn" id="saveAddressBtn" type="button">Use this location <span>→</span></button>
     <div class="location-credit">Address search powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> · Map data © OpenStreetMap contributors</div>
     <div class="or"><span>or</span></div>
@@ -246,7 +248,7 @@ $googleMapsApiKey = trim((string)($googleMapsConfig['api_key'] ?? ''));
 <script src="/assets/customer-auth.js?v=1" defer></script>
 <script src="/assets/registration-draft.js?v=1" defer></script>
 <script src="/assets/customer-navigation.js?v=1" defer></script>
-<script src="/assets/landing.js?v=geoapify-20261101" defer></script>
+<script src="/assets/landing.js?v=geoapify-precision-20261101" defer></script>
 <script src="/assets/universal-shop.js?v=1" defer></script>
 <?php if(isset($ayooStorePageId)):?><script src="/store/store.js?v=clean-auto-refresh-20261028" defer></script><?php endif;?>
 <?php if(!empty($ayooPabiliCatalog)):?><script src="/assets/pabili-catalog.js?v=clean-topbar-20261028" defer></script><?php endif;?>
