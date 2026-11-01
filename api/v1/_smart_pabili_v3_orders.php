@@ -35,6 +35,21 @@ function ayooSpV3Action(PDO $pdo,array $o,array $user,array $in):array {
  if($rider){
   ayooSpV3Context($pdo,$id,(int)$user['id'],(string)($in['device_hash']??''));
   if($action==='complete_purchase'){ayooSpRequireRequestKey($in);$q=$pdo->prepare('SELECT version FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);if((int)$q->fetchColumn()!==(int)($in['version']??-1))throw new RuntimeException('Shopping list changed. Refresh before completing purchase.');ayooSpV3CompletePurchase($pdo,$o,(int)$user['id']);return ayooSpPayload($pdo,$id,'rider');}
+  if($action==='report_shortfall'){
+   ayooSpRequireRequestKey($in);
+   // Report only: the rider cannot grant credit, write customer debt or
+   // acknowledge cash that was not physically received.
+   if(!in_array((string)$o['status'],['picked_up','on_the_way'],true)
+      ||!ayooSpV3HasProof($pdo,$id,'dropoff_package'))
+     throw new RuntimeException('Capture the package drop-off photo before reporting nonpayment.');
+   $q=$pdo->prepare('SELECT final_total_cents,collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');
+   $q->execute([$id]);$shopping=$q->fetch(PDO::FETCH_ASSOC)?:[];
+   $due=ayooSpV3CodDue($shopping,(int)($shopping['final_total_cents']??0));
+   if($due<1)throw new RuntimeException('There is no remaining amount to report.');
+   ayooSpV3Incident($pdo,$id,(int)$user['id'],'customer_unable_to_pay',
+     'Customer unable to pay PHP '.number_format($due/100,2).'. No cash receipt acknowledged. AYOO Finance review required.');
+   return ayooSpPayload($pdo,$id,'rider');
+  }
   if(in_array($action,['receipt','confirm_advance','transfer_return'],true))throw new RuntimeException('secure_funding_required: V3 uses company-held QR funding and order-bound camera proofs, not personal cash or gallery receipts.');
   if(in_array($action,['found','unavailable','replacement','price','cashier_total','prepare_purchase'],true)){
    $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status NOT IN('failed','blocked')");$q->execute([$id]);if($q->fetchColumn())throw new RuntimeException('purchase_locked: A store payment is pending/paid. Changes require an incident and merchant resolution; do not silently change the purchase.');
