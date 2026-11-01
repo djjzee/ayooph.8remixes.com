@@ -88,9 +88,32 @@ function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {
  $pdo->prepare("UPDATE orders SET total=?,payment_status=?,status='picked_up' WHERE id=? AND status='rider_assigned'")->execute([number_format($final/100,2,'.',''),$codDue>0?'unpaid':'paid',$id]);$pdo->prepare("INSERT INTO order_status_history(order_id,status,actor_user_id,note) VALUES(?,'picked_up',?,'Model 2: confirmed store payment and private pickup evidence; no vendor handover.')")->execute([$id,$actor]);
 }
 function ayooSpV3CustomerReconcile(PDO $pdo,array $o,int $final,bool $explicitApproval):void {
- $id=(int)$o['id'];$q=$pdo->prepare('SELECT collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);$s=$q->fetch(PDO::FETCH_ASSOC);$delta=$final-((int)$s['collected_cents']-(int)$s['refunded_cents']);if(!$delta)return;
- if($delta>0)return; // The uncovered balance is collected as exact COD at drop-off.
- ayooWalletInit($pdo,(int)$o['customer_id']);ayooWalletPost($pdo,'sp:v3:customer:'.$id.':'.$s['collected_cents'].':'.$s['refunded_cents'].':'.$final,['user:'.$o['customer_id']=>-$delta,'system:escrow'=>$delta],$delta>0?'Explicit customer-approved extra purchase payment':'Disclosed purchase reduction returned to AYOO Pay');
+ $id=(int)$o['id'];$q=$pdo->prepare('SELECT collected_cents,refunded_cents,original_total_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);$s=$q->fetch(PDO::FETCH_ASSOC);$delta=$final-((int)$s['collected_cents']-(int)$s['refunded_cents']);if(!$delta)return;
+ if($delta>0){
+   // Customer-owned funds may only be debited with an order-specific approved
+   // payment change. Rider's cashier entry alone is NOT a payment authorization.
+   // External GCash/Maya/etc. customers pay the exact remainder at delivery.
+   if((string)$o['payment_method']!=='wallet')return;
+   if(!$explicitApproval)return;
+   $q=$pdo->prepare("SELECT proposal_json,decided_by FROM ayoo_sp_requests WHERE order_id=? AND kind='payment' AND status='approved' ORDER BY id DESC LIMIT 10");
+   $q->execute([$id]);$approved=false;
+   foreach($q->fetchAll(PDO::FETCH_ASSOC) as $request) {
+     $proposal=json_decode((string)$request['proposal_json'],true);
+     if((int)($proposal['final_total_cents']??-1)===$final
+        &&(int)$request['decided_by']===(int)$o['customer_id']){$approved=true;break;}
+   }
+   if(!$approved)throw new RuntimeException('Customer approval for the additional AYOO Pay amount is required.');
+   ayooSpV3WalletCoverage($pdo,(int)$o['customer_id'],$delta);
+   ayooWalletInit($pdo,(int)$o['customer_id']);
+   if(ayooWalletBalance($pdo,(int)$o['customer_id'])<$delta)
+     throw new RuntimeException('Customer AYOO Pay balance is insufficient for the approved extra amount. Ask the customer to top up.');
+ }
+ // Refund ALL prepaid overpayments to AYOO Pay, including GCash/Maya sources,
+ // using balanced idempotent ledger entries, not a rider cash transaction.
+ ayooWalletInit($pdo,(int)$o['customer_id']);
+ ayooWalletPost($pdo,'sp:v3:customer:'.$id.':'.$s['collected_cents'].':'.$s['refunded_cents'].':'.$final,
+   ['user:'.$o['customer_id']=>-$delta,'system:escrow'=>$delta],
+   $delta>0?'Customer-approved AYOO Pay additional purchase payment':'Actual store receipt surplus refunded to AYOO Pay');
  $pdo->prepare('UPDATE ayoo_sp_orders SET collected_cents=collected_cents+?,refunded_cents=refunded_cents+? WHERE order_id=?')->execute([max(0,$delta),max(0,-$delta),$id]);
 }
 function ayooSpV3Settle(PDO $pdo,int $id):bool {
