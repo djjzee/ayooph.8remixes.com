@@ -6,7 +6,7 @@
   const role=new URLSearchParams(location.search).get('draft');
   const safeRole=role&&/^[a-z0-9-]{1,50}$/i.test(role)?role:'rider';
   const draftKey='ayoo.'+safeRole+'.address.v1',endpoint='/api/v1/location/address_lookup.php';
-  let map=null,marker=null,selected=null,pendingCandidate=null,rows=[],revision=0,seq=0,timer=0,restoredNative=null;
+  let map=null,marker=null,selected=null,pendingCandidate=null,pinTouched=false,rows=[],revision=0,seq=0,timer=0,restoredNative=null;
   try{input.value=JSON.parse(localStorage.getItem(draftKey)||'null')?.text||'';}catch(_){}
   const valid=(lat,lng)=>Number.isFinite(Number(lat))&&Number.isFinite(Number(lng))&&lat>=4&&lat<=22&&lng>=116&&lng<=127;
   function save(){try{localStorage.setItem(draftKey,JSON.stringify({text:input.value,selected}));}catch(_){}}
@@ -27,7 +27,7 @@
   }
   async function place(lat,lng,address=null){
     if(!valid(lat,lng))throw Error('Choose a location in the Philippines.');
-    const ticket=++seq;clearTimeout(timer);
+    const ticket=++seq;clearTimeout(timer);pinTouched=true;
     const point={lat:Number(lat),lng:Number(lng)};
     if(map&&marker){marker.setLngLat([point.lng,point.lat]);map.easeTo({center:[point.lng,point.lat],zoom:16,duration:260});}
     // Reverse-geocoded streets can be nearby, not the entrance.
@@ -61,7 +61,7 @@
     }catch(e){if(ticket===seq){rows=[];list.replaceChildren();message(e.message||'Address search unavailable. Tap map to place a pin.');}}
   }
   function onText(value,externalRevision=null){
-    input.value=String(value||'');invalidate();save();clearTimeout(timer);
+    input.value=String(value||'');pinTouched=false;invalidate();save();clearTimeout(timer);
     if(externalRevision!==null)revision=Math.max(revision,Number(externalRevision)||0);
     const q=input.value.trim(),ticket=++seq;
     if(q.length<3)return;
@@ -70,7 +70,7 @@
   window.setAddressText=onText;
   window.selectAddressSuggestion=async(index)=>{
     const row=rows[index];if(!row||!valid(row.lat,row.lng))return;
-    ++seq;clearTimeout(timer);
+    ++seq;clearTimeout(timer);pinTouched=true;
     input.value=row.formatted;selected=null;pendingCandidate=row;rows=[];list.replaceChildren();save();
     if(map&&marker){marker.setLngLat([Number(row.lng),Number(row.lat)]);map.easeTo({center:[Number(row.lng),Number(row.lat)],zoom:16,duration:260});}
     status.textContent='Suggestion is approximate. Drag the pin to the exact entrance, tap the map, or press Confirm pin.';
@@ -82,7 +82,7 @@
     throw Error('Confirm the exact pickup/delivery entrance on the map first. Address search suggestions are approximate.');
   };
   document.getElementById('confirmPin')?.addEventListener('click',()=>{
-    if(!map||!marker)return;
+    if(!map||!marker||!pinTouched){message('Choose an address suggestion or tap the map before confirming a pin.');return;}
     const point=marker.getLngLat();
     void place(point.lat,point.lng,input.value.trim()).catch(e=>message(e.message));
   });
