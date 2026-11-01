@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AYOO address-only release: Geoapify + MapLibre web pickers (including Vendor registration).
-# Scope is deliberately limited: NO orders, finance, SQL, or APK files.
+# Scope is reviewed mapping + road-distance functions only: NO COD, wallet, finance formulas, SQL or APK files.
 set -Eeuo pipefail
 umask 077
 
@@ -18,6 +18,14 @@ FILES=(
   "admin/store_organizer.php"
   "vendor/register.php"
   "vendor/assets/register.js"
+  "api/v1/_free_routing.php"
+  "api/v1/_phase2_delivery.php"
+  "api/v1/_live_route.php"
+  "admin/master_map.php"
+  "admin/assets/master-map-free.js"
+  "admin/_service_map.php"
+  "admin/assets/service-area-map.js"
+  "api/v1/vendor/store/address_picker.php"
 )
 
 # Exact reviewed blobs: a prior approved live version OR this Geoapify release.
@@ -36,6 +44,14 @@ declare -A PREVIOUS=(
   ["admin/store_organizer.php"]="6f8253d5baf8ee031bd3ca2f5e982c652f8b03c8"
   ["vendor/register.php"]="645e709882e8a3ddee9635651e50e0427d99e0f8"
   ["vendor/assets/register.js"]="092d67aa5b4ebe77bc287aadf7084f840488b7bc"
+  ["api/v1/_free_routing.php"]=""
+  ["api/v1/_phase2_delivery.php"]="adf0cbdf64cbd39eedb58637acf3ca7a0fe97552"
+  ["api/v1/_live_route.php"]="14eb588672a5e1aab528c9519eb2a142741f064b"
+  ["admin/master_map.php"]="24b1ce4d4736774e0beddf8ecd1ad0db6dbe311f"
+  ["admin/assets/master-map-free.js"]=""
+  ["admin/_service_map.php"]="8cb15a6fcbe4b322e66919885ea0af829725e63e"
+  ["admin/assets/service-area-map.js"]="4dd7a957ad8d78ae18093554a140ead8f85d00f6"
+  ["api/v1/vendor/store/address_picker.php"]="5fbb68e86e1f46c51d254c9a907a1da5b3762688"
 )
 declare -A TARGET=(
   ["api/v1/location/address_lookup.php"]="7fba85b384abdfeeaf99780480e0c090f256cca0"
@@ -48,6 +64,14 @@ declare -A TARGET=(
   ["admin/store_organizer.php"]="d057ddda3e3011e8b708b9e65494eb252c0036e1"
   ["vendor/register.php"]="dbe86dc977d37bffcca73a35c44c2b327468eb25"
   ["vendor/assets/register.js"]="8f9651b33f764c52c9ae6f9583d4cb3d85f06211"
+  ["api/v1/_free_routing.php"]="50f3c3acf3dd903329c5e1e84ac46f2ecce24ef8"
+  ["api/v1/_phase2_delivery.php"]="d90dff06d24af63d687d8814c6b23b131653fd54"
+  ["api/v1/_live_route.php"]="712fe3930d098868f68088db8e993737d8742d59"
+  ["admin/master_map.php"]="075c7bf9a0099fa600203b40dfce0f1ae36134a0"
+  ["admin/assets/master-map-free.js"]="56bc48d8d04867711b1e0a4421e495f2f3c43535"
+  ["admin/_service_map.php"]="837887f3db063ef108df60df07b8a70385e382a3"
+  ["admin/assets/service-area-map.js"]="99ec19b5e27a9488a61ecdae69dbbff0973939d5"
+  ["api/v1/vendor/store/address_picker.php"]="4dff8583ed37949ad4fd791d6f8b58ae86a369d9"
 )
 
 if [[ "$SOURCE" == "$LIVE" || "$SOURCE" == "$LIVE/"* ]]; then
@@ -72,6 +96,14 @@ declare -A INTERMEDIATE=(
   ["admin/store_organizer.php"]="cf1b731c7cc82da852b8e15bf33c1b76300018ae"
   ["vendor/register.php"]=""
   ["vendor/assets/register.js"]=""
+  ["api/v1/_free_routing.php"]=""
+  ["api/v1/_phase2_delivery.php"]="adf0cbdf64cbd39eedb58637acf3ca7a0fe97552"
+  ["api/v1/_live_route.php"]="14eb588672a5e1aab528c9519eb2a142741f064b"
+  ["admin/master_map.php"]="24b1ce4d4736774e0beddf8ecd1ad0db6dbe311f"
+  ["admin/assets/master-map-free.js"]=""
+  ["admin/_service_map.php"]="8cb15a6fcbe4b322e66919885ea0af829725e63e"
+  ["admin/assets/service-area-map.js"]="4dd7a957ad8d78ae18093554a140ead8f85d00f6"
+  ["api/v1/vendor/store/address_picker.php"]="5fbb68e86e1f46c51d254c9a907a1da5b3762688"
 )
 
 # Full preflight: refuse to overwrite unknown production changes.
@@ -141,6 +173,6 @@ for rel in "${FILES[@]}"; do
   echo "Deployed address patch: $rel"
 done
 trap - ERR
-echo "SUCCESS: AYOO Geoapify/MapLibre address components (Customer, Rider, Vendor, Store Organizer) deployed; Git HEAD $REV"
+echo "SUCCESS: AYOO Geoapify/MapLibre address, map and motorcycle road routing components deployed; Git HEAD $REV"
 echo "Backup: $BACKUP"
 echo "Note: Configure GEOAPIFY_API_KEY or config/geoapify.local.php in the protected live site."
