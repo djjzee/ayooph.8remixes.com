@@ -11,6 +11,7 @@ on:
       - 'api/v1/_smart_pabili_v3_payments.php'
       - 'api/v1/_smart_pabili_v3_proofs.php'
       - 'api/v1/_smart_pabili_v3_orders.php'
+      - 'api/v1/_smart_pabili_shopping.php'
       - 'tests/smart_pabili_receipt_adjustments_test.php'
       - 'tests/admin_pending_clearance_test.php'
       - '.github/workflows/php-syntax.yml'
@@ -80,6 +81,14 @@ jobs:
         run: php tests/order_pricing_net_cod_test.php
       - name: Test Model 2 receipt adjustment and prepaid proof safety
         run: php tests/smart_pabili_receipt_adjustments_test.php
+      - name: Validate guarded Model 2 four-file deploy script
+        shell: bash
+        run: |
+          bash -n deployment/deploy-model2-prepaid-adjustments.sh
+          grep -Fq 'api/v1/_smart_pabili_v3_orders.php' deployment/deploy-model2-prepaid-adjustments.sh
+          grep -Fq 'api/v1/_smart_pabili_v3_payments.php' deployment/deploy-model2-prepaid-adjustments.sh
+          grep -Fq 'api/v1/_smart_pabili_v3_proofs.php' deployment/deploy-model2-prepaid-adjustments.sh
+          grep -Fq 'api/v1/_smart_pabili_shopping.php' deployment/deploy-model2-prepaid-adjustments.sh
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files
