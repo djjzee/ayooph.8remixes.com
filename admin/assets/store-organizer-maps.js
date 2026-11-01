@@ -10,7 +10,7 @@
   const say=(msg,error=false)=>{if(status){status.textContent=msg;status.dataset.error=error?'1':'0';}if(error&&fallback)fallback.hidden=false;};
   const valid=()=>lat.value!==''&&lng.value!==''&&isFinite(Number(lat.value))&&isFinite(Number(lng.value))&&Number(lat.value)>=4&&Number(lat.value)<=22&&Number(lng.value)>=116&&Number(lng.value)<=127;
   const point=()=>({lat:Number(lat.value),lng:Number(lng.value)});
-  let map=null,marker=null,timer=null,seq=0;
+  let map=null,marker=null,timer=null,seq=0,pinConfirmed=valid();
   async function lookup(mode,params){
     const url=new URL('/api/v1/location/address_lookup.php',location.origin);url.searchParams.set('mode',mode);
     Object.entries(params).forEach(([k,v])=>url.searchParams.set(k,String(v)));
@@ -26,14 +26,22 @@
     if(manualLng)manualLng.value=lng.value;
     marker?.setLngLat([Number(lngValue),Number(latValue)]);
     map?.easeTo({center:[Number(lngValue),Number(latValue)],zoom:17,duration:250});
-    say('Pin placed. Drag it to the exact store entrance, then save branch settings.');
+    say(pinConfirmed?'Confirmed entrance coordinates.':'Approximate map result. Drag the marker to the exact entrance or click Confirm pickup pin.');
   }
-  function select(row){address.value=row.formatted;city.value=row.city||city.value;province.value=row.province||province.value;setPoint(row.lat,row.lng);}
+  function select(row){
+    address.value=row.formatted;city.value=row.city||city.value;province.value=row.province||province.value;
+    pinConfirmed=false;setPoint(row.lat,row.lng);
+    say('Search result may represent the street or barangay center. Drag the pin or confirm the exact store entrance.');
+  }
   async function reverse(latValue,lngValue){
-    const ticket=++seq;setPoint(latValue,lngValue);
+    const ticket=++seq;pinConfirmed=true;setPoint(latValue,lngValue);
+    // Never replace a detailed branch address with a nearby street from reverse geocoding.
+    if(address.value.trim())return;
     try{const rows=await lookup('reverse',{lat:latValue,lng:lngValue});
-      if(ticket===seq&&rows[0]){address.value=rows[0].formatted;city.value=rows[0].city||city.value;province.value=rows[0].province||province.value;}
-    }catch(_){say('Pin placed. Address lookup unavailable; enter the address manually.');}
+      if(ticket===seq&&rows[0]){
+        address.value=rows[0].formatted;city.value=rows[0].city||city.value;province.value=rows[0].province||province.value;
+      }
+    }catch(_){say('Pin confirmed; enter the complete branch address manually.');}
   }
   async function search(quiet=false){
     const query=[address.value.trim(),city.value.trim(),province.value.trim()].filter(Boolean).join(', ');
@@ -46,22 +54,39 @@
   }
   const dropdown=document.createElement('div');dropdown.style.cssText='position:relative;z-index:20;max-height:200px;overflow:auto;background:#fff;box-shadow:0 4px 16px #0002;border-radius:9px';address.insertAdjacentElement('afterend',dropdown);
   address.addEventListener('input',()=>{
-    const ticket=++seq;clearTimeout(timer);dropdown.replaceChildren();if(address.value.trim().length<3)return;
+    const ticket=++seq;pinConfirmed=false;clearTimeout(timer);dropdown.replaceChildren();if(address.value.trim().length<3)return;
     timer=setTimeout(async()=>{
       try{
         const rows=await lookup('autocomplete',{text:address.value.trim()});
         if(ticket!==seq)return;
         rows.slice(0,5).forEach(row=>{const button=document.createElement('button');button.type='button';button.textContent=row.formatted;
           button.style.cssText='display:block;width:100%;padding:9px;text-align:left;border:0;background:white;cursor:pointer';
+          const type=document.createElement('small');type.style.cssText='display:block;color:#667085';type.textContent=['building','amenity'].includes(row.result_type)?'Confirm exact entrance':'Approximate '+(row.result_type||'place')+' location';button.append(type);
           button.onclick=()=>{++seq;clearTimeout(timer);dropdown.replaceChildren();select(row);};dropdown.append(button);
         });
       }catch(e){if(ticket===seq)say(e.message,true);}
     },500);
   });
+  const confirm=document.createElement('button');
+  confirm.type='button';confirm.textContent='✓ Confirm exact pickup entrance pin';
+  confirm.style.cssText='margin:8px 0;padding:10px 14px;border-radius:9px;background:#7026df;color:#fff;font-weight:700;cursor:pointer';
+  mapNode.insertAdjacentElement('afterend',confirm);
+  confirm.addEventListener('click',()=>{
+    if(!map||!marker){say('Map is still loading.',true);return;}
+    const p=marker.getLngLat();pinConfirmed=true;setPoint(p.lat,p.lng);
+    say('Exact pickup entrance pin confirmed. Review branch address, then save.');
+  });
+  form.addEventListener('submit',event=>{
+    if(!pinConfirmed&&valid()){
+      event.preventDefault();
+      say('Confirm exact pickup entrance on the map before saving this branch.',true);
+      confirm.focus();
+    }
+  });
   form.querySelector('[data-locate-address]')?.addEventListener('click',()=>void search(false));
   manualLat?.addEventListener('input',()=>{lat.value=manualLat.value;});
   manualLng?.addEventListener('input',()=>{lng.value=manualLng.value;});
-  const manual=()=>{if(valid())setPoint(point().lat,point().lng);};
+  const manual=()=>{if(valid()){pinConfirmed=true;setPoint(point().lat,point().lng);}};
   manualLat?.addEventListener('change',manual);manualLng?.addEventListener('change',manual);
   const css=document.createElement('link');css.rel='stylesheet';css.href='https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.css';document.head.append(css);
   const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js';
