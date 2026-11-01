@@ -1,13 +1,29 @@
 <?php
 declare(strict_types=1);
+/**
+ * A verified prepaid payment remains verified when a FINAL store-receipt
+ * adjustment creates an outstanding delivery balance. Do not mistake the
+ * post-purchase 'unpaid' marker for a missing original gateway payment.
+ * Proof, GPS, rider device and collection checks are still required.
+ */
+function ayooSpV3VerifiedPrepaidWithAdjustment(array $o):bool {
+ $net=(int)($o['collected_cents']??0)-(int)($o['refunded_cents']??0);
+ $final=$o['final_total_cents']??null;
+ return in_array((string)($o['status']??''),['picked_up','on_the_way'],true)
+    && in_array((string)($o['payment_method']??''),['wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp'],true)
+    && !empty($o['prepaid_verified_at_utc'])
+    && trim((string)($o['prepaid_provider_reference']??''))!==''
+    && $final!==null && (int)$final>0 && $net>0 && $net<(int)$final
+    && (string)($o['payment_status']??'')==='unpaid';
+}
 function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo=true):array {
- $q=$pdo->prepare("SELECT o.*,s.version shopping_version,s.secure_state,s.prepaid_verified_at_utc,s.purchase_authorized_total_cents,s.handling_cents,s.original_total_cents,s.estimated_cents,s.collected_cents,s.refunded_cents,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$order]);$o=$q->fetch(PDO::FETCH_ASSOC);
+ $q=$pdo->prepare("SELECT o.*,s.version shopping_version,s.secure_state,s.prepaid_verified_at_utc,s.purchase_authorized_total_cents,s.handling_cents,s.original_total_cents,s.estimated_cents,s.collected_cents,s.refunded_cents,s.final_total_cents,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$order]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('order_not_found: Active-mode secure shopping order required.');
  $q=$pdo->prepare("SELECT r.*,r.id rider_id,u.status account_status,TIMESTAMPDIFF(SECOND,r.last_location_at,NOW()) gps_age FROM riders r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=? AND u.role='rider' FOR UPDATE");$q->execute([(int)$o['rider_id'],$actor]);$r=$q->fetch(PDO::FETCH_ASSOC);
  if(!$r||$r['account_status']!=='active'||!in_array($r['online_status'],['online','busy'],true))throw new RuntimeException('rider_not_eligible: Assigned active online rider required.');
  if(ayooSpSandboxOrder($pdo,$order))ayooSpSandboxScope($pdo,$o,(int)$o['rider_id']);
  $sandboxCod=ayooSpSandboxCodOrder($pdo,$order);
- if(!$sandboxCod&&($o['payment_status']!=='paid'||!$o['prepaid_verified_at_utc']))throw new RuntimeException('prepaid_required: Verified prepaid customer payment is required outside the isolated TEST COD workflow.');
+ if(!$sandboxCod&&(!$o['prepaid_verified_at_utc']||($o['payment_status']!=='paid'&&!ayooSpV3VerifiedPrepaidWithAdjustment($o))))throw new RuntimeException('prepaid_required: Verify the original customer payment before continuing. Recorded receipt adjustments may still be due at delivery.');
  if(ayooSpCatalogTestOrder($pdo,$order))ayooSpCatalogTestDevice($pdo,$o,$device);
  else{$q=$pdo->prepare("SELECT device_hash FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([(int)$o['rider_id']]);$bound=$q->fetchColumn();if(!preg_match('/^[a-f0-9]{64}$/D',$device)||!$bound||!hash_equals((string)$bound,$device))throw new RuntimeException('device_review_required: Approved rider-device binding required.');}
  require_once __DIR__.'/rider/_identity.php';$identity=ayooRiderIdentityState($pdo,(int)$o['rider_id']);if($identity['enabled']&&(!$identity['enrolled']||!$identity['verified_today']))throw new RuntimeException('identity_required: Complete the existing daily identity verification.');
