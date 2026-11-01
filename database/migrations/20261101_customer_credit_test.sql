@@ -22,10 +22,11 @@ CREATE TABLE IF NOT EXISTS ayoo_customer_credit (
 CREATE TABLE IF NOT EXISTS ayoo_customer_credit_repayments (
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
  credit_id BIGINT UNSIGNED NOT NULL,
- topup_id BIGINT UNSIGNED NOT NULL,
+ topup_id BIGINT UNSIGNED NULL,
+ source_key VARCHAR(128) NOT NULL,
  amount_cents BIGINT NOT NULL,
  created_at_utc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
- PRIMARY KEY(id), UNIQUE KEY uq_credit_repayment_source(credit_id,topup_id),
- KEY ix_credit_repayment_topup(topup_id)
+ PRIMARY KEY(id), UNIQUE KEY uq_credit_repayment_source(source_key),
+ KEY ix_credit_repayment_topup(topup_id), KEY ix_credit_repayment_debt(credit_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 -- No enabling LIVE without separate reviewed finance and regulatory sign-off.
