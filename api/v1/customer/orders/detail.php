@@ -5,6 +5,7 @@ require_once dirname(__DIR__,2) . '/_order_receipt.php';
 require_once dirname(__DIR__,2) . '/_order_display.php';
 require_once dirname(__DIR__,2) . '/_order_pricing_breakdown.php';
 require_once dirname(__DIR__,2) . '/_smart_dispatch.php';
+require_once dirname(__DIR__,2) . '/_customer_rider_tip_boost.php';
 require_once dirname(__DIR__,2) . '/_catalog.php';
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);
 $pdo=ayooDb(); $user=ayooAuthUser($pdo);
@@ -53,6 +54,10 @@ if($o['rider_profile_id']!==null){
  $photo=trim((string)($o['rider_profile_photo']??''));
  $rider=['id'=>(int)$o['rider_profile_id'],'name'=>(string)($o['rider_name']??'AYOO Rider'),'phone'=>$o['rider_phone']!==null?(string)$o['rider_phone']:null,'vehicle_type'=>$o['vehicle_type']!==null?(string)$o['vehicle_type']:null,'vehicle_plate'=>$o['vehicle_plate']!==null?(string)$o['vehicle_plate']:null,'profile_photo'=>$photo!==''?'/'.ltrim($photo,'/'):null,'rating'=>$riderRating,'reviews'=>$reviewCount];
 }
+$findingRider=(string)$o['status']==='ready_for_pickup' && $o['rider_id']===null && (string)($o['fulfillment_method']??'delivery')==='delivery';
+$searchSeconds=$findingRider?ayooCustomerTipBoostWaitSeconds($pdo,$o):0;
+$canTipBoost=$findingRider && ayooCustomerTipBoostAllowed($pdo,$o);
+$tipRate=ayooCustomerTipBoostRate($pdo);
 $label=$dispatch&&$dispatch['state']==='queued'?'Rider reserved — completing a previous delivery':match((string)$o['status']){'pending'=>'Pending','accepted'=>'Accepted','preparing'=>'Preparing','ready_for_pickup'=>'Ready for pickup','rider_assigned'=>'Rider assigned','picked_up'=>'Picked up','on_the_way'=>'On the way','delivered'=>'Delivered','cancelled'=>'Cancelled',default=>ucwords(str_replace('_',' ',(string)$o['status']))};
 ayooJson(['success'=>true,'data'=>[
  'order'=>['order_no'=>(string)$o['order_no'],'display_order_no'=>ayooOrderDisplayNumber($pdo,(int)$o['id']),'store_name'=>(string)$o['store_name'],'status'=>(string)$o['status'],'status_label'=>ayooSpStatusLabel($pdo,(int)$o['id'])??$label,'rider_id'=>$o['rider_id']!==null?(int)$o['rider_id']:null,'dispatch_state'=>$dispatch['state']??null,'rider_completing_previous_delivery'=>($dispatch['state']??null)==='queued','estimated_pickup_seconds'=>isset($dispatch['pickup_eta_seconds'])?(int)$dispatch['pickup_eta_seconds']:null,'tracking_available'=>(string)($o['fulfillment_method']??'delivery')==='delivery'&&$o['rider_id']!==null&&in_array((string)$o['status'],['rider_assigned','picked_up','on_the_way'],true),'payment_method'=>(string)$o['payment_method'],'payment_status'=>(string)$o['payment_status'],'subtotal'=>(float)$o['subtotal'],'delivery_fee'=>(float)$o['delivery_fee'],'tip_amount'=>(float)($o['tip_amount']??0),'total'=>(float)$o['total'],
@@ -64,6 +69,9 @@ ayooJson(['success'=>true,'data'=>[
     'pricing_reconciled'=>$pricing['reconciled'],
     'service_fee_review_required'=>$pricing['high_service_fee'],
     'delivery_address'=>(string)$o['delivery_address'],'eta'=>(string)$o['status']==='delivered'?'Completed':(string)$o['delivery_minutes'],'created_at'=>(string)$o['created_at']],
+ 'finding_rider'=>$findingRider,'rider_search_seconds'=>$searchSeconds,
+ 'can_tip_boost'=>$canTipBoost,'tip_commission_pct'=>$tipRate,
+ 'can_add_items'=>$pabiliFlow===null&&in_array((string)$o['status'],['pending','accepted'],true),
  'items'=>$items,'pabili_dispatch'=>$pabiliFlow,'cancellation_reason'=>$cancellationReason,'can_cancel'=>$pabiliFlow!==null?$pabiliFlow['can_cancel']:in_array((string)$o['status'],['pending','accepted'],true),'can_edit'=>false,'can_add_items'=>$pabiliFlow===null&&in_array((string)$o['status'],['pending','accepted'],true),'can_review'=>(string)$o['status']==='delivered'&&$receiptStatus==='received'&&!$review,
  'can_confirm_receipt'=>(string)$o['status']==='delivered'&&$receiptStatus!=='received',
  'receipt'=>$receiptStatus!==null?['status'=>$receiptStatus,'reason'=>$receipt&&$receipt['not_received_reason']!==null?(string)$receipt['not_received_reason']:null,'note'=>$receipt&&$receipt['customer_note']!==null?(string)$receipt['customer_note']:null,'responded_at'=>$receipt&&$receipt['responded_at']!==null?(string)$receipt['responded_at']:null]:null,
