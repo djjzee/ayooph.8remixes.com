@@ -12,6 +12,9 @@ $tipRaw=$in['tip_amount']??null;
 if($no===''||!in_array((string)$tipRaw,['10','20','30','40','50'],true))
     ayooJson(['success'=>false,'message'=>'Choose one rider tip: ₱10, ₱20, ₱30, ₱40 or ₱50.'],422);
 $tipCents=(int)$tipRaw*100;
+$expectedFee=$in['expected_fee_cents']??null;
+if(!is_int($expectedFee)||$expectedFee<0||$expectedFee>5000)
+    ayooJson(['success'=>false,'message'=>'Review the current AYOO tip service fee before confirming.'],422);
 try {
     $pdo->beginTransaction();
     $q=$pdo->prepare('SELECT * FROM orders WHERE order_no=? AND customer_id=? LIMIT 1 FOR UPDATE');
@@ -23,6 +26,10 @@ try {
     }
     $rate=ayooCustomerTipBoostRate($pdo);
     $feeCents=ayooCustomerTipBoostFeeCents($tipCents,$rate);
+    if($expectedFee!==$feeCents){
+        $pdo->rollBack();
+        ayooJson(['success'=>false,'message'=>'The AYOO fee changed. Refresh the tip quote before paying.'],409);
+    }
     $chargeCents=$tipCents+$feeCents;
     $id=(int)$o['id'];
     // One affirmative customer tap authorizes precisely this tip + separately
