@@ -92,11 +92,24 @@ function ayooFreeRoadRoute(float $aLat,float $aLng,float $bLat,float $bLng,bool 
     $seconds=is_array($route)?($route['time']??null):null;
     if(!is_numeric($meters)||!is_numeric($seconds)||$meters<=0||$meters>150000||$seconds<=0)
         throw new RuntimeException('No valid road route found. Confirm pickup and drop-off pins.');
+    $steps=[];
+    if($geometry)foreach((array)($route['legs']??[]) as $leg){
+        foreach((array)($leg['steps']??[]) as $step){
+            if(!is_array($step))continue;
+            $text=trim((string)($step['instruction']['text']??''));
+            if($text==='')continue;
+            $steps[]=['instruction'=>mb_substr($text,0,240),
+                'distance_meters'=>(int)round(max(0,(float)($step['distance']??0))),
+                'from_index'=>(int)($step['from_index']??0),
+                'to_index'=>(int)($step['to_index']??0)];
+            if(count($steps)>=250)break 2;
+        }
+    }
     $out=['distance_meters'=>(int)round((float)$meters),
         'duration_seconds'=>(int)ceil((float)$seconds),
         'source'=>'geoapify_motorcycle_road',
         'encoded_polyline'=>$geometry?(string)($route['polyline5']??''):'',
-        'route_token'=>''];
+        'route_token'=>'','instructions'=>$steps];
     if($geometry&&$out['encoded_polyline']==='')throw new RuntimeException('Road route geometry unavailable.');
     $stored=$out+['cached_at'=>time()];
     $tmp=@tempnam($dir,'route-');
