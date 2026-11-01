@@ -95,6 +95,7 @@ function ayooSharedLiveRoute(PDO $pdo,string $service,int $id,?int $expectedRide
         $generated=time();$route=[
           'service'=>$service,'id'=>$id,'rider_id'=>$riderId,'phase'=>$phase,
           'encoded_polyline'=>$encoded,'route_token'=>'','distance_meters'=>$meters,'duration_seconds'=>$seconds,
+          'instructions'=>$road['instructions']??[],
           'origin'=>['latitude'=>$originLat,'longitude'=>$originLng],
           'destination'=>['latitude'=>$destLat,'longitude'=>$destLng],
           'destination_name'=>$phase==='pickup'?(string)$row['pickup_name']:(string)$row['customer_name'],
