@@ -13,6 +13,12 @@ on:
       - 'api/v1/_smart_pabili_v3_orders.php'
       - 'api/v1/_smart_pabili_shopping.php'
       - 'tests/smart_pabili_receipt_adjustments_test.php'
+      - 'api/v1/_customer_credit.php'
+      - 'api/v1/customer/credit.php'
+      - 'api/v1/_wallet_paymongo.php'
+      - 'api/v1/wallet/index.php'
+      - 'api/v1/rider/orders/status.php'
+      - 'tests/customer_credit_test.php'
       - 'tests/admin_pending_clearance_test.php'
       - '.github/workflows/php-syntax.yml'
   pull_request:
@@ -81,6 +87,8 @@ jobs:
         run: php tests/order_pricing_net_cod_test.php
       - name: Test Model 2 receipt adjustment and prepaid proof safety
         run: php tests/smart_pabili_receipt_adjustments_test.php
+      - name: Test TEST-only Customer Credit policy, consent and top-up ledger
+        run: php tests/customer_credit_test.php
       - name: Validate guarded Model 2 four-file deploy script
         shell: bash
         run: |
