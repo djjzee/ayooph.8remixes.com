@@ -17,35 +17,28 @@ function ayooPhase2Settings(PDO $pdo): array {
 }
 /** Returned provider data is NOT persisted as route cache. Financial snapshot persists approved meters. */
 function ayooPhase2Route(float $originLat, float $originLng, float $destLat, float $destLng): array {
- if(!ayooPhase2Coords($originLat,$originLng)||!ayooPhase2Coords($destLat,$destLng))throw new RuntimeException('Store or delivery location is invalid. Update the map pin.');
+ if(!ayooPhase2Coords($originLat,$originLng)||!ayooPhase2Coords($destLat,$destLng))
+  throw new RuntimeException('Store or delivery location is invalid. Update the map pin.');
  static $memo=[];
  $index=implode(':',[$originLat,$originLng,$destLat,$destLng]);
  if(isset($memo[$index]))return $memo[$index];
- // Mock transport is permitted ONLY in CLI test runner, never in web requests.
+ // Retain CLI-injected transport only for isolated existing finance regression tests.
  if(PHP_SAPI==='cli' && isset($GLOBALS['ayooPhase2RouteTransport']) && is_callable($GLOBALS['ayooPhase2RouteTransport'])) {
   $result=($GLOBALS['ayooPhase2RouteTransport'])($originLat,$originLng,$destLat,$destLng);
- } else {
-  $key=ayooEnv('GOOGLE_ROUTES_API_KEY',ayooEnv('GOOGLE_MAPS_API_KEY'));
-  if($key==='')throw new RuntimeException('Google Routes API key is not configured. Ask the administrator to enable Routes API.');
-  $payload=json_encode(['origin'=>['location'=>['latLng'=>['latitude'=>$originLat,'longitude'=>$originLng]]], 'destination'=>['location'=>['latLng'=>['latitude'=>$destLat,'longitude'=>$destLng]]], 'travelMode'=>'DRIVE','routingPreference'=>'TRAFFIC_UNAWARE','computeAlternativeRoutes'=>false,'languageCode'=>'en','units'=>'METRIC'],JSON_THROW_ON_ERROR);
-  if(!function_exists('curl_init')) throw new RuntimeException('PHP cURL is required for Google Routes API.');
-  $handle=curl_init('https://routes.googleapis.com/directions/v2:computeRoutes');
-  curl_setopt_array($handle,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$payload,CURLOPT_HTTPHEADER=>['Content-Type: application/json','X-Goog-Api-Key: '.$key,'X-Goog-FieldMask: routes.distanceMeters,routes.duration'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>6,CURLOPT_FOLLOWLOCATION=>false]);
-  // Local WAMP can inherit a stale machine proxy that blocks Google while the
-  // browser itself still has internet access. Keep hosting proxy behavior intact.
-  if(strtolower(ayooEnv('APP_ENV'))==='local')curl_setopt_array($handle,[CURLOPT_PROXY=>'',CURLOPT_NOPROXY=>'routes.googleapis.com']);
-  if(PHP_OS_FAMILY==='Windows'&&defined('CURLSSLOPT_NATIVE_CA'))curl_setopt($handle,CURLOPT_SSL_OPTIONS,CURLSSLOPT_NATIVE_CA);
-  $body=curl_exec($handle);$status=(int)curl_getinfo($handle,CURLINFO_HTTP_CODE);curl_close($handle);
-  if(!is_string($body)||$status!==200)throw new RuntimeException('Road routing is temporarily unavailable. No estimated or straight-line fee will be used.');
-  $decoded=json_decode($body,true);
-  $route=$decoded['routes'][0]??null;
-  if(!is_array($route))throw new RuntimeException('No drivable route was found between the selected locations.');
-  $result=['distance_meters'=>$route['distanceMeters']??null,'duration_seconds'=>isset($route['duration'])?(float)rtrim((string)$route['duration'],'s'):null];
+  $source='test_injected_road';
+ }else{
+  require_once __DIR__.'/_free_routing.php';
+  $result=ayooFreeRoadRoute($originLat,$originLng,$destLat,$destLng);
+  $source=$result['source'];
  }
- $meters=$result['distance_meters']??null;$duration=$result['duration_seconds']??null;
- if(!is_numeric($meters)||(int)$meters<0||(int)$meters>1000000||(float)$meters!==(float)(int)$meters)throw new RuntimeException('Road route distance is unavailable.');
- if($duration!==null&&(!is_numeric($duration)||!is_finite((float)$duration)||(float)$duration<0))throw new RuntimeException('Invalid route travel time.');
- return $memo[$index]=['distance_meters'=>(int)$meters,'duration_seconds'=>$duration===null?null:(int)ceil((float)$duration),'source'=>'google_routes_road'];
+ $meters=$result['distance_meters']??null;
+ $duration=$result['duration_seconds']??null;
+ if(!is_numeric($meters)||(int)$meters<0||(int)$meters>1000000||(float)$meters!==(float)(int))
+  throw new RuntimeException('Road route distance is unavailable.');
+ if($duration!==null&&(!is_numeric($duration)||!is_finite((float)$duration)||(float)$duration<0))
+  throw new RuntimeException('Invalid route travel time.');
+ return $memo[$index]=['distance_meters'=>(int)$meters,
+  'duration_seconds'=>$duration===null?null:(int)ceil((float)$duration),'source'=>$source];
 }
 function ayooPhase2Cents(float $amount): int {
  if(!is_finite($amount)||$amount<0||$amount>10000000) throw new RuntimeException('Amount out of range.');
@@ -60,7 +53,7 @@ function ayooPhase2StorePrice(array $settings,float $subtotal,int $meters,bool $
   'rider_earning'=>$finance['rider_base_earnings'],'total'=>$finance['customer_total_payment'],'commission_rate'=>$finance['vendor_commission_rate'],
   'commission'=>$finance['vendor_commission'],'rider_commission_rate'=>$finance['rider_commission_rate'], 'ayoo_gross_revenue'=>$finance['ayoo_gross_revenue'],
   'vendor_commission_enabled'=>($settings['vendor_commission_enabled']??'1')!=='0'?1:0,'rider_commission_enabled'=>($settings['rider_commission_enabled']??'1')!=='0'?1:0,
-  'platform_fee_scope'=>$settings['customer_platform_fee_scope']??'per_checkout','discount_amount'=>0.0,'route_source'=>'google_routes_road'];
+  'platform_fee_scope'=>$settings['customer_platform_fee_scope']??'per_checkout','discount_amount'=>0.0,'route_source'=>'geoapify_motorcycle_road'];
 }
 /** Road pricing and central financial engine are shared across quote, COD and PayMongo snapshot. */
 function ayooPhase2ApplyStores(PDO $pdo,array $groups,array $fulfillment,?float $lat,?float $lng,?array $settingsOverride=null): array {
