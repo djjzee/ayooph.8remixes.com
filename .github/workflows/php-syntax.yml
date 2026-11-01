@@ -97,6 +97,19 @@ jobs:
           grep -Fq 'api/v1/_smart_pabili_v3_payments.php' deployment/deploy-model2-prepaid-adjustments.sh
           grep -Fq 'api/v1/_smart_pabili_v3_proofs.php' deployment/deploy-model2-prepaid-adjustments.sh
           grep -Fq 'api/v1/_smart_pabili_shopping.php' deployment/deploy-model2-prepaid-adjustments.sh
+      - name: Validate pinned Customer Credit TEST deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n deployment/deploy-customer-credit-test-v1.sh
+          grep -Fq 'deployment/deploy-customer-credit-test-v1.sh' .cpanel.yml
+          grep -Fq 'api/v1/_customer_credit.php' deployment/deploy-customer-credit-test-v1.sh
+          grep -Fq 'api/v1/customer/credit.php' deployment/deploy-customer-credit-test-v1.sh
+          grep -Fq 'api/v1/rider/orders/status.php' deployment/deploy-customer-credit-test-v1.sh
+          if grep -Eq '\\b(mysql|mariadb|php artisan migrate)\\b' deployment/deploy-customer-credit-test-v1.sh; then
+            echo 'Unexpected database command in code-only deploy'
+            exit 1
+          fi
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files
