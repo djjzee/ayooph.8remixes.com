@@ -82,7 +82,13 @@ function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {
  if(!$receipt||!ayooSpV3HasProof($pdo,$id,'pickup_items'))throw new RuntimeException('pickup_evidence_required: Receipt or independently approved itemized exception plus packed-items photo required.');
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_orders WHERE order_id=?');$q->execute([$id]);$s=$q->fetch(PDO::FETCH_ASSOC);$handling=ayooSpV2CheckoutHandling($o,$s);$final=$actual+$handling+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);
  if(!ayooSpSandboxCodOrder($pdo,$id))ayooSpV3CustomerReconcile($pdo,$o,$final,false);
- $q=$pdo->prepare('SELECT collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);$money=$q->fetch(PDO::FETCH_ASSOC)?:[];$codDue=ayooSpV3CodDue($money,$final);ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
+ $q=$pdo->prepare('SELECT collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);$money=$q->fetch(PDO::FETCH_ASSOC)?:[];$codDue=ayooSpV3CodDue($money,$final);
+ // A customer choosing AYOO Pay must not silently be converted into COD.
+ // Any additional AYOO Pay debit must be supported by the customer's exact
+ // payment-approval event and sufficient verified wallet balance first.
+ if($o['payment_method']==='wallet' && $codDue>0)
+   throw new RuntimeException('Additional AYOO Pay balance requires customer approval and sufficient verified wallet funds. Never collect it as COD.');
+ ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
  $pdo->prepare("UPDATE ayoo_sp_orders SET state='purchase_completed',secure_state='PICKUP_PROVED',actual_cents=?,handling_cents=?,final_total_cents=?,adjustment_cents=?-original_total_cents,financial_state='awaiting_clearance',version=version+1 WHERE order_id=?")->execute([$actual,$handling,$final,$final,$id]);
  $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET actual_cents=?,unused_cents=0,state='purchase_reconciled' WHERE order_id=?")->execute([$actual,$id]);$pdo->prepare("UPDATE ayoo_sp_items SET status='purchased' WHERE order_id=? AND status<>'removed'")->execute([$id]);
  $pdo->prepare("UPDATE orders SET total=?,payment_status=?,status='picked_up' WHERE id=? AND status='rider_assigned'")->execute([number_format($final/100,2,'.',''),$codDue>0?'unpaid':'paid',$id]);$pdo->prepare("INSERT INTO order_status_history(order_id,status,actor_user_id,note) VALUES(?,'picked_up',?,'Model 2: confirmed store payment and private pickup evidence; no vendor handover.')")->execute([$id,$actor]);
