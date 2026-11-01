@@ -1,7 +1,13 @@
 .env
 .env.*
 !.env.example
-/vendor/
+# Keep all other vendor portal/runtime files out of Git, but explicitly track
+# the audited public storefront registration map and JavaScript.
+/vendor/*
+!/vendor/register.php
+!/vendor/assets/
+/vendor/assets/*
+!/vendor/assets/register.js
 *.log
 
 # AYOO production secrets and runtime data
