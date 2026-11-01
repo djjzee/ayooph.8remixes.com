@@ -18,7 +18,7 @@ $pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);
 $schema=[
     'CREATE TABLE orders(id INTEGER PRIMARY KEY,rider_id INT,financial_livemode INT,payment_method TEXT,payment_status TEXT,status TEXT)',
     'CREATE TABLE ayoo_sp_orders(order_id INT,execution_mode TEXT,actual_cents INT,final_total_cents INT,collected_cents INT,refunded_cents INT,rider_cod_confirmed_at_utc TEXT,settled_at_utc TEXT)',
-    'CREATE TABLE ayoo_phase5_cod_obligations(service TEXT,service_id INT,rider_id INT,state TEXT,outstanding_amount NUMERIC)',
+    'CREATE TABLE ayoo_phase5_cod_obligations(id INTEGER PRIMARY KEY AUTOINCREMENT,service TEXT,service_id INT,rider_id INT,state TEXT,outstanding_amount NUMERIC)',
     'CREATE TABLE ayoo_order_receipts(order_id INT,status TEXT)',
     'CREATE TABLE ayoo_sp_v3_incidents(order_id INT,status TEXT)',
     'CREATE TABLE ayoo_sp_v3_proofs(order_id INT,kind TEXT,state TEXT)'
@@ -26,7 +26,7 @@ $schema=[
 foreach($schema as $query)$pdo->exec($query);
 $pdo->exec("INSERT INTO orders VALUES(131,3,0,'cod','paid','delivered')");
 $pdo->exec("INSERT INTO ayoo_sp_orders VALUES(131,'secure_v3',42200,56740,56740,0,'2026-10-30 08:43:50',NULL)");
-$pdo->exec("INSERT INTO ayoo_phase5_cod_obligations VALUES('order',131,3,'settled',0)");
+$pdo->exec("INSERT INTO ayoo_phase5_cod_obligations(service,service_id,rider_id,state,outstanding_amount) VALUES('order',131,3,'settled',0)");
 $pdo->exec("INSERT INTO ayoo_order_receipts VALUES(131,'waiting')");
 $pdo->exec("INSERT INTO ayoo_sp_v3_proofs VALUES(131,'receipt','uploaded'),(131,'pickup_items','uploaded'),(131,'dropoff_package','uploaded')");
 $check=function():bool{return ayooSmartDispatchHasShoppingRisk($GLOBALS['pdo'],3,'order',999);};
