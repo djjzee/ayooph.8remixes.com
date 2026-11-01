@@ -8,6 +8,10 @@ on:
       - 'deployment/**'
       - 'api/v1/_smart_dispatch_reconciliation.php'
       - 'tests/rider_dispatch_reconciliation_test.php'
+      - 'api/v1/_smart_pabili_v3_payments.php'
+      - 'api/v1/_smart_pabili_v3_proofs.php'
+      - 'api/v1/_smart_pabili_v3_orders.php'
+      - 'tests/smart_pabili_receipt_adjustments_test.php'
       - 'tests/admin_pending_clearance_test.php'
       - '.github/workflows/php-syntax.yml'
   pull_request:
@@ -74,6 +78,8 @@ jobs:
         run: php tests/sandbox_purchase_fund_test.php
       - name: Test Service fee reconciliation and net COD remittance
         run: php tests/order_pricing_net_cod_test.php
+      - name: Test Model 2 receipt adjustment and prepaid proof safety
+        run: php tests/smart_pabili_receipt_adjustments_test.php
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files
