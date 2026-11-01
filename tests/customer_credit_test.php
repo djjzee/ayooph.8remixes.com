@@ -25,7 +25,9 @@ creditCheck(str_contains($customer,"'confirm_terms'")&&str_contains($credit,'acc
 creditCheck(str_contains($status,"ayooCustomerCreditIssue("),'Rider delivery checks exact accepted credit');
 creditCheck(str_contains($report,"ayooCustomerCreditOffer("),'Rider shortfall sends offer, not debt');
 creditCheck(str_contains($wallet,"ayooCustomerCreditApplyTopup("),'Only provider-verified top-ups trigger repayment');
-creditCheck(str_contains($credit,"'customer-credit:repay:topup:'"),'Idempotent repayment key');
+creditCheck(str_contains(file_get_contents(dirname(__DIR__).'/api/v1/_wallet.php'),'ayooCustomerCreditApplyCheckout('),'Next AYOO Pay checkout repays existing credit before charging order');
+creditCheck(str_contains($credit,"'checkout:'.\$service.':'.\$orderId"),'Checkout credit source is unique per order');
+creditCheck(str_contains($credit,"'customer-credit:repay:'.\$key"),'Idempotent repayment event key');
 creditCheck(str_contains($credit,"state=IF(remaining_cents=0,'settled','issued')"),'Debt closes on final verified repayment');
 creditCheck(str_contains($proof,"'system:customer-credit-receivable'"),'Company funds credit through separate receivable journal');
 creditCheck(str_contains($credit,'ayooCustomerCreditCloseOffer('),'Cash payment cancels unused consent');
