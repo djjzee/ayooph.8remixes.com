@@ -20,7 +20,10 @@ FILES=(
   "vendor/assets/register.js"
 )
 
-# Exact reviewed blobs: the prior deployed GitHub version OR this Geoapify release.
+# Exact reviewed blobs: a prior approved live version OR this Geoapify release.
+# Vendor PREVIOUS hashes were verified from the 2026-11-01 live cPanel tar backup.
+# The live Vendor PHP/JS differs from the archived source only by CRLF vs LF line endings;
+# hashes are deliberately exact so unrelated production edits still stop deployment.
 # Unreviewed live edits stop the deployment before any production file is touched.
 declare -A PREVIOUS=(
   ["api/v1/location/address_lookup.php"]=""
@@ -31,8 +34,8 @@ declare -A PREVIOUS=(
   ["index.php"]="a838eca8b0c0cf24ccb0098ba8da3f0eab89059d"
   ["admin/assets/store-organizer-maps.js"]="61c239dac0c78cd54874cbccced0e423776be171"
   ["admin/store_organizer.php"]="6f8253d5baf8ee031bd3ca2f5e982c652f8b03c8"
-  ["vendor/register.php"]="b0a44ae2c92648f4a5c139e5b6c81b44c97add6c"
-  ["vendor/assets/register.js"]="f64b03ccfd344e9934512a99e859086730f1500d"
+  ["vendor/register.php"]="645e709882e8a3ddee9635651e50e0427d99e0f8"
+  ["vendor/assets/register.js"]="092d67aa5b4ebe77bc287aadf7084f840488b7bc"
 )
 declare -A TARGET=(
   ["api/v1/location/address_lookup.php"]="7fba85b384abdfeeaf99780480e0c090f256cca0"
