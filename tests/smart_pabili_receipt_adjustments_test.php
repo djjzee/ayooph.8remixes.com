@@ -27,10 +27,13 @@ assertModel2(!ayooSpV3VerifiedPrepaidWithAdjustment(array_replace($base,['status
 $proofs=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_proofs.php');
 $orders=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_orders.php');
 $wallet=file_get_contents(dirname(__DIR__).'/api/v1/_wallet.php');
+$payload=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_shopping.php');
 assertModel2(str_contains($proofs,"if(\$o['payment_method']==='wallet' && \$codDue>0)"),'AYOO Pay shortfall never silently becomes COD');
 assertModel2(str_contains($proofs,"kind='payment' AND status='approved'"),'Additional wallet debit requires customer approval');
 assertModel2(str_contains($proofs,'ayooWalletBalance('),'Wallet balance checked before debit');
 assertModel2(str_contains($proofs,'PAYMENT_ADJUSTMENT_DUE'),'Exact external payment shortfall notification exists');
 assertModel2(str_contains($orders,"if(\$action==='report_shortfall')"),'Rider may report uncollected funds without forging COD');
+assertModel2(str_contains($orders,"\$action!=='report_shortfall'"),'Drop-off shortfall report skips only pickup-only GPS');
+assertModel2(str_contains($payload,"\$s['payment_method']=(string)\$order['payment_method']"),'Rider has original payment method to avoid collecting wallet cash');
 assertModel2(str_contains($wallet, 'if ($uid !== null && $after<0)'), 'No customer negative wallet without a separate approved debt/credit ledger');
 echo "All Model 2 receipt adjustment safety checks passed.\\n";
