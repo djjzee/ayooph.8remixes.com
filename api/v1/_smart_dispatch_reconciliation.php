@@ -63,7 +63,7 @@ function ayooSmartDispatchHasShoppingRisk(PDO $pdo,int $riderId,string $service,
         $ob=$cod->fetch(PDO::FETCH_ASSOC);
         if(!$ob)return true; // No ledger = cannot safely account for exposure.
         $state=(string)$ob['state'];
-        $amount=round((float)$ob['outstanding_amount']*100);
+        $amount=(int)round((float)$ob['outstanding_amount']*100);
         if(!is_finite((float)$ob['outstanding_amount']) || $amount<0
            ||!in_array($state,['collected','partial','settled'],true)
            ||($state==='settled' && $amount!==0)
