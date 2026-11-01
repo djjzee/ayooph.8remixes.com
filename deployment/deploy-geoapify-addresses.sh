@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AYOO address-only release: Geoapify + MapLibre web pickers.
+# AYOO address-only release: Geoapify + MapLibre web pickers (including Vendor registration).
 # Scope is deliberately limited: NO orders, finance, SQL, or APK files.
 set -Eeuo pipefail
 umask 077
@@ -16,6 +16,8 @@ FILES=(
   "index.php"
   "admin/assets/store-organizer-maps.js"
   "admin/store_organizer.php"
+  "vendor/register.php"
+  "vendor/assets/register.js"
 )
 
 # Exact reviewed blobs: the prior deployed GitHub version OR this Geoapify release.
@@ -29,6 +31,8 @@ declare -A PREVIOUS=(
   ["index.php"]="a838eca8b0c0cf24ccb0098ba8da3f0eab89059d"
   ["admin/assets/store-organizer-maps.js"]="61c239dac0c78cd54874cbccced0e423776be171"
   ["admin/store_organizer.php"]="6f8253d5baf8ee031bd3ca2f5e982c652f8b03c8"
+  ["vendor/register.php"]="b0a44ae2c92648f4a5c139e5b6c81b44c97add6c"
+  ["vendor/assets/register.js"]="f64b03ccfd344e9934512a99e859086730f1500d"
 )
 declare -A TARGET=(
   ["api/v1/location/address_lookup.php"]="7fba85b384abdfeeaf99780480e0c090f256cca0"
@@ -39,6 +43,8 @@ declare -A TARGET=(
   ["index.php"]="7da7868e46143f77c74961f452cd89df452aa6fc"
   ["admin/assets/store-organizer-maps.js"]="3b2e3c7f038b2c3dbe31771031b3f018abd6f324"
   ["admin/store_organizer.php"]="d057ddda3e3011e8b708b9e65494eb252c0036e1"
+  ["vendor/register.php"]="dbe86dc977d37bffcca73a35c44c2b327468eb25"
+  ["vendor/assets/register.js"]="8f9651b33f764c52c9ae6f9583d4cb3d85f06211"
 )
 
 if [[ "$SOURCE" == "$LIVE" || "$SOURCE" == "$LIVE/"* ]]; then
@@ -61,6 +67,8 @@ declare -A INTERMEDIATE=(
   ["index.php"]="704f33d8499473d2c9795f498561fb07df31f443"
   ["admin/assets/store-organizer-maps.js"]="3acc502b64c68d3b6fb1b3849bb64d078310d376"
   ["admin/store_organizer.php"]="cf1b731c7cc82da852b8e15bf33c1b76300018ae"
+  ["vendor/register.php"]=""
+  ["vendor/assets/register.js"]=""
 )
 
 # Full preflight: refuse to overwrite unknown production changes.
@@ -130,6 +138,6 @@ for rel in "${FILES[@]}"; do
   echo "Deployed address patch: $rel"
 done
 trap - ERR
-echo "SUCCESS: AYOO Geoapify/MapLibre address components deployed; Git HEAD $REV"
+echo "SUCCESS: AYOO Geoapify/MapLibre address components (Customer, Rider, Vendor, Store Organizer) deployed; Git HEAD $REV"
 echo "Backup: $BACKUP"
 echo "Note: Configure GEOAPIFY_API_KEY or config/geoapify.local.php in the protected live site."
