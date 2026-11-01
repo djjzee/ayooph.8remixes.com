@@ -105,28 +105,49 @@ function ayooCustomerCreditIssued(PDO $pdo,int $order):int {
  $q=$pdo->prepare("SELECT amount_cents FROM ayoo_customer_credit WHERE order_id=? AND livemode=? AND state IN('issued','settled') LIMIT 1");
  $q->execute([$order,ayooFinancialLivemode()]);return (int)($q->fetchColumn()?:0);
 }
-/** Must run after provider-verified top-up credit, inside SAME transaction. */
-function ayooCustomerCreditApplyTopup(PDO $pdo,int $user,int $topupId,int $amount):int {
- if(!$pdo->inTransaction()||!ayooCustomerCreditReady($pdo)||$amount<=0)return 0;
+/**
+ * Move existing customer wallet funds into a separately tracked receivable.
+ * The caller must already hold a DB transaction and have a unique reference.
+ * For top-ups, the verified deposit is FIRST added to wallet in the same
+ * transaction. For checkout, existing spendable funds are used before a new
+ * order payment is authorized.
+ */
+function ayooCustomerCreditRepay(PDO $pdo,int $user,int $maxCents,string $source,?int $topupId=null):int {
+ if(!$pdo->inTransaction()||!ayooCustomerCreditReady($pdo)||$maxCents<=0)return 0;
+ if(!preg_match('/^(topup|checkout):[A-Za-z0-9:_-]{1,90}$/D',$source))
+  throw new LogicException('Invalid source for Customer Credit repayment.');
  $q=$pdo->prepare("SELECT role FROM users WHERE id=? LIMIT 1");$q->execute([$user]);
  if($q->fetchColumn()!=='customer')return 0;
+ $left=min($maxCents,max(0,ayooWalletBalance($pdo,$user)));$paid=0;
  $q=$pdo->prepare("SELECT id,remaining_cents FROM ayoo_customer_credit
    WHERE customer_id=? AND livemode=? AND state='issued' AND remaining_cents>0
    ORDER BY id ASC FOR UPDATE");
- $q->execute([$user,ayooFinancialLivemode()]);$left=$amount;$paid=0;
+ $q->execute([$user,ayooFinancialLivemode()]);
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $c){
   if($left<=0)break;
-  $split=ayooCustomerCreditRepaymentSplit($left,(int)$c['remaining_cents']);$pay=$split['repay_cents'];
-  if($pay<=0)continue;
-  $pdo->prepare("INSERT INTO ayoo_customer_credit_repayments(credit_id,topup_id,amount_cents) VALUES(?,?,?)")
-     ->execute([(int)$c['id'],$topupId,$pay]);
-  ayooWalletPost($pdo,'customer-credit:repay:topup:'.$topupId.':credit:'.$c['id'],
+  $pay=min($left,(int)$c['remaining_cents']);if($pay<=0)continue;
+  $key=$source.':debt:'.$c['id'];
+  $pdo->prepare("INSERT INTO ayoo_customer_credit_repayments(credit_id,topup_id,source_key,amount_cents)
+    VALUES(?,?,?,?)")->execute([(int)$c['id'],$topupId,$key,$pay]);
+  ayooWalletPost($pdo,'customer-credit:repay:'.$key,
     ['user:'.$user=>-$pay,'system:customer-credit-receivable'=>$pay],
-    'Automatic repayment of accepted AYOO Customer Credit via verified top-up');
-  $pdo->prepare("UPDATE ayoo_customer_credit SET remaining_cents=remaining_cents-?,
-     state=IF(remaining_cents=0,'settled','issued') WHERE id=? AND state='issued'")
-     ->execute([$pay,(int)$c['id']]);
+    'Customer-approved interest-free credit repayment from AYOO Pay');
+  $pdo->prepare("UPDATE ayoo_customer_credit
+     SET remaining_cents=remaining_cents-?,state=IF(remaining_cents=0,'settled','issued')
+     WHERE id=? AND state='issued'")->execute([$pay,(int)$c['id']]);
   $left-=$pay;$paid+=$pay;
  }
  return $paid;
+}
+/** Must follow a provider-verified top-up in the same transaction. */
+function ayooCustomerCreditApplyTopup(PDO $pdo,int $user,int $topupId,int $amount):int {
+ return ayooCustomerCreditRepay($pdo,$user,$amount,'topup:'.$topupId,$topupId);
+}
+/** On next AYOO Pay order, collect previously consented credit first. */
+function ayooCustomerCreditApplyCheckout(PDO $pdo,int $user,string $service,int $orderId):int {
+ if(!in_array($service,['order','pabili','pharmacy'],true)||$orderId<=0)
+  throw new LogicException('Unsupported credit repayment checkout source.');
+ if(!ayooCustomerCreditReady($pdo))return 0;
+ return ayooCustomerCreditRepay($pdo,$user,ayooWalletBalance($pdo,$user),
+   'checkout:'.$service.':'.$orderId);
 }
