@@ -57,6 +57,7 @@
   let suggestionRows=[];
   let activeSuggestion=-1;
   let selectedAddress=null;
+  let pinConfirmed=false;
   let deliveryMap=null;
   let deliveryMarker=null;
   let deliveryMapPromise=null;
@@ -108,7 +109,9 @@
   function openLocation(){
     addressInput.value=state.address && state.address!=='Current location' ? state.address : '';
     selectedAddress=state.address && state.lat!==null && state.lng!==null ? {formatted:state.address,lat:state.lat,lng:state.lng} : null;
+    pinConfirmed=Boolean(selectedAddress);
     locationStatus.textContent='';
+    const detailsField=document.getElementById('addressDetailsInput');if(detailsField)detailsField.value='';
     hideAddressSuggestions();
     locationModal.classList.add('open');
     locationModal.setAttribute('aria-hidden','false');
@@ -149,6 +152,7 @@
     addressSuggestions.innerHTML=suggestionRows.map((row,index)=>
       '<button type="button" class="address-suggestion" role="option" data-address-index="'+index+'">'+
         '<span class="suggestion-pin">⌖</span><span class="suggestion-copy"><b>'+esc(row.line1||row.formatted)+'</b>'+
+        '<small>'+( ['building','amenity'].includes(row.result_type)?'Location candidate · confirm entrance':'Approximate '+esc(row.result_type||'place')+' · confirm map pin')+'</small>'+
         (row.line2?'<small>'+esc(row.line2)+'</small>':'')+'</span></button>'
     ).join('');
     addressSuggestions.classList.add('show');
@@ -168,8 +172,9 @@
     const row=suggestionRows[index];if(!row)return;
     addressInput.value=row.formatted;hideAddressSuggestions();
     selectedAddress={formatted:row.formatted,lat:Number(row.lat),lng:Number(row.lng)};
+    pinConfirmed=false;
     await setDeliveryPin(row.lat,row.lng,{zoom:17,reverse:false});
-    locationStatus.textContent='Address selected. Move the pin to the exact entrance if necessary.';
+    locationStatus.textContent='Approximate address location. Drag pin to the actual entrance or press Confirm pin before saving.';
   }
   function loadMapLibre(){
     if(window.maplibregl)return Promise.resolve(window.maplibregl);
@@ -190,8 +195,8 @@
       deliveryMap=new lib.Map({container:deliveryMapEl,style:'https://tiles.openfreemap.org/styles/liberty',center,zoom:state.lat!=null?17:13,attributionControl:true});
       deliveryMap.addControl(new lib.NavigationControl({showCompass:false}),'top-right');
       deliveryMarker=new lib.Marker({draggable:true,color:'#cf287f'}).setLngLat(center).addTo(deliveryMap);
-      deliveryMarker.on('dragend',()=>{const p=deliveryMarker.getLngLat();void setDeliveryPin(p.lat,p.lng,{zoom:17,reverse:true,status:'Pin moved. Finding address…'});});
-      deliveryMap.on('click',e=>{void setDeliveryPin(e.lngLat.lat,e.lngLat.lng,{zoom:17,reverse:true,status:'Updating address…'});});
+      deliveryMarker.on('dragend',()=>{const p=deliveryMarker.getLngLat();void setDeliveryPin(p.lat,p.lng,{zoom:17,reverse:true,status:'Exact pin selected. Checking nearby address…',confirmed:true});});
+      deliveryMap.on('click',e=>{void setDeliveryPin(e.lngLat.lat,e.lngLat.lng,{zoom:17,reverse:true,status:'Exact pin selected. Checking nearby address…',confirmed:true});});
       setTimeout(()=>deliveryMap.resize(),220);
       return deliveryMap;
     })();
@@ -199,23 +204,28 @@
   }
   async function reverseGeocodePin(lat,lng){
     const seq=++reverseGeocodeSeq;
+    // An OSM reverse match may be a nearby street or barangay, not the doorstep.
+    // NEVER replace the customer's more detailed typed address after a pin move.
+    const original=addressInput.value.trim();
     try{
       const rows=await addressLookup('reverse',{lat,lng});
       if(seq!==reverseGeocodeSeq)return null;
       const formatted=String(rows[0]?.formatted||'').trim();
-      if(formatted){
-        selectedAddress={formatted,lat:Number(lat),lng:Number(lng)};
-        addressInput.value=formatted;hideAddressSuggestions();
-        locationStatus.textContent='Exact pin set. You may edit the address details before saving.';
-        return formatted;
+      if(!original||original==='Pinned delivery location'){
+        if(formatted)addressInput.value=formatted;
       }
-    }catch(_){}
-    if(seq!==reverseGeocodeSeq)return null;
-    selectedAddress={formatted:addressInput.value.trim()||'Pinned delivery location',lat:Number(lat),lng:Number(lng)};
-    if(!addressInput.value.trim())addressInput.value='Pinned delivery location';
-    locationStatus.textContent='Pin saved. Add a nearby landmark if the address is incomplete.';
-    return null;
+      const label=addressInput.value.trim()||formatted||'Pinned delivery location';
+      selectedAddress={formatted:label,lat:Number(lat),lng:Number(lng)};
+      locationStatus.textContent='Pin confirmed at selected coordinates. Verify the street and add house/building details.';
+      return formatted||null;
+    }catch(_){
+      if(seq!==reverseGeocodeSeq)return null;
+      selectedAddress={formatted:original||'Pinned delivery location',lat:Number(lat),lng:Number(lng)};
+      locationStatus.textContent='Pin confirmed. Nearby address could not be verified; enter a detailed address.';
+      return null;
+    }
   }
+
   async function setDeliveryPin(lat,lng,opts={}){
     const nlat=Number(lat),nlng=Number(lng);
     if(!Number.isFinite(nlat)||!Number.isFinite(nlng)||nlat<4||nlat>22||nlng<116||nlng>127)return;
@@ -223,6 +233,7 @@
     deliveryMarker.setLngLat([nlng,nlat]);
     deliveryMap.easeTo({center:[nlng,nlat],zoom:Number(opts.zoom||deliveryMap.getZoom()),duration:240});
     selectedAddress={formatted:addressInput.value.trim()||'Pinned delivery location',lat:nlat,lng:nlng};
+    if(opts.confirmed===true)pinConfirmed=true;
     if(opts.status)locationStatus.textContent=opts.status;
     if(opts.reverse)await reverseGeocodePin(nlat,nlng);
   }
@@ -1232,17 +1243,19 @@
   $('#saveAddressBtn').addEventListener('click',()=>{
     const value=addressInput.value.trim();
     if(value.length<3){locationStatus.textContent='Please enter your delivery address or a nearby landmark.';addressInput.focus();return;}
-    if(!selectedAddress||selectedAddress.lat==null||selectedAddress.lng==null){
-      locationStatus.textContent='Choose an address suggestion or tap the map to set a precise delivery pin.';
+    if(!selectedAddress||selectedAddress.lat==null||selectedAddress.lng==null||!pinConfirmed){
+      locationStatus.textContent='Please confirm the exact delivery entrance. Drag the pin, tap the map, or press Confirm pin.';
       return;
     }
     if(normalize(selectedAddress.formatted)!==normalize(value))selectedAddress.formatted=value;
-    persistLocation(selectedAddress.formatted,Number(selectedAddress.lat),Number(selectedAddress.lng));
+    const extra=document.getElementById('addressDetailsInput')?.value.trim()||'';
+    const fullAddress=[selectedAddress.formatted,extra].filter(Boolean).join(' · ');
+    persistLocation(fullAddress,Number(selectedAddress.lat),Number(selectedAddress.lng));
     closeLocation(); if(state.service)renderSelectedService();
   });
 
   addressInput.addEventListener('input',()=>{
-    selectedAddress=null;
+    selectedAddress=null;pinConfirmed=false;
     const query=addressInput.value.trim();
     clearTimeout(addressDebounce);
     if(query.length<3){hideAddressSuggestions();locationStatus.textContent='';return;}
@@ -1272,15 +1285,23 @@
     chooseAddressSuggestion(Number(btn.dataset.addressIndex));
   });
 
+  document.getElementById('confirmDeliveryPin')?.addEventListener('click',()=>{
+    if(!deliveryMarker){locationStatus.textContent='Wait until the map loads.';return;}
+    const point=deliveryMarker.getLngLat();
+    void setDeliveryPin(point.lat,point.lng,{confirmed:true,reverse:false,zoom:17});
+    pinConfirmed=true;
+    locationStatus.textContent='Exact map pin confirmed. Review the address and optional house/building details.';
+  });
+
   $('#gpsBtn').addEventListener('click',()=>{
     if(!navigator.geolocation){locationStatus.textContent='Location access is not supported by this browser.';return;}
     locationStatus.textContent='Getting your current location…';
     navigator.geolocation.getCurrentPosition(async pos=>{
       try{
-        await setDeliveryPin(pos.coords.latitude,pos.coords.longitude,{zoom:18,reverse:true,status:'GPS found. Updating address…'});
+        await setDeliveryPin(pos.coords.latitude,pos.coords.longitude,{zoom:18,reverse:true,confirmed:true,status:'GPS found. Adjust the pin if necessary.'});
         locationStatus.textContent='GPS location found. Adjust the pin if needed, then use this location.';
       }catch(err){
-        selectedAddress={formatted:'Current location',lat:pos.coords.latitude,lng:pos.coords.longitude};
+        selectedAddress={formatted:'Current location',lat:pos.coords.latitude,lng:pos.coords.longitude};pinConfirmed=true;
         locationStatus.textContent='GPS location found. You can use this location.';
       }
     },()=>{locationStatus.textContent='Could not access your location. You can enter an address instead.';},{enableHighAccuracy:true,timeout:12000,maximumAge:60000});
