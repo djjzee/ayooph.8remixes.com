@@ -55,6 +55,9 @@ function ayooCustomerCreditOffer(PDO $pdo,array $order,int $due):array {
   throw new RuntimeException('Only an active delivery with a final receipt may request Customer Credit.');
  if((int)$order['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('Payment mode mismatch.');
  $id=(int)$order['id'];$customer=(int)$order['customer_id'];
+ // Serialize concurrent riders offering credit to the same customer.
+ $owner=$pdo->prepare("SELECT id FROM users WHERE id=? AND role='customer' FOR UPDATE");
+ $owner->execute([$customer]);if(!$owner->fetchColumn())throw new RuntimeException('Customer not found.');
  $q=$pdo->prepare("SELECT 1 FROM ayoo_customer_credit WHERE customer_id=? AND livemode=? AND order_id<>?
     AND state IN('offered','approved','issued') LIMIT 1 FOR UPDATE");
  $q->execute([$customer,ayooFinancialLivemode(),$id]);
