@@ -1,7 +1,7 @@
 ---
-# Urgent, scoped AYOO Rider COD capacity fix.
-# Deploys exactly one reviewed reconciliation helper. Unrelated address/maps
-# changes remain committed in GitHub and will require their own rollout later.
+# AYOO Smart Pabili verified-prepaid receipt adjustment release.
+# Exactly four audited backend files. No SQL, wallet balance mutation, COD
+# allocation reset, migration, Android build or unrelated Maps deployment.
 deployment:
   tasks:
-    - /bin/bash deployment/deploy-rider-cod-capacity-fix.sh
+    - /bin/bash deployment/deploy-model2-prepaid-adjustments.sh
