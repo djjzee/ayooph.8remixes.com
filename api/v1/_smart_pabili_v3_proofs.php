@@ -86,6 +86,17 @@ function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {
  $pdo->prepare("UPDATE ayoo_sp_orders SET state='purchase_completed',secure_state='PICKUP_PROVED',actual_cents=?,handling_cents=?,final_total_cents=?,adjustment_cents=?-original_total_cents,financial_state='awaiting_clearance',version=version+1 WHERE order_id=?")->execute([$actual,$handling,$final,$final,$id]);
  $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET actual_cents=?,unused_cents=0,state='purchase_reconciled' WHERE order_id=?")->execute([$actual,$id]);$pdo->prepare("UPDATE ayoo_sp_items SET status='purchased' WHERE order_id=? AND status<>'removed'")->execute([$id]);
  $pdo->prepare("UPDATE orders SET total=?,payment_status=?,status='picked_up' WHERE id=? AND status='rider_assigned'")->execute([number_format($final/100,2,'.',''),$codDue>0?'unpaid':'paid',$id]);$pdo->prepare("INSERT INTO order_status_history(order_id,status,actor_user_id,note) VALUES(?,'picked_up',?,'Model 2: confirmed store payment and private pickup evidence; no vendor handover.')")->execute([$id,$actor]);
+ if($codDue>0 && $o['payment_method']!=='cod'){
+   // Exact amount is based on the reconciled store receipt, not an estimate.
+   // Notify the customer; this does not debit them or manufacture a payment.
+   try{
+     require_once __DIR__.'/_customer_push.php';
+     ayooPushEvent($pdo,(int)$o['customer_id'],'sp:adjustment-due:'.$id,'PAYMENT_ADJUSTMENT_DUE',
+       'Prepare your remaining balance',
+       'Please prepare ₱'.number_format($codDue/100,2).' for your rider. Your original online payment is verified; only this actual purchase difference remains.',
+       'payment_alerts',$id,(int)$o['rider_id']);
+   }catch(Throwable $pushError){error_log('[AYOO shortfall notification] '.$pushError->getMessage());}
+ }
 }
 function ayooSpV3CustomerReconcile(PDO $pdo,array $o,int $final,bool $explicitApproval):void {
  $id=(int)$o['id'];$q=$pdo->prepare('SELECT collected_cents,refunded_cents,original_total_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);$s=$q->fetch(PDO::FETCH_ASSOC);$delta=$final-((int)$s['collected_cents']-(int)$s['refunded_cents']);if(!$delta)return;
