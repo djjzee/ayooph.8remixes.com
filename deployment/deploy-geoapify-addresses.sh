@@ -32,7 +32,7 @@ declare -A PREVIOUS=(
 )
 declare -A TARGET=(
   ["api/v1/location/address_lookup.php"]="7fba85b384abdfeeaf99780480e0c090f256cca0"
-  ["rider/assets/address.js"]="55d0e536413d72b6cd5ddd7699fe620b24f6a189"
+  ["rider/assets/address.js"]="8ff36ed25ffe56d8d8542eb6748a04aba4407342"
   ["rider/address.php"]="b65d34a15a11fb03e9044a755c16316424a95412"
   ["assets/address-sync.js"]="cd93aae59fc899c231223c0c068378bfd956eb09"
   ["assets/landing.js"]="01829ebf4dd07861fae23e598a1937dd8a056f72"
