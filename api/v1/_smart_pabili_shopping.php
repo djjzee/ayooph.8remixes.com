@@ -66,7 +66,7 @@ function ayooSpPayload(PDO $pdo,int $id,string $audience='customer'):?array {
  if(($s['execution_mode']??'')==='secure_v3'){$secure=ayooSpV3Payload($pdo,$id,$audience);$s=array_replace($s,$secure);unset($s['transfers']);}
  if(function_exists('ayooSpV2Payload')){
   $q=$pdo->prepare('SELECT o.*,u.name customer_name FROM orders o JOIN users u ON u.id=o.customer_id WHERE o.id=?');$q->execute([$id]);$order=$q->fetch(PDO::FETCH_ASSOC);
-  if($order){$s['customer']=['name'=>(string)$order['customer_name'],'delivery_address'=>(string)$order['delivery_address']];$s=array_replace($s,ayooSpV2Payload($pdo,$order,$s));}
+  if($order){$s['customer']=['name'=>(string)$order['customer_name'],'delivery_address'=>(string)$order['delivery_address']];$s['payment_method']=(string)$order['payment_method'];$s['payment_status']=(string)$order['payment_status'];$s=array_replace($s,ayooSpV2Payload($pdo,$order,$s));}
  }
  unset($s['settlement_json'],$s['developer_share_bp'],$s['receipt_verified_by'],$s['receipt_verified_sha256'],$s['receipt_verified_cents'],$s['prepaid_provider_reference']);
  return $s;
