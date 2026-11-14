@@ -74,9 +74,12 @@
      map=new maplibregl.Map({container:'serviceAreaMap',
        style:'https://tiles.openfreemap.org/styles/liberty',center:[122.8,12.3],zoom:5.5,attributionControl:true});
      map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
+     // Register before API requests: the map can load while boundary data is still downloading.
+     const mapReady=new Promise(resolve=>map.once('load',resolve));
      const [response,settings]=await Promise.all([
        req('service_area_map_api.php?action=preview'),
-       req('service_area_map_api.php')
+       req('service_area_map_api.php'),
+       mapReady
      ]);
      geo=response;states=settings.areas||{};
      if(!geo||!Array.isArray(geo.features))throw Error('No Philippine service area boundaries returned.');
@@ -84,28 +87,26 @@
        const saved=states[codeOf(feature)]?.geometry;
        if(saved&&['Polygon','MultiPolygon'].includes(saved.type))feature.geometry=saved;
      }
-     map.on('load',()=>{
-       map.addSource('areas',{type:'geojson',data:geo});
-       map.addLayer({id:'areas-fill',type:'fill',source:'areas',paint:{
-         'fill-color':['case',['get','_pending'],'#888888',['get','_enabled'],'#8723ca','#ddd4e9'],
-         'fill-opacity':['case',['get','_enabled'],0.50,0.12]
-       }});
-       map.addLayer({id:'areas-outline',type:'line',source:'areas',paint:{
-         'line-color':['case',['get','_enabled'],'#7520b3','#8c7a9a'],'line-width':1.5
-       }});
-       map.addLayer({id:'areas-hover',type:'line',source:'areas',
-         filter:['==',['get','code'],''],paint:{'line-color':'#f5ac31','line-width':4}});
-       restyle();
-       map.on('mousemove','areas-fill',e=>{
-         const f=e.features?.[0];if(!f)return;
-         hovered=codeOf(f);map.setFilter('areas-hover',['==',['get','code'],hovered]);
-         hoverLabel.textContent=describe(f);
-         map.getCanvas().style.cursor='pointer';
-       });
-       map.on('mouseleave','areas-fill',()=>{map.getCanvas().style.cursor='';hovered='';map.setFilter('areas-hover',['==',['get','code'],'']);});
-       map.on('click','areas-fill',e=>{if(e.features?.[0])toggleArea(e.features[0]);});
-       say('Click a city or municipality to change its service-area status.');
+     map.addSource('areas',{type:'geojson',data:geo});
+     map.addLayer({id:'areas-fill',type:'fill',source:'areas',paint:{
+       'fill-color':['case',['get','_pending'],'#888888',['get','_enabled'],'#8723ca','#ddd4e9'],
+       'fill-opacity':['case',['get','_enabled'],0.50,0.12]
+     }});
+     map.addLayer({id:'areas-outline',type:'line',source:'areas',paint:{
+       'line-color':['case',['get','_enabled'],'#7520b3','#8c7a9a'],'line-width':1.5
+     }});
+     map.addLayer({id:'areas-hover',type:'line',source:'areas',
+       filter:['==',['get','code'],''],paint:{'line-color':'#f5ac31','line-width':4}});
+     restyle();
+     map.on('mousemove','areas-fill',e=>{
+       const f=e.features?.[0];if(!f)return;
+       hovered=codeOf(f);map.setFilter('areas-hover',['==',['get','code'],hovered]);
+       hoverLabel.textContent=describe(f);
+       map.getCanvas().style.cursor='pointer';
      });
+     map.on('mouseleave','areas-fill',()=>{map.getCanvas().style.cursor='';hovered='';map.setFilter('areas-hover',['==',['get','code'],'']);});
+     map.on('click','areas-fill',e=>{if(e.features?.[0])toggleArea(e.features[0]);});
+     say('Click a city or municipality to change its service-area status.');
    }catch(error){say(error.message||'Unable to load service-area map.',true);}
  }
  document.getElementById('serviceMapReset').addEventListener('click',()=>{

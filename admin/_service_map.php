@@ -11,4 +11,4 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.css">
 <script>window.AYOO_SERVICE_MAP=<?=json_encode(['csrf'=>$csrf,'canManage'=>adminHasPermission('serviceareas.manage',$admin)],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT)?>;</script>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js" defer></script>
-<script src="assets/service-area-map.js?v=maplibre-20261101" defer></script>
+<script src="assets/service-area-map.js?v=maplibre-20261114-loadfix" defer></script>
