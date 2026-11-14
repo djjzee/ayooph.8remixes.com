@@ -1,6 +1,7 @@
 ---
-# AYOO Customer Credit V1: reviewed TEST-only eight-file PHP release.
-# No SQL, no .env, no Android artifacts and no financial ledger resets.
+# AYOO Service Cities map hotfix: scoped, backup-first deployment.
+# The prior Customer Credit TEST-only release script remains in deployment/
+# but is deliberately not rerun for this independent map UI update.
 deployment:
   tasks:
-    - /bin/bash deployment/deploy-customer-credit-test-v1.sh
+    - /bin/bash deployment/deploy-service-map-fix.sh
