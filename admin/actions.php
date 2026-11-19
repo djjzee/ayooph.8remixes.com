@@ -477,6 +477,12 @@ try {
         if($id<1 || !in_array($decision,['confirm','reject'],true))throw new RuntimeException('Invalid remittance review request.');
         if($decision==='confirm' && $note==='')throw new RuntimeException('Describe verified receipt of funds before confirmation.');
         $pdo->beginTransaction();try{ayooP5Review($pdo,$id,$adminId,$decision==='confirm',$note);$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+        // Follow-up is separate from the immutable, already verified deposit:
+        // a settlement error must never reverse money actually received by AYOO.
+        if($decision==='confirm'){
+            require_once dirname(__DIR__).'/api/v1/_smart_pabili_rider_cash.php';
+            ayooSpCashAfterVerifiedCodRemittance($pdo,$id);
+        }
         flash('success',$decision==='confirm'?'Receipt verified and remittance allocated oldest due first.':'Remittance rejected; debt unchanged.');
     } elseif ($action === 'p5_cod_account') {
         if(!ayooP5Enabled())throw new RuntimeException('TEST-only COD administration.');
