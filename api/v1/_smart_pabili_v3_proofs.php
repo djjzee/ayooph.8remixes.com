@@ -74,7 +74,13 @@ function ayooSpV3SyncCodReservation(PDO $pdo,int $order,int $rider,int $actor,in
  if($current!==$due)throw new RuntimeException('COD balance is already financially locked. Ask AYOO support to review.');
 }
 function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {
- $id=(int)$o['id'];$q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded'");$q->execute([$id]);$paid=$q->fetch(PDO::FETCH_ASSOC);if(!$paid&&ayooSpV2PaidByFloat($pdo,$id)){$q=$pdo->prepare("SELECT amount_cents FROM ayoo_sp_purchase_float_transactions WHERE order_id=? AND type='purchase' AND status='recorded'");$q->execute([$id]);$paid=['amount_cents'=>(int)$q->fetchColumn()];}if(!$paid)throw new RuntimeException('store_not_paid: Confirmed QR or Purchase Float payment required. Pending or unknown is not paid.');
+ $id=(int)$o['id'];$q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded'");$q->execute([$id]);$paid=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$paid&&ayooSpV2PaidByFloat($pdo,$id)){$q=$pdo->prepare("SELECT amount_cents FROM ayoo_sp_purchase_float_transactions WHERE order_id=? AND type='purchase' AND status='recorded'");$q->execute([$id]);$paid=['amount_cents'=>(int)$q->fetchColumn()];}
+ // Rider cash is a self-declared out-of-pocket payment; only Finance may approve
+ // its liability after verifying receipt, packed items and delivery proofs.
+ $cash=ayooSpCashClaimRow($pdo,$id);
+ if(!$paid&&$cash&&$cash['status']!=='rejected')$paid=['amount_cents'=>(int)$cash['amount_cents']];
+ if(!$paid)throw new RuntimeException('store_not_paid: QR/Float payment or a rider cash declaration is required. Pending QR/unknown status is never treated as paid.');
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$items=$q->fetchAll(PDO::FETCH_ASSOC);$actual=ayooSpV2Actual($pdo,$id,$items);
  if($actual!==(int)$paid['amount_cents'])throw new RuntimeException('purchase_discrepancy: Cashier total differs from the paid amount. Request an investigated merchant refund/recovery.');
  $receipt=ayooSpV3HasProof($pdo,$id,'receipt');
@@ -150,7 +156,11 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
  $prepaidNet=(int)$o['collected_cents']-(int)$o['refunded_cents'];
  if($prepaidNet+$creditCents!==(int)$o['final_total_cents'])return false;
  if($creditCents>0 && ($verifiedCod||$o['payment_method']==='cod'))return false;
- $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded' AND amount_cents=?");$q->execute([$id,(int)$o['actual_cents']]);if(!$q->fetchColumn()&&!ayooSpV2PaidByFloat($pdo,$id))return false;
+ $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded' AND amount_cents=?");$q->execute([$id,(int)$o['actual_cents']]);
+  $cash=ayooSpCashClaimRow($pdo,$id);
+  $cashReviewed=$cash&&in_array((string)$cash['status'],['approved','reimbursed'],true)
+    &&(int)$cash['amount_cents']===(int)$o['actual_cents'];
+  if(!$q->fetchColumn()&&!ayooSpV2PaidByFloat($pdo,$id)&&!$cashReviewed)return false;
  $q=$pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM ayoo_phase2_operating_expenses WHERE order_id=?');$q->execute([$id]);$incentive=ayooSpCents($q->fetchColumn());
  $a=ayooSpSettlementAllocation((int)$o['actual_cents'],(int)$o['handling_cents'],ayooSpCents($o['delivery_fee']),ayooSpCents($o['tip_amount']),ayooSpCents($o['rider_earning']),$incentive,(int)$o['developer_share_bp']);$fee=(int)$o['secure_fee_cents'];$a['disbursement_fee_cents']=$fee;$a['platform_net_cents']-=$fee;
  $q=$pdo->prepare('SELECT user_id FROM riders WHERE id=?');$q->execute([(int)$o['rider_id']]);$uid=(int)$q->fetchColumn();
@@ -164,7 +174,8 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
 }
 function ayooSpV3Cancel(PDO $pdo,array $o,int $actor):void {
  $id=(int)$o['id'];if($o['status']==='cancelled')return;$q=$pdo->prepare("SELECT status FROM ayoo_sp_v3_attempts WHERE order_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE");$q->execute([$id]);$status=$q->fetchColumn();
- if(ayooSpV2PaidByFloat($pdo,$id)){ayooSpV3Incident($pdo,$id,$actor,'cancel_after_float_purchase','Cancellation requested after Purchase Float paid the store. Preserve evidence and recover/refund only after review.');$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='CANCELLED_AFTER_PURCHASE_REVIEW',state='cancellation_review' WHERE order_id=?")->execute([$id]);return;}
+ if(ayooSpCashClaimed($pdo,$id)){ayooSpV3Incident($pdo,$id,$actor,'cancel_after_rider_cash','Rider claims personal cash was paid at store. Preserve customer funds and disputed cash liability for Finance review.');$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='CANCELLED_AFTER_PURCHASE_REVIEW',state='cancellation_review' WHERE order_id=?")->execute([$id]);return;}
+  if(ayooSpV2PaidByFloat($pdo,$id)){ayooSpV3Incident($pdo,$id,$actor,'cancel_after_float_purchase','Cancellation requested after Purchase Float paid the store. Preserve evidence and recover/refund only after review.');$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='CANCELLED_AFTER_PURCHASE_REVIEW',state='cancellation_review' WHERE order_id=?")->execute([$id]);return;}
  if($status&&!in_array($status,['failed','blocked'],true)){
   ayooSpV3Incident($pdo,$id,$actor,'cancel_after_payment_request','Cancellation after submitted/pending/confirmed store payment. Preserve outflow and recover/refund only on verified evidence.');$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='CANCELLED_AFTER_PURCHASE_REVIEW',state='cancellation_review' WHERE order_id=?")->execute([$id]);return;
  }

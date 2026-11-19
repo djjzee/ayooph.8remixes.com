@@ -1,7 +1,6 @@
 ---
-# AYOO Service Cities map hotfix: scoped, backup-first deployment.
-# The prior Customer Credit TEST-only release script remains in deployment/
-# but is deliberately not rerun for this independent map UI update.
+# AYOO Model 2 Rider Cash Advance: only reviewed, hash-pinned PHP files.
+# One-time database table installation is a separate Finance-admin action.
 deployment:
   tasks:
-    - /bin/bash deployment/deploy-service-map-fix.sh
+    - /bin/bash deployment/deploy-rider-cash-advance.sh

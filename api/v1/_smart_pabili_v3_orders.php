@@ -62,10 +62,11 @@ function ayooSpV3Action(PDO $pdo,array $o,array $user,array $in):array {
    }
    return ayooSpPayload($pdo,$id,'rider');
   }
-  if(in_array($action,['receipt','confirm_advance','transfer_return'],true))throw new RuntimeException('secure_funding_required: V3 uses company-held QR funding and order-bound camera proofs, not personal cash or gallery receipts.');
+  if(in_array($action,['receipt','confirm_advance','transfer_return'],true))throw new RuntimeException('secure_funding_required: V3 uses QR, Purchase Float or registered rider cash with order-bound camera proofs. Gallery receipts are not accepted.');
   if(in_array($action,['found','unavailable','replacement','price','cashier_total','prepare_purchase'],true)){
    $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status NOT IN('failed','blocked')");$q->execute([$id]);if($q->fetchColumn())throw new RuntimeException('purchase_locked: A store payment is pending/paid. Changes require an incident and merchant resolution; do not silently change the purchase.');
    if(ayooSpV2PaidByFloat($pdo,$id))throw new RuntimeException('purchase_locked: Purchase Float already paid the store. Changes require Admin review.');
+   if(ayooSpCashClaimed($pdo,$id))throw new RuntimeException('purchase_locked: Rider cash payment was declared. Ask Finance before adjusting item prices.');
   }
  }
  return ayooSpAction($pdo,$o,$user,$in,true);
@@ -74,9 +75,13 @@ function ayooSpV3Payload(PDO $pdo,int $id,string $audience):array {
  $q=$pdo->prepare('SELECT secure_state,prepaid_verified_at_utc,secure_fee_cents FROM ayoo_sp_orders WHERE order_id=?');$q->execute([$id]);$s=$q->fetch(PDO::FETCH_ASSOC)?:[];
  $q=$pdo->prepare('SELECT id,status,reference_number,amount_cents,fee_cents,simulated FROM ayoo_sp_v3_attempts WHERE order_id=? ORDER BY id DESC LIMIT 1');$q->execute([$id]);$s['payment']=$q->fetch(PDO::FETCH_ASSOC)?:null;
  if(!$s['payment']&&function_exists('ayooSpV2PaidByFloat')&&ayooSpV2PaidByFloat($pdo,$id)){$q=$pdo->prepare("SELECT id,reference,amount_cents,status FROM ayoo_sp_purchase_float_transactions WHERE order_id=? AND type='purchase' ORDER BY id DESC LIMIT 1");$q->execute([$id]);$f=$q->fetch(PDO::FETCH_ASSOC);$s['payment']=$f?['id'=>$f['id'],'reference_number'=>$f['reference'],'amount_cents'=>$f['amount_cents'],'fee_cents'=>0,'status'=>'succeeded','source'=>'purchase_float','simulated'=>ayooFinancialLivemode()===0]:null;}
+ $cash=ayooSpCashClaimRow($pdo,$id);
+ $s['cash_advance']=$cash?ayooSpCashPublicRow($cash):null;
+ $s['cash_advance_enabled']=ayooSpCashReady($pdo);
+ if($cash)$s['payment']=['id'=>$cash['id'],'status'=>$cash['status']==='rejected'?'cash_rejected':'cash_declared','source'=>'rider_cash','amount_cents'=>(int)$cash['amount_cents'],'reference_number'=>'CASH-'.$id,'simulated'=>(int)$cash['livemode']===0];
  $q=$pdo->prepare('SELECT id,kind,state,uploaded_at_utc FROM ayoo_sp_v3_proofs WHERE order_id=? ORDER BY id');$q->execute([$id]);$s['proofs']=$q->fetchAll(PDO::FETCH_ASSOC);$s['simulated']=ayooSpV3Simulator($pdo);$s['protocol']=3;$s['model2_cod_enabled']=ayooSpSandboxCodOrder($pdo,$id);
  $s['sandbox']=ayooSpSandboxOrder($pdo,$id);$s['catalog_test']=ayooSpCatalogTestOrder($pdo,$id);if($s['catalog_test'])$s['simulated']=true;
- $s['funding_instructions']='AYOO pays the independently approved store QR from its separate Purchase Fund. Never use earnings, COD allocation or personal cash. Scan does not send payment. Receipt, pickup and drop-off camera evidence are required.';
+ $s['funding_instructions']='AYOO QR and Purchase Float are available. Riders may alternatively declare their own cash purchase and submit camera proofs for separate Finance reimbursement. Personal cash is never rider earnings or COD capacity; no automatic payout is created.';
  require_once __DIR__.'/_customer_credit.php';
  $credit=ayooCustomerCreditOrder($pdo,$id);
  $s['customer_credit']=$credit?['state'=>(string)$credit['state'],

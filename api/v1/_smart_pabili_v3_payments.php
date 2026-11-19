@@ -64,6 +64,7 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status='open'");$q->execute([(int)$o['id']]);if($q->fetchColumn())throw new RuntimeException('incident_hold: An open incident prevents new payment.');
 }
 function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr):array {
+ if(ayooSpCashClaimed($pdo,$id))throw new RuntimeException('Cash payment already recorded for this store. QR checkout is disabled to prevent double payment.');
  $o=ayooSpV3Context($pdo,$id,$actor,$device);if(ayooSpSandboxOrder($pdo,$id))ayooSpSandboxFixture($qr);$decoded=ayooSpV3Qr($qr);
  $catalogTest=ayooSpCatalogTestOrder($pdo,$id);
  if($catalogTest){
@@ -100,6 +101,7 @@ function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr
  ];
 }
 function ayooSpV3Confirm(PDO $pdo,int $id,int $actor,string $device,string $authorization,string $token):array {
+ if(ayooSpCashClaimed($pdo,$id))throw new RuntimeException('Cash payment already recorded for this store. QR checkout is disabled to prevent double payment.');
  $o=ayooSpV3Context($pdo,$id,$actor,$device);$s=ayooSpV3Settings($pdo,true);
  $q=$pdo->prepare('SELECT *,expires_at_utc>UTC_TIMESTAMP(6) valid FROM ayoo_sp_v3_authorizations WHERE id=? AND order_id=? FOR UPDATE');$q->execute([$authorization,$id]);$a=$q->fetch(PDO::FETCH_ASSOC);
  if(!$a||!hash_equals($a['token_hash'],hash('sha256',$token))||!hash_equals($a['device_hash'],$device)||(int)$a['rider_id']!==(int)$o['rider_id'])throw new RuntimeException('authorization_invalid: Order-bound payment authorization required.');
