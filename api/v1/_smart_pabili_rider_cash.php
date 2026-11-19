@@ -1,0 +1,209 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Rider-funded store purchases for secure Smart Pabili V3.
+ *
+ * A declaration is NOT a verified merchant payment or automatic payout. It
+ * freezes all other purchase methods and allows camera evidence to be captured.
+ * Finance separately reviews the receipt and records an external reimbursement.
+ * All values are integer centavos; ledger postings are idempotent and balanced.
+ */
+
+function ayooSpCashReady(PDO $pdo): bool {
+    try {
+        return (bool)$pdo->query("SHOW TABLES LIKE 'ayoo_sp_rider_cash_advances'")->fetchColumn();
+    } catch (Throwable $e) { return false; }
+}
+
+/** Admin-only, outside an open transaction: DDL would implicitly commit MySQL. */
+function ayooSpCashInstall(PDO $pdo): void {
+    if ($pdo->inTransaction()) throw new LogicException('Install cash schema outside a transaction.');
+    $pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS ayoo_sp_rider_cash_advances (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  order_id BIGINT UNSIGNED NOT NULL,
+  rider_id BIGINT UNSIGNED NOT NULL,
+  livemode TINYINT UNSIGNED NOT NULL,
+  amount_cents BIGINT UNSIGNED NOT NULL,
+  request_key VARCHAR(100) NOT NULL,
+  status ENUM('declared','approved','rejected','reimbursed') NOT NULL DEFAULT 'declared',
+  declared_at_utc DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  reviewed_at_utc DATETIME(6) DEFAULT NULL,
+  reviewed_by BIGINT UNSIGNED DEFAULT NULL,
+  review_note VARCHAR(1000) DEFAULT NULL,
+  reimbursed_at_utc DATETIME(6) DEFAULT NULL,
+  reimbursed_by BIGINT UNSIGNED DEFAULT NULL,
+  reimbursement_reference VARCHAR(160) DEFAULT NULL,
+  reimbursement_note VARCHAR(1000) DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_cash_advance_order (order_id),
+  UNIQUE KEY uq_cash_advance_request (request_key),
+  UNIQUE KEY uq_cash_advance_reimbursement (reimbursement_reference),
+  KEY idx_cash_advance_rider (rider_id,livemode,status),
+  KEY idx_cash_advance_status (livemode,status,declared_at_utc)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL);
+}
+
+function ayooSpCashClaimRow(PDO $pdo,int $order,bool $lock=false): ?array {
+    if (!ayooSpCashReady($pdo)) return null;
+    $q=$pdo->prepare('SELECT * FROM ayoo_sp_rider_cash_advances WHERE order_id=?'.($lock?' FOR UPDATE':''));
+    $q->execute([$order]);
+    return $q->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+function ayooSpCashClaimed(PDO $pdo,int $order): bool {
+    return ayooSpCashClaimRow($pdo,$order)!==null;
+}
+
+/** Rider explicitly confirms cash has ALREADY been handed to the cashier. */
+function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string $requestKey): array {
+    if (!$pdo->inTransaction()) throw new LogicException('Cash declaration requires locked order transaction.');
+    if (!ayooSpCashReady($pdo)) throw new RuntimeException('cash_advance_not_enabled: Ask AYOO Finance to install Cash Advance from Secure Pabili Admin.');
+    if (!preg_match('/^[A-Za-z0-9_-]{16,100}$/D',$requestKey)) throw new RuntimeException('A persistent cash-payment request key is required.');
+    $o=ayooSpV3Context($pdo,$order,$actor,$device);
+    if ($o['status']!=='rider_assigned') throw new RuntimeException('Cash store payment is only available before pickup.');
+    $already=ayooSpCashClaimRow($pdo,$order,true);
+    if ($already) {
+        if (hash_equals((string)$already['request_key'],$requestKey)
+            && (int)$already['rider_id']===(int)$o['rider_id']) return ayooSpCashPublicRow($already);
+        throw new RuntimeException('cash_advance_locked: This order already has a cash declaration. Ask Finance to review it.');
+    }
+    $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status NOT IN('failed','blocked') LIMIT 1 FOR UPDATE");
+    $q->execute([$order]);
+    if ($q->fetchColumn()) throw new RuntimeException('qr_payment_hold: An outgoing QR payment may already have been sent. Resolve its provider status first; never double pay.');
+    if (ayooSpV2PaidByFloat($pdo,$order)) throw new RuntimeException('purchase_float_paid: AYOO Purchase Float already paid this store.');
+    $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status<>'closed' LIMIT 1");
+    $q->execute([$order]);
+    if ($q->fetchColumn()) throw new RuntimeException('Finance incident hold prevents cash payment.');
+    $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_requests WHERE order_id=? AND status='pending' LIMIT 1");
+    $q->execute([$order]);
+    if ($q->fetchColumn()) throw new RuntimeException('Resolve pending customer decisions before paying the cashier.');
+    $q=$pdo->prepare("SELECT enabled,frozen FROM ayoo_sp_v3_stores WHERE vendor_id=?");
+    $q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC);
+    if (!$store || !(int)$store['enabled'] || (int)$store['frozen'])
+        throw new RuntimeException('This store is not approved for Smart Pabili checkout.');
+
+    $cash=ayooSpV2Cashier($pdo,$order);
+    if (!$cash || (int)$cash['amount_cents']<1)
+        throw new RuntimeException('Save the actual cashier total and prepare the purchase before selecting cash.');
+    $amount=(int)$cash['amount_cents'];
+    $items=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');
+    $items->execute([$order]);
+    if (ayooSpV2Actual($pdo,$order,$items->fetchAll(PDO::FETCH_ASSOC))!==$amount)
+        throw new RuntimeException('Cashier amount does not equal the approved shopping items.');
+
+    $total=$amount+ayooSpV2CheckoutHandling($o,$o)
+        +ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);
+    if ($o['purchase_authorized_total_cents']===null || $total>(int)$o['purchase_authorized_total_cents'])
+        throw new RuntimeException('customer_approval_required: Prepare the final authorized cashier total before cash payment.');
+    $cap=max(10000,min(1000000,(int)ayooEnv('AYOO_RIDER_CASH_ADVANCE_MAX_CENTS','300000')));
+    if ($amount>$cap) throw new RuntimeException('Cash advance exceeds the pilot single-purchase limit. Use QR or contact AYOO Finance.');
+    $dailyCap=max($cap,(int)ayooEnv('AYOO_RIDER_CASH_ADVANCE_DAILY_CAP_CENTS','600000'));
+    $q=$pdo->prepare("SELECT COALESCE(SUM(amount_cents),0) FROM ayoo_sp_rider_cash_advances WHERE rider_id=? AND livemode=? AND status<>'rejected' AND declared_at_utc>=UTC_DATE()");
+    $q->execute([(int)$o['rider_id'],ayooFinancialLivemode()]);
+    if ((int)$q->fetchColumn()+$amount>$dailyCap)
+        throw new RuntimeException('Daily personal cash advance limit reached; contact AYOO Finance.');
+
+    $pdo->prepare("INSERT INTO ayoo_sp_rider_cash_advances(order_id,rider_id,livemode,amount_cents,request_key,status) VALUES(?,?,?,?,?,'declared')")
+        ->execute([$order,(int)$o['rider_id'],ayooFinancialLivemode(),$amount,$requestKey]);
+    // An unconsumed authorization must never be confirmed after cash was declared.
+    $pdo->prepare("UPDATE ayoo_sp_v3_authorizations SET state='revoked' WHERE order_id=? AND state='authorized'")
+        ->execute([$order]);
+    $pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='RIDER_CASH_DECLARED',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")
+        ->execute([$order]);
+    return ayooSpCashPublicRow((array)ayooSpCashClaimRow($pdo,$order));
+}
+
+function ayooSpCashPublicRow(array $r): array {
+    return [
+      'id'=>(int)$r['id'],'amount_cents'=>(int)$r['amount_cents'],
+      'status'=>(string)$r['status'],'source'=>'rider_cash',
+      'declared_at_utc'=>(string)$r['declared_at_utc'],
+      'reviewed_at_utc'=>$r['reviewed_at_utc'],
+      'reimbursed_at_utc'=>$r['reimbursed_at_utc'],
+      'reimbursement_due'=>in_array((string)$r['status'],['declared','approved'],true),
+      'not_earnings'=>true,
+      'simulated'=>(int)$r['livemode']===0,
+    ];
+}
+
+/** Admin Finance verifies photos/amount; another Finance actor records actual external payout. */
+function ayooSpCashFinanceDecision(PDO $pdo,int $claimId,int $actor,string $decision,string $note,string $reference=''):void {
+    if (!$pdo->inTransaction()||!ayooSpV3Finance($pdo,$actor))
+        throw new RuntimeException('finance_review_required: Authorized Finance approval required.');
+    $note=trim($note);
+    if (mb_strlen($note)<12 || mb_strlen($note)>1000)
+        throw new RuntimeException('Record what you verified (at least 12 characters).');
+    if (!in_array($decision,['approve','reject','reimburse'],true)) throw new RuntimeException('Unsupported cash advance decision.');
+    if (!ayooSpCashReady($pdo)) throw new RuntimeException('Cash advance ledger is not installed.');
+    $q=$pdo->prepare('SELECT c.*,o.status order_status,s.actual_cents FROM ayoo_sp_rider_cash_advances c JOIN orders o ON o.id=c.order_id JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE c.id=? AND c.livemode=? FOR UPDATE');
+    $q->execute([$claimId,ayooFinancialLivemode()]);
+    $c=$q->fetch(PDO::FETCH_ASSOC);
+    if (!$c) throw new RuntimeException('Cash advance record not found in this payment mode.');
+    $id=(int)$c['order_id'];$amount=(int)$c['amount_cents'];
+    if ($decision==='reject') {
+        if ($c['status']!=='declared') throw new RuntimeException('Only an unapproved cash claim can be rejected.');
+        $pdo->prepare("UPDATE ayoo_sp_rider_cash_advances SET status='rejected',reviewed_by=?,reviewed_at_utc=UTC_TIMESTAMP(6),review_note=? WHERE id=?")
+            ->execute([$actor,$note,$claimId]);
+        ayooSpV3Incident($pdo,$id,$actor,'rider_cash_disputed','Rider cash advance denied. Investigate possible merchant payment and recovery. '.$note);
+        return;
+    }
+    if ($decision==='approve') {
+        if ($c['status']!=='declared') throw new RuntimeException('Only a declared cash claim can be approved.');
+        if ($c['order_status']!=='delivered') throw new RuntimeException('Finish verified delivery before cash advance approval.');
+        if ((int)$c['actual_cents']!==$amount) throw new RuntimeException('Final receipt and rider cash declaration differ.');
+        foreach (['receipt','pickup_items','dropoff_package'] as $kind) {
+            if (!ayooSpV3HasProof($pdo,$id,$kind,true))
+                throw new RuntimeException('Finance must review all three camera proofs before approving reimbursement.');
+        }
+        $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status<>'closed' LIMIT 1");
+        $q->execute([$id]);if ($q->fetchColumn()) throw new RuntimeException('Resolve active Finance incidents first.');
+        // A payable is a LIABILITY, not spendable AYOO Pay, rider earnings or COD capacity.
+        ayooWalletPost($pdo,'sp:cash:payable:'.$id,[
+            'system:sp_rider_cash_advance_payable'=>-$amount,
+            'system:sp_retail_expense'=>$amount
+        ],'Finance verified rider-funded store purchase, order #'.$id);
+        $pdo->prepare("UPDATE ayoo_sp_rider_cash_advances SET status='approved',reviewed_by=?,reviewed_at_utc=UTC_TIMESTAMP(6),review_note=? WHERE id=?")
+            ->execute([$actor,$note,$claimId]);
+        return;
+    }
+    if ($c['status']!=='approved'||(int)$c['reviewed_by']===$actor)
+        throw new RuntimeException('A different Finance reviewer must verify the actual external reimbursement.');
+    if ($c['order_status']!=='delivered') throw new RuntimeException('Cannot reimburse an undelivered order without independent recovery review.');
+    $reference=trim($reference);
+    if (mb_strlen($reference)<8||mb_strlen($reference)>160)
+        throw new RuntimeException('Enter an authentic verified bank/GCash payout transaction reference.');
+    // This is a Finance-attested external transfer, NOT an automatic PayMongo disbursement.
+    ayooWalletPost($pdo,'sp:cash:reimbursement:'.$id,[
+       'system:sp_rider_cash_advance_payable'=>$amount,
+       'system:sp_purchase_fund_cash'=>-$amount
+    ],'Verified external cash advance reimbursement #'.$id.' · '.$reference);
+    $pdo->prepare("UPDATE ayoo_sp_rider_cash_advances SET status='reimbursed',reimbursed_by=?,reimbursed_at_utc=UTC_TIMESTAMP(6),reimbursement_reference=?,reimbursement_note=? WHERE id=?")
+        ->execute([$actor,$reference,$note,$claimId]);
+}
+
+/** Read-only per-rider advances; never include in withdrawable earnings. */
+function ayooSpCashFinanceSummary(PDO $pdo,int $rider):array {
+    $empty=['pending_cents'=>0,'approved_cents'=>0,'reimbursed_cents'=>0,'rows'=>[]];
+    if (!ayooSpCashReady($pdo)) return $empty;
+    $q=$pdo->prepare("SELECT c.id,c.order_id,c.amount_cents,c.status,c.declared_at_utc,c.reimbursed_at_utc FROM ayoo_sp_rider_cash_advances c WHERE c.rider_id=? AND c.livemode=? ORDER BY c.id DESC LIMIT 25");
+    $q->execute([$rider,ayooFinancialLivemode()]);
+    $rows=$q->fetchAll(PDO::FETCH_ASSOC);
+    $q=$pdo->prepare("SELECT status,COALESCE(SUM(amount_cents),0) amount FROM ayoo_sp_rider_cash_advances WHERE rider_id=? AND livemode=? GROUP BY status");
+    $q->execute([$rider,ayooFinancialLivemode()]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $amount=(int)$r['amount'];
+        if ($r['status']==='declared') $empty['pending_cents']+=$amount;
+        elseif ($r['status']==='approved') $empty['approved_cents']+=$amount;
+        elseif ($r['status']==='reimbursed') $empty['reimbursed_cents']+=$amount;
+    }
+    $empty['rows']=array_map(static fn($r)=>[
+        'id'=>(int)$r['id'],'order_id'=>(int)$r['order_id'],
+        'amount_cents'=>(int)$r['amount_cents'],'status'=>(string)$r['status'],
+        'declared_at_utc'=>(string)$r['declared_at_utc'],
+        'reimbursed_at_utc'=>$r['reimbursed_at_utc']
+    ],$rows);
+    return $empty;
+}
