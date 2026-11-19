@@ -282,9 +282,9 @@ function ayooSpCashFinanceDecision(PDO $pdo,int $claimId,int $actor,string $deci
 
 /** Read-only per-rider advances; never include in withdrawable earnings. */
 function ayooSpCashFinanceSummary(PDO $pdo,int $rider):array {
-    $empty=['pending_cents'=>0,'approved_cents'=>0,'reimbursed_cents'=>0,'rows'=>[]];
+    $empty=['pending_cents'=>0,'approved_cents'=>0,'reimbursed_cents'=>0,'cod_offset_cents'=>0,'rows'=>[]];
     if (!ayooSpCashReady($pdo)) return $empty;
-    $q=$pdo->prepare("SELECT c.id,c.order_id,c.amount_cents,c.status,c.declared_at_utc,c.reimbursed_at_utc FROM ayoo_sp_rider_cash_advances c WHERE c.rider_id=? AND c.livemode=? ORDER BY c.id DESC LIMIT 25");
+    $q=$pdo->prepare("SELECT c.id,c.order_id,c.amount_cents,c.status,c.reimbursement_reference,c.declared_at_utc,c.reimbursed_at_utc FROM ayoo_sp_rider_cash_advances c WHERE c.rider_id=? AND c.livemode=? ORDER BY c.id DESC LIMIT 25");
     $q->execute([$rider,ayooFinancialLivemode()]);
     $rows=$q->fetchAll(PDO::FETCH_ASSOC);
     $q=$pdo->prepare("SELECT status,COALESCE(SUM(amount_cents),0) amount FROM ayoo_sp_rider_cash_advances WHERE rider_id=? AND livemode=? GROUP BY status");
@@ -295,9 +295,16 @@ function ayooSpCashFinanceSummary(PDO $pdo,int $rider):array {
         elseif ($r['status']==='approved') $empty['approved_cents']+=$amount;
         elseif ($r['status']==='reimbursed') $empty['reimbursed_cents']+=$amount;
     }
+    // COD-retained cash is not an AYOO reimbursement or outgoing bank transfer.
+    // Show it separately even if the rider has >25 historic advances.
+    $q=$pdo->prepare("SELECT COALESCE(SUM(amount_cents),0) FROM ayoo_sp_rider_cash_advances WHERE rider_id=? AND livemode=? AND status='reimbursed' AND reimbursement_reference LIKE 'COD-RETAINED-%'");
+    $q->execute([$rider,ayooFinancialLivemode()]);
+    $empty['cod_offset_cents']=(int)$q->fetchColumn();
+    $empty['reimbursed_cents']=max(0,$empty['reimbursed_cents']-$empty['cod_offset_cents']);
     $empty['rows']=array_map(static fn($r)=>[
         'id'=>(int)$r['id'],'order_id'=>(int)$r['order_id'],
-        'amount_cents'=>(int)$r['amount_cents'],'status'=>(string)$r['status'],
+        'amount_cents'=>(int)$r['amount_cents'],
+        'status'=>($r['status']==='reimbursed'&&str_starts_with((string)($r['reimbursement_reference']??''),'COD-RETAINED-'))?'cod_offset':(string)$r['status'],
         'declared_at_utc'=>(string)$r['declared_at_utc'],
         'reimbursed_at_utc'=>$r['reimbursed_at_utc']
     ],$rows);
