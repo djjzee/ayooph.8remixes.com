@@ -225,6 +225,38 @@ function ayooSpCashCodRemittanceReady(PDO $pdo,array $o):bool {
     return ayooP5Money($q->fetchColumn()?:'0')===$net;
 }
 
+/**
+ * After a gateway or manually verified COD remittance commits, reconcile only
+ * the cash-funded COD orders whose net obligations that receipt cleared.
+ * Never undo a verified remittance if an individual receipt is under review.
+ */
+function ayooSpCashAfterVerifiedCodRemittance(PDO $pdo,int $remittanceId):void {
+    if($remittanceId<1||$pdo->inTransaction()||!ayooSpCashReady($pdo))return;
+    try{
+        $q=$pdo->prepare("SELECT DISTINCT b.service_id
+            FROM ayoo_phase5_cod_allocations a
+            JOIN ayoo_phase5_cod_obligations b ON b.id=a.obligation_id
+            JOIN ayoo_phase5_cod_remittances r ON r.id=a.remittance_id
+            JOIN ayoo_sp_rider_cash_advances c ON c.order_id=b.service_id AND c.rider_id=b.rider_id
+            WHERE a.remittance_id=? AND b.service='order' AND r.status='confirmed'
+              AND c.livemode=? AND c.status='reimbursed'
+              AND c.reimbursement_reference=CONCAT('COD-RETAINED-',b.service_id)");
+        $q->execute([$remittanceId,ayooFinancialLivemode()]);
+        $ids=$q->fetchAll(PDO::FETCH_COLUMN);
+    }catch(Throwable $e){error_log('[AYOO cash COD remittance lookup] '.$e->getMessage());return;}
+    require_once __DIR__.'/_smart_pabili.php';
+    foreach($ids as $id){
+        try {
+            $pdo->beginTransaction();
+            if(ayooSpV3Order($pdo,(int)$id))ayooSpV3Settle($pdo,(int)$id);
+            $pdo->commit();
+        }catch(Throwable $e){
+            if($pdo->inTransaction())$pdo->rollBack();
+            error_log('[AYOO cash COD settlement order #'.(int)$id.'] '.$e->getMessage());
+        }
+    }
+}
+
 /** Admin Finance verifies photos/amount; another Finance actor records actual external payout. */
 function ayooSpCashFinanceDecision(PDO $pdo,int $claimId,int $actor,string $decision,string $note,string $reference=''):void {
     if (!$pdo->inTransaction()||!ayooSpV3Finance($pdo,$actor))
