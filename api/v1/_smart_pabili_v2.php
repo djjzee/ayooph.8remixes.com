@@ -69,12 +69,15 @@ function ayooSpV2PaidByFloat(PDO $pdo,int $order):bool {
  if(!ayooSpV2Ready($pdo))return false;$q=$pdo->prepare("SELECT 1 FROM ayoo_sp_purchase_float_transactions WHERE order_id=? AND type='purchase' AND status='recorded'");$q->execute([$order]);return (bool)$q->fetchColumn();
 }
 function ayooSpV2StorePaid(PDO $pdo,int $order):bool {
- $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded'");$q->execute([$order]);return (bool)$q->fetchColumn()||ayooSpV2PaidByFloat($pdo,$order);
+ $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded'");
+ $q->execute([$order]);
+ return (bool)$q->fetchColumn() || ayooSpV2PaidByFloat($pdo,$order)
+     || (function_exists('ayooSpCashClaimed')&&ayooSpCashClaimed($pdo,$order));
 }
 function ayooSpV2UseFloat(PDO $pdo,array $order,int $actor,string $requestKey):array {
  if(!ayooSpV2Ready($pdo))throw new RuntimeException('Purchase Float is not installed.');$cfg=ayooSpV2Settings($pdo,true);
  if(empty($cfg['purchase_float_enabled']))throw new RuntimeException('Purchase Float is unavailable.');
- $id=(int)$order['id'];$q=$pdo->prepare('SELECT * FROM ayoo_sp_v2_cashier_totals WHERE order_id=? FOR UPDATE');$q->execute([$id]);$cash=$q->fetch(PDO::FETCH_ASSOC);if(!$cash)throw new RuntimeException('Confirm the cashier total first.');$amount=(int)$cash['amount_cents'];
+ $id=(int)$order['id'];if(function_exists('ayooSpCashClaimed')&&ayooSpCashClaimed($pdo,$id))throw new RuntimeException('Cash advance already declared for this store. Purchase Float is locked.');$q=$pdo->prepare('SELECT * FROM ayoo_sp_v2_cashier_totals WHERE order_id=? FOR UPDATE');$q->execute([$id]);$cash=$q->fetch(PDO::FETCH_ASSOC);if(!$cash)throw new RuntimeException('Confirm the cashier total first.');$amount=(int)$cash['amount_cents'];
  $q=$pdo->prepare('SELECT purchase_authorized_total_cents,handling_cents,original_total_cents,estimated_cents,collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$id]);$shopping=$q->fetch(PDO::FETCH_ASSOC);$final=$amount+ayooSpV2CheckoutHandling($order,$shopping)+ayooSpCents($order['delivery_fee'])+ayooSpCents($order['tip_amount']);
  if($shopping['purchase_authorized_total_cents']===null||$final>(int)$shopping['purchase_authorized_total_cents'])throw new RuntimeException('The final cashier total changed. Review it before paying the store.');
  $q=$pdo->prepare("SELECT status FROM ayoo_sp_v3_attempts WHERE order_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE");$q->execute([$id]);$qr=$q->fetchColumn();
