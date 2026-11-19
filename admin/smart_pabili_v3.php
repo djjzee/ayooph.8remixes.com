@@ -12,7 +12,16 @@ if(isset($_GET['proof_id'])){
  $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,entity_id,details_json,ip_address) VALUES(?,?,?,?,?,?)')->execute([$actor,'model2.proof_view','order',(int)$p['order_id'],json_encode(['proof_id'=>(int)$p['id']]),$_SERVER['REMOTE_ADDR']??'']);
  header('Cache-Control: no-store, private');header('X-Content-Type-Options: nosniff');header('Content-Type: image/webp');echo $bytes;exit;
 }
-if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
+// MySQL DDL implicitly commits: run the one-time installation outside a transaction.
+if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')==='cash_install'){
+ verifyCsrf();
+ try{
+  ayooSpCashInstall($pdo);
+  $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,entity_id,details_json,ip_address) VALUES(?,?,?,?,?,?)')->execute([$actor,'model2.cash_install','system',null,json_encode(['schema'=>'20261119_rider_cash_advances'],JSON_THROW_ON_ERROR),$_SERVER['REMOTE_ADDR']??'']);
+  header('Location: smart_pabili_v3.php');exit;
+ }catch(Throwable $e){$error=$e instanceof PDOException?'Cash ledger installation unavailable. Check database permissions.':$e->getMessage();}
+}
+if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')!=='cash_install'){
  verifyCsrf();try{$pdo->beginTransaction();$action=(string)($_POST['action']??'');
   if($action==='propose'){
    $kind=(string)($_POST['kind']??'');$payload=[];
@@ -32,6 +41,8 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
    $state=($_POST['decision']??'')==='accept'?'reviewed':'rejected';
    $pdo->prepare('UPDATE ayoo_sp_v3_proofs SET state=?,reviewed_by=? WHERE id=?')->execute([$state,$actor,(int)$_POST['proof_id']]);
    if($state==='rejected')ayooSpV3Incident($pdo,(int)$id,$actor,'proof_rejected',(string)$_POST['reason']);else ayooSpV3Settle($pdo,(int)$id);
+  }elseif($action==='cash_review'){
+   ayooSpCashFinanceDecision($pdo,(int)($_POST['claim_id']??0),$actor,(string)($_POST['decision']??''),(string)($_POST['reason']??''),(string)($_POST['reimbursement_reference']??''));
   }elseif($action==='settle')ayooSpV3Settle($pdo,(int)$_POST['order_id']);
   elseif($action==='close_test_incident'){
    if(!ayooPaymentIsTest()||ayooFinancialLivemode()!==0)throw new RuntimeException('TEST-only incident reset is unavailable in LIVE mode.');
@@ -51,6 +62,8 @@ $stores=$pdo->query('SELECT vendor_id,classification,pilot_area,enabled,frozen F
 $orders=$pdo->query("SELECT o.id,o.order_no,o.status,s.secure_state,s.financial_state,s.actual_cents,s.secure_fee_cents,s.collected_cents,s.refunded_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE s.execution_mode='secure_v3' AND o.financial_livemode=$mode ORDER BY o.id DESC LIMIT 100")->fetchAll();
 $proofs=$pdo->query("SELECT p.id,p.order_id,p.kind,p.state FROM ayoo_sp_v3_proofs p JOIN orders o ON o.id=p.order_id WHERE o.financial_livemode=$mode ORDER BY p.id DESC LIMIT 100")->fetchAll();
 $incidents=$pdo->query("SELECT i.id,i.order_id,i.kind,i.status,i.note FROM ayoo_sp_v3_incidents i JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=$mode ORDER BY i.id DESC LIMIT 100")->fetchAll();
+$cashReady=ayooSpCashReady($pdo);
+$cashClaims=$cashReady?$pdo->query("SELECT c.id,c.order_id,c.rider_id,c.amount_cents,c.status,c.reviewed_by,c.declared_at_utc,c.reimbursement_reference FROM ayoo_sp_rider_cash_advances c WHERE c.livemode=$mode ORDER BY c.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC):[];
 function v3Fields(array $fields):void{foreach($fields as $key=>$label)echo '<label>'.e($label).'<input name="'.e($key).'" required></label>';}
 function v3Start(string $kind):void{echo '<form method="post"><input type="hidden" name="csrf" value="'.e(csrfToken()).'"><input type="hidden" name="action" value="propose"><input type="hidden" name="kind" value="'.e($kind).'">';}
 function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ characters)']);echo '<button class="btn primary">Submit for independent Finance approval</button></form>';}
@@ -63,5 +76,34 @@ function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ char
 <section class="panel"><h2>Controlled exceptions</h2><?php v3Start('receiptless');v3Fields(['order_id'=>'Order ID','actual_cents'=>'Confirmed outgoing retail amount','itemized_note'=>'Itemized purchase details','store_acknowledgment'=>'Independently checked store acknowledgment']);v3End();v3Start('personal_first_use');v3Fields(['order_id'=>'Order ID','recipient_id'=>'Verified personal recipient ID']);v3End();v3Start('incident');v3Fields(['incident_id'=>'Incident ID']);?><select name="resolution"><option>evidence_reviewed</option><option>recovery_pending</option><option>closed_no_money_moved</option></select><?php v3End();?></section>
 <section class="panel"><h2>Independent approval queue</h2><?php foreach($changes as $c):?><p>#<?=(int)$c['id']?> <?=e($c['kind'].' · '.$c['status'].' · '.$c['reason'])?> · proposed by <?=(int)$c['proposed_by']?></p><pre><?php $preview=json_decode($c['payload_json'],true);unset($preview['qr_encrypted']);echo e(json_encode($preview,JSON_PRETTY_PRINT));?></pre><?php if($c['status']==='pending'&&(int)$c['proposed_by']!==$actor):?><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="approve"><input type="hidden" name="change_id" value="<?=(int)$c['id']?>"><button class="btn primary">Independently approve #<?=(int)$c['id']?></button></form><?php endif;endforeach;?></section>
 <section class="panel"><h2>Branches / emergency freeze</h2><?php foreach($stores as $s):?><p><?=e(json_encode($s))?></p><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="freeze"><input type="hidden" name="vendor_id" value="<?=(int)$s['vendor_id']?>"><input name="reason" placeholder="Freeze reason" required><button class="btn danger">Freeze branch now</button></form><?php endforeach;?></section>
-<section class="panel"><h2>Reconciliation</h2><pre><?=e(json_encode($orders,JSON_PRETTY_PRINT))?></pre><p>Delivery, customer receipt, reviewed evidence, exact outgoing payment and no open incident are required for earnings release.</p><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="settle"><input type="number" name="order_id" placeholder="Order ID" required><button class="btn primary">Recheck settlement</button></form></section>
+<section class="panel"><h2>Rider Cash Advances</h2>
+<p>Personal cash spent at stores is tracked separately from rider earnings and COD. Verify the receipt and pickup/drop-off photos. A second Finance reviewer must attest to an actual external reimbursement.</p>
+<?php if(!$cashReady):?>
+ <p>Install the cash-advance ledger once. Existing QR and orders remain unchanged.</p>
+ <form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="cash_install"><button class="btn primary">Install Cash Advance Ledger</button></form>
+<?php endif;?>
+<?php foreach($cashClaims as $claim):?>
+ <article class="panel">
+  <p><strong>Claim #<?=(int)$claim['id']?> · Order <?=(int)$claim['order_id']?></strong><br>
+  Rider #<?=(int)$claim['rider_id']?> · ₱<?=e(number_format(((int)$claim['amount_cents'])/100,2))?> · <?=e($claim['status'])?><br>
+  Declared <?=e((string)$claim['declared_at_utc'])?></p>
+  <?php if($claim['status']==='declared'):?>
+  <p>Approve only after delivered order, exact cashier amount and independently reviewed receipt, pickup and drop-off images.</p>
+  <form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="cash_review"><input type="hidden" name="claim_id" value="<?=(int)$claim['id']?>">
+    <label>Evidence review notes <input name="reason" minlength="12" maxlength="1000" required></label>
+    <button name="decision" value="approve" class="btn primary">Approve verified claim</button>
+    <button name="decision" value="reject" class="btn danger">Dispute / open incident</button>
+  </form>
+  <?php elseif($claim['status']==='approved'):?>
+    <?php if((int)$claim['reviewed_by']!==$actor):?>
+    <form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="cash_review"><input type="hidden" name="decision" value="reimburse"><input type="hidden" name="claim_id" value="<?=(int)$claim['id']?>">
+      <label>Verified bank/GCash transaction reference <input name="reimbursement_reference" minlength="8" maxlength="160" required></label>
+      <label>Independent payout evidence checked <input name="reason" minlength="12" maxlength="1000" required></label>
+      <button class="btn primary">Record actual external reimbursement</button>
+    </form>
+    <?php else:?><p>Second Finance reviewer required to record actual payout.</p><?php endif;?>
+  <?php elseif($claim['status']==='reimbursed'):?><p>External payout reference: <?=e((string)$claim['reimbursement_reference'])?></p><?php endif;?>
+ </article>
+<?php endforeach;?>
+</section><section class="panel"><h2>Reconciliation</h2><pre><?=e(json_encode($orders,JSON_PRETTY_PRINT))?></pre><p>Delivery, customer receipt, reviewed evidence, exact outgoing payment and no open incident are required for earnings release.</p><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="settle"><input type="number" name="order_id" placeholder="Order ID" required><button class="btn primary">Recheck settlement</button></form></section>
 <section class="panel"><h2>Private evidence review</h2><?php foreach($proofs as $p):?><p>Order <?=(int)$p['order_id']?> · <?=e($p['kind'].' · '.$p['state'])?> · <a href="?proof_id=<?=(int)$p['id']?>" target="_blank" rel="noopener">View protected photo</a></p><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="proof_review"><input type="hidden" name="proof_id" value="<?=(int)$p['id']?>"><input name="reason" placeholder="What was checked" required><button name="decision" value="accept">Accept evidence</button><button name="decision" value="reject">Flag for investigation</button></form><?php endforeach;?></section><section class="panel"><h2>Incidents / recovery holds</h2><?php foreach($incidents as $i):?><article class="panel"><p><b>Order <?=(int)$i['order_id']?> · <?=e($i['kind'])?></b><br><?=e($i['status'].' · '.$i['note'])?></p><?php if(!$mode&&$i['status']==='open'):?><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="close_test_incident"><input type="hidden" name="incident_id" value="<?=(int)$i['id']?>"><input name="reason" placeholder="Why no TEST money moved" minlength="10" required><button class="btn ghost">Reset TEST hold</button></form><?php endif;?></article><?php endforeach;?></section></main></body></html>
