@@ -33,7 +33,7 @@ declare -A EXPECTED_OLD=(
   ["admin/smart_pabili_v3.php"]="f3576601f9058f7c36d87884ca2e2b8069942cfb"
 )
 declare -A EXPECTED_NEW=(
-  ["api/v1/_smart_pabili_rider_cash.php"]="16e60b24911812443e955edb4d04888044fccfb9"
+  ["api/v1/_smart_pabili_rider_cash.php"]="559d32834cb68809dfeb6695199fa4ffb5cb5473"
   ["api/v1/_smart_pabili_v3.php"]="556e8b7794d515d5f9c8b7c45df1d0fd7faf2ebe"
   ["api/v1/_smart_pabili_v2.php"]="ceb782ee640322da1ee8f17c3f57b0c0cabdb6f2"
   ["api/v1/_smart_pabili_v3_payments.php"]="47361f3540b7d33e1f218a8c30247d767c93bf9c"
@@ -42,6 +42,11 @@ declare -A EXPECTED_NEW=(
   ["api/v1/orders/purchase.php"]="9705fb48537b802b6a3a1c83d8290e65f52e1d29"
   ["api/v1/rider/finance/index.php"]="3568dce63f6a7a8108956b0d0eca8e20dd56b5c8"
   ["admin/smart_pabili_v3.php"]="e1e0c888f5117bb7cdbeed11ff42d7ca0fcdfe14"
+)
+# Allow the immediately preceding Cash Advance release as a safe upgrade.
+# A fresh installation (NEW) and the original pre-feature baseline remain allowed.
+declare -A PREVIOUS_REVIEWED=(
+  ["api/v1/_smart_pabili_rider_cash.php"]="16e60b24911812443e955edb4d04888044fccfb9"
 )
 declare -A EXISTS=()
 declare -A LIVE_HASH=()
@@ -55,7 +60,7 @@ for rel in "${FILES[@]}"; do
     [[ -f "$dst" ]] || { echo "ERROR: unexpected live destination type: $rel"; exit 1; }
     EXISTS["$rel"]=1
     LIVE_HASH["$rel"]="$(git hash-object "$dst")"
-    [[ "${LIVE_HASH[$rel]}" == "${EXPECTED_OLD[$rel]}" || "${LIVE_HASH[$rel]}" == "${EXPECTED_NEW[$rel]}" ]] || {
+    [[ "${LIVE_HASH[$rel]}" == "${EXPECTED_OLD[$rel]}" || "${LIVE_HASH[$rel]}" == "${EXPECTED_NEW[$rel]}" || ( -n "${PREVIOUS_REVIEWED[$rel]:-}" && "${LIVE_HASH[$rel]}" == "${PREVIOUS_REVIEWED[$rel]}" ) ]] || {
       echo "ERROR: live $rel differs from approved baseline; no files deployed. Live SHA: ${LIVE_HASH[$rel]}"; exit 1;
     }
   else
