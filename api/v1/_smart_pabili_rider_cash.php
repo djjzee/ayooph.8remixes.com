@@ -108,6 +108,11 @@ function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string 
 
     $pdo->prepare("INSERT INTO ayoo_sp_rider_cash_advances(order_id,rider_id,livemode,amount_cents,request_key,status) VALUES(?,?,?,?,?,'declared')")
         ->execute([$order,(int)$o['rider_id'],ayooFinancialLivemode(),$amount,$requestKey]);
+    // Cash paid by the rider needs NO outgoing AYOO QR transfer. Release the
+    // still-held purchase-fund reservation (no money moved), otherwise company
+    // Purchase Fund capacity stays falsely reserved for this order.
+    $pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='released',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=? AND state='held'")
+        ->execute([$order]);
     // An unconsumed authorization must never be confirmed after cash was declared.
     $pdo->prepare("UPDATE ayoo_sp_v3_authorizations SET state='revoked' WHERE order_id=? AND state='authorized'")
         ->execute([$order]);
