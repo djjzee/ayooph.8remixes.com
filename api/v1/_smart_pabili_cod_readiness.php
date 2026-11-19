@@ -101,7 +101,12 @@ function ayooSpAutoCodReady(PDO $pdo, array $o): bool
  */
 function ayooSpAutoCodAfterGatewayRemittance(PDO $pdo,int $remittanceId):void
 {
-    if(!ayooSpAutoCodTestEnabled()||$remittanceId<1||$pdo->inTransaction())return;
+    if($remittanceId<1||$pdo->inTransaction())return;
+    // Preserve the older verified TEST gateway path, and additionally
+    // reconcile rider-funded COD net remittances in either payment mode.
+    require_once __DIR__.'/_smart_pabili_rider_cash.php';
+    ayooSpCashAfterVerifiedCodRemittance($pdo,$remittanceId);
+    if(!ayooSpAutoCodTestEnabled())return;
     try {
         $q=$pdo->prepare("SELECT DISTINCT b.service_id
              FROM ayoo_phase5_cod_allocations a
