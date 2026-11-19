@@ -33,11 +33,11 @@ declare -A EXPECTED_OLD=(
   ["admin/smart_pabili_v3.php"]="f3576601f9058f7c36d87884ca2e2b8069942cfb"
 )
 declare -A EXPECTED_NEW=(
-  ["api/v1/_smart_pabili_rider_cash.php"]="0756df2d8f90625a88312460db65bc63e6368a46"
+  ["api/v1/_smart_pabili_rider_cash.php"]="16e60b24911812443e955edb4d04888044fccfb9"
   ["api/v1/_smart_pabili_v3.php"]="556e8b7794d515d5f9c8b7c45df1d0fd7faf2ebe"
-  ["api/v1/_smart_pabili_v2.php"]="ccd74052c48aee2429878489727ca297c486bec0"
+  ["api/v1/_smart_pabili_v2.php"]="ceb782ee640322da1ee8f17c3f57b0c0cabdb6f2"
   ["api/v1/_smart_pabili_v3_payments.php"]="47361f3540b7d33e1f218a8c30247d767c93bf9c"
-  ["api/v1/_smart_pabili_v3_orders.php"]="bc57d720ba26e4519f244dc84446554d4324aed1"
+  ["api/v1/_smart_pabili_v3_orders.php"]="95d1bbf0a0eb0b3c086c761581f44997e368c93a"
   ["api/v1/_smart_pabili_v3_proofs.php"]="b1c2b30debeab1ec647a64ff06f1e0cb39d01aba"
   ["api/v1/orders/purchase.php"]="9705fb48537b802b6a3a1c83d8290e65f52e1d29"
   ["api/v1/rider/finance/index.php"]="3568dce63f6a7a8108956b0d0eca8e20dd56b5c8"
