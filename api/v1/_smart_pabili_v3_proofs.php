@@ -94,10 +94,16 @@ function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {
  // payment-approval event and sufficient verified wallet balance first.
  if($o['payment_method']==='wallet' && $codDue>0)
    throw new RuntimeException('Additional AYOO Pay balance requires customer approval and sufficient verified wallet funds. Never collect it as COD.');
- ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
+ // A rider-funded COD purchase can lower the reserve only AFTER the receipt
+ // and pickup proof have finalized the purchase. Other payments reprice here.
+ $riderCashCod=$cash && $cash['status']!=='rejected' && $o['payment_method']==='cod';
+ if(!$riderCashCod)ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
  $pdo->prepare("UPDATE ayoo_sp_orders SET state='purchase_completed',secure_state='PICKUP_PROVED',actual_cents=?,handling_cents=?,final_total_cents=?,adjustment_cents=?-original_total_cents,financial_state='awaiting_clearance',version=version+1 WHERE order_id=?")->execute([$actual,$handling,$final,$final,$id]);
  $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET actual_cents=?,unused_cents=0,state='purchase_reconciled' WHERE order_id=?")->execute([$actual,$id]);$pdo->prepare("UPDATE ayoo_sp_items SET status='purchased' WHERE order_id=? AND status<>'removed'")->execute([$id]);
  $pdo->prepare("UPDATE orders SET total=?,payment_status=?,status='picked_up' WHERE id=? AND status='rider_assigned'")->execute([number_format($final/100,2,'.',''),$codDue>0?'unpaid':'paid',$id]);$pdo->prepare("INSERT INTO order_status_history(order_id,status,actor_user_id,note) VALUES(?,'picked_up',?,'Model 2: confirmed store payment and private pickup evidence; no vendor handover.')")->execute([$id,$actor]);
+ // At this point the cash purchase is finalized; net COD now excludes retail
+ // paid from the rider's own pocket as well as their cash-retained ride earning.
+ if($riderCashCod)ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
  if($codDue>0 && $o['payment_method']!=='cod'){
    // Exact amount is based on the reconciled store receipt, not an estimate.
    // Notify the customer; this does not debit them or manufacture a payment.
