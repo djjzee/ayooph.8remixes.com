@@ -102,7 +102,13 @@ function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ char
       <button class="btn primary">Record actual external reimbursement</button>
     </form>
     <?php else:?><p>Second Finance reviewer required to record actual payout.</p><?php endif;?>
-  <?php elseif($claim['status']==='reimbursed'):?><p>External payout reference: <?=e((string)$claim['reimbursement_reference'])?></p><?php endif;?>
+  <?php elseif($claim['status']==='reimbursed'):?>
+    <?php if(str_starts_with((string)$claim['reimbursement_reference'],'COD-RETAINED-')):?>
+      <p><strong>Recovered from customer COD cash.</strong> Rider kept the verified retail advance; no AYOO bank/GCash payout was sent. Check the net COD remittance in COD Management.</p>
+    <?php else:?>
+      <p>Verified external payout reference: <?=e((string)$claim['reimbursement_reference'])?></p>
+    <?php endif;?>
+  <?php endif;?>
  </article>
 <?php endforeach;?>
 </section><section class="panel"><h2>Reconciliation</h2><pre><?=e(json_encode($orders,JSON_PRETTY_PRINT))?></pre><p>Delivery, customer receipt, reviewed evidence, exact outgoing payment and no open incident are required for earnings release.</p><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="settle"><input type="number" name="order_id" placeholder="Order ID" required><button class="btn primary">Recheck settlement</button></form></section>
