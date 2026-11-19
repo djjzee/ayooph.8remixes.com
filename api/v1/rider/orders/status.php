@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/_rider.php';
 require_once dirname(__DIR__, 2) . '/_order_conversation.php';
 require_once dirname(__DIR__, 2) . '/_phase4_handover.php';
 require_once dirname(__DIR__,2).'/_phase5_cod.php';
+require_once dirname(__DIR__,2).'/_smart_pabili_rider_cash.php';
 require_once dirname(__DIR__,2).'/_order_receipt.php';
 require_once dirname(__DIR__,2).'/_smart_dispatch.php';
 require_once dirname(__DIR__,2).'/_customer_push.php';
@@ -97,6 +98,12 @@ try {
                 if($shoppingCodDue>0){
                     if($confirmedCodCents!==$shoppingCodDue)throw new RuntimeException('Confirm exact cash received: '.ayooP5Php($shoppingCodDue));
                     ayooP5Collect($pdo,'order',$orderId,$riderId,$userId,ayooP5Php($shoppingCodDue));
+                    // COD + personally funded store: rider retains both retail
+                    // advance and earned cash; only AYOO net remains in Phase 5.
+                    // Record the offset atomically with COD RECEIVED, never as a
+                    // second Finance cashout. Prepaid flow is unchanged.
+                    if($order['payment_method']==='cod')
+                        ayooSpCashApplyCodOffset($pdo,$orderId,$riderId,$userId,$shoppingCodDue);
                     $pdo->prepare('UPDATE ayoo_sp_orders SET rider_cod_confirmed_at_utc=COALESCE(rider_cod_confirmed_at_utc,UTC_TIMESTAMP(6)),collected_cents=collected_cents+? WHERE order_id=?')->execute([$shoppingCodDue,$orderId]);
                 }
             }
