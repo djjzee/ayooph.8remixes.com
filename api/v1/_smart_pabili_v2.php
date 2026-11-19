@@ -71,8 +71,9 @@ function ayooSpV2PaidByFloat(PDO $pdo,int $order):bool {
 function ayooSpV2StorePaid(PDO $pdo,int $order):bool {
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? AND status='succeeded'");
  $q->execute([$order]);
+ $claim=function_exists('ayooSpCashClaimRow')?ayooSpCashClaimRow($pdo,$order):null;
  return (bool)$q->fetchColumn() || ayooSpV2PaidByFloat($pdo,$order)
-     || (function_exists('ayooSpCashClaimed')&&ayooSpCashClaimed($pdo,$order));
+     || ($claim!==null && $claim['status']!=='rejected');
 }
 function ayooSpV2UseFloat(PDO $pdo,array $order,int $actor,string $requestKey):array {
  if(!ayooSpV2Ready($pdo))throw new RuntimeException('Purchase Float is not installed.');$cfg=ayooSpV2Settings($pdo,true);
