@@ -80,10 +80,13 @@ function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string 
     $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_requests WHERE order_id=? AND status='pending' LIMIT 1");
     $q->execute([$order]);
     if ($q->fetchColumn()) throw new RuntimeException('Resolve pending customer decisions before paying the cashier.');
-    $q=$pdo->prepare("SELECT enabled,frozen FROM ayoo_sp_v3_stores WHERE vendor_id=?");
-    $q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC);
-    if (!$store || !(int)$store['enabled'] || (int)$store['frozen'])
-        throw new RuntimeException('This store is not approved for Smart Pabili checkout.');
+    // Rider-funded cash works at any store on the assigned Smart Pabili order:
+    // approved merchant, ordinary unregistered branch, or pending enrollment.
+    // ayoo_sp_v3_stores enrollment/recipient verification is exclusively for
+    // company-funded QR payouts, not for a rider's out-of-pocket purchase.
+    // The assigned rider, verified customer payment, GPS/device, incident,
+    // approved quote, cashier amount, daily cap and proof checks above/below
+    // remain mandatory. Never bypass QR merchant checks for outgoing funds.
 
     $cash=ayooSpV2Cashier($pdo,$order);
     if (!$cash || (int)$cash['amount_cents']<1)
