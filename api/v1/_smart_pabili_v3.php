@@ -7,6 +7,7 @@ require_once __DIR__.'/_smart_pabili_v2.php';
 require_once __DIR__.'/_smart_pabili_v3_payments.php';
 require_once __DIR__.'/_smart_pabili_v3_proofs.php';
 require_once __DIR__.'/_smart_pabili_v3_orders.php';
+require_once __DIR__.'/_smart_pabili_rider_cash.php';
 function ayooSpV3Ready(PDO $pdo):bool {try{return (bool)$pdo->query('SELECT 1 FROM ayoo_sp_schema_versions WHERE schema_version=3')->fetchColumn();}catch(Throwable $e){return false;}}
 function ayooSpV3Settings(PDO $pdo,bool $lock=false):array {
  if(!ayooSpV3Ready($pdo))return [];
