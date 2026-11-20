@@ -101,6 +101,10 @@ function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string 
         +ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);
     if ($o['purchase_authorized_total_cents']===null || $total>(int)$o['purchase_authorized_total_cents'])
         throw new RuntimeException('customer_approval_required: Prepare the final authorized cashier total before cash payment.');
+    // Do not let a COD rider spend cash that the customer's final total cannot
+    // reimburse together with their already promised delivery earning.
+    if($o['payment_method']==='cod')
+        ayooSpCashCodSplit($total,$amount,ayooSpCents($o['rider_earning']??'0'));
     $cap=max(10000,min(1000000,(int)ayooEnv('AYOO_RIDER_CASH_ADVANCE_MAX_CENTS','300000')));
     if ($amount>$cap) throw new RuntimeException('Cash advance exceeds the pilot single-purchase limit. Use QR or contact AYOO Finance.');
     $dailyCap=max($cap,(int)ayooEnv('AYOO_RIDER_CASH_ADVANCE_DAILY_CAP_CENTS','600000'));
