@@ -5,6 +5,7 @@ require_once dirname(__DIR__,2) . '/_finance.php';
 require_once dirname(__DIR__,2).'/_phase5_cod.php';
 require_once dirname(__DIR__,2).'/_financial_mode.php';
 require_once dirname(__DIR__,2).'/_smart_pabili_rider_cash.php';
+require_once __DIR__.'/_cash_retained_view.php';
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);
 $pdo=ayooDb();$ctx=ayooRiderContext($pdo);$riderId=(int)$ctx['rider']['rider_id'];
 $visibleOrder=ayooTrashPredicate($pdo,'order','orders');
@@ -63,8 +64,9 @@ $rem=[];try{$rh=$pdo->prepare("SELECT id,amount,status,rider_note,admin_note,sub
 
 $gcash=['gcash_name'=>null,'gcash_number'=>null];try{$gcashStmt=$pdo->prepare('SELECT gcash_name,gcash_number FROM riders WHERE id=? LIMIT 1');$gcashStmt->execute([$riderId]);$gcash=$gcashStmt->fetch()?:$gcash;}catch(Throwable $error){$financeLog('gcash-profile',$error);}
 
-$fallbackEarnings=(float)($o['total_earnings']??0)+(float)($p['total_earnings']??0)+(float)($ph['total_earnings']??0);
-$payoutBalance=['available'=>$fallbackEarnings,'paid'=>0.0,'reserved'=>0.0];try{$payoutBalance=ayooRiderFinanceBalance($pdo,$riderId);}catch(Throwable $error){$financeLog('payout-balance',$error);}
+// Cashout availability is backed only by the authoritative payout ledger.
+// Fail closed if the lookup fails; gross earnings may include COD kept in cash.
+$payoutBalance=['available'=>0.0,'paid'=>0.0,'reserved'=>0.0];try{$payoutBalance=ayooRiderFinanceBalance($pdo,$riderId);}catch(Throwable $error){$financeLog('payout-balance',$error);}
 $minimumPayout=max(500.0,ayooSettingFloat($pdo,'rider_min_payout',500.0));
 require_once dirname(__DIR__,2).'/_phase6_settlement.php';$phase6=null;try{if(ayooP6Enabled()){$phase6=ayooP6Summary($pdo,'rider',$riderId);$phase6['accounting_eligible_amount']=$phase6['available_for_request'];$payoutBalance['available']=0.0;$payoutBalance['funded_wallet_balance_excluded']=true;}}catch(Throwable $error){$financeLog('settlement-summary',$error);}
 $payouts=[];try{$payoutStmt=$pdo->prepare('SELECT id,amount,payout_method,payout_account,status,admin_note,requested_at,reviewed_at,paid_at FROM rider_payout_requests WHERE rider_id=? AND livemode=? ORDER BY id DESC LIMIT 20');$payoutStmt->execute([$riderId,ayooFinancialLivemode()]);$payouts=$payoutStmt->fetchAll();}catch(Throwable $error){$financeLog('payout-history',$error);}
@@ -94,8 +96,8 @@ $offsets=['today'=>0.0,'week'=>0.0,'month'=>0.0,'total'=>0.0];$offsetByDelivery=
 try{
  $q=$pdo->prepare("SELECT amount,transaction_reference,reviewed_at_utc FROM ayoo_phase5_cod_remittances WHERE rider_id=? AND method='earnings_offset' AND status='confirmed'");$q->execute([$riderId]);
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){$amount=(float)$row['amount'];$offsets['total']+=$amount;$day=substr((string)($row['reviewed_at_utc']??''),0,10);if($day===gmdate('Y-m-d'))$offsets['today']+=$amount;if($day>=gmdate('Y-m-d',strtotime('monday this week')))$offsets['week']+=$amount;if(substr($day,0,7)===gmdate('Y-m'))$offsets['month']+=$amount;if(preg_match('/^EARN-(order|pabili|pharmacy)-(\d+)$/',(string)$row['transaction_reference'],$m))$offsetByDelivery[$m[1].':'.$m[2]]=$amount;}
- foreach($deliveries as &$delivery){$applied=(float)($offsetByDelivery[$delivery['service'].':'.$delivery['id']]??0);$delivery['earnings_applied_to_cod']=$applied;$delivery['withdrawable_earning']=max(0.0,(float)$delivery['delivery_fee']-$applied);}unset($delivery);
-}catch(Throwable $error){$financeLog('earnings-offset-breakdown',$error);foreach($deliveries as &$delivery){$delivery['earnings_applied_to_cod']=0.0;$delivery['withdrawable_earning']=(float)$delivery['delivery_fee'];}unset($delivery);}
+ foreach($deliveries as &$delivery){$applied=(float)($offsetByDelivery[$delivery['service'].':'.$delivery['id']]??0);$delivery=ayooRiderFinanceDeliveryIncomeView($delivery,$applied);}unset($delivery);
+}catch(Throwable $error){$financeLog('earnings-offset-breakdown',$error);foreach($deliveries as &$delivery){$delivery=ayooRiderFinanceDeliveryIncomeView($delivery,0.0);}unset($delivery);}
 // A delivered COD rider already holds the ride earning in physical cash.
 // This display-only figure is NOT an extra GCash cashout entitlement.
 $codRetained=['today'=>0.0,'week'=>0.0,'month'=>0.0,'total'=>0.0];
