@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/_smart_pabili_prepaid_adjustment.php';
 /**
  * A verified prepaid payment remains verified when a FINAL store-receipt
  * adjustment creates an outstanding delivery balance. Do not mistake the
@@ -161,6 +162,13 @@ function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$items=$q->fetchAll(PDO::FETCH_ASSOC);$amount=function_exists('ayooSpV2Actual')?ayooSpV2Actual($pdo,$id,$items):ayooSpAssertResolved($items);
  $final=$amount+ayooSpV2CheckoutHandling($o,$o)+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);if($o['purchase_authorized_total_cents']===null||$final>(int)$o['purchase_authorized_total_cents'])throw new RuntimeException('customer_approval_required: Review the final cashier total before requesting store payment.');
  if(!$catalogTest&&$decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)throw new RuntimeException('dynamic_amount_mismatch: QR amount does not match the approved retail amount.');
+ // Cashier entry alone can populate purchase_authorized_total_cents. It is
+ // NOT customer consent for an additional purchase payment. Block store QR
+ // authorization until the exact extra has been approved and paid online.
+ $onlineExtra=ayooSpV3PrepaidShortfallCents(
+     (string)$o['payment_method'],(int)$o['collected_cents'],
+     (int)$o['refunded_cents'],$final);
+ if($onlineExtra>0)throw new RuntimeException('prepaid_adjustment_pending: Customer must approve and pay the exact additional amount through AYOO Pay before merchant QR authorization. Never collect cash from the rider.');
  $s=ayooSpV3Settings($pdo,true);$fee=$catalogTest?0:(int)$s['fee_reserve'];ayooSpV3Risk($pdo,$o,$recipient,$amount,$fee);ayooSpV3Reserve($pdo,$id,$amount);
  $pdo->prepare("UPDATE ayoo_sp_v3_authorizations SET state='revoked' WHERE order_id=? AND state='authorized'")->execute([$id]);$authorization=bin2hex(random_bytes(16));$token=bin2hex(random_bytes(32));
  $pdo->prepare("INSERT INTO ayoo_sp_v3_authorizations(id,order_id,rider_id,recipient_id,amount_cents,fee_cents,quote_version,device_hash,token_hash,qr_hash,qr_encrypted,expires_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 120 SECOND)")->execute([$authorization,$id,(int)$o['rider_id'],(int)$recipient['id'],$amount,$fee,(int)$o['shopping_version'],$device,hash('sha256',$token),hash('sha256',$qr),ayooSpV3Encrypt($pdo,$qr)]);
