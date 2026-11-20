@@ -41,7 +41,7 @@ declare -A EXPECTED_OLD=(
   ["admin/actions.php"]="18b735a27a5b9a156ed4e3104cefab394f37f531"
 )
 declare -A EXPECTED_NEW=(
-  ["api/v1/_smart_pabili_rider_cash.php"]="dcb7c2ca61c9fd680540c2614dd8a9a3df00a378"
+  ["api/v1/_smart_pabili_rider_cash.php"]="0d2cf72dddad095acf686201c82e784ef78d1ac9"
   ["api/v1/_smart_pabili_v3.php"]="556e8b7794d515d5f9c8b7c45df1d0fd7faf2ebe"
   ["api/v1/_smart_pabili_v2.php"]="ceb782ee640322da1ee8f17c3f57b0c0cabdb6f2"
   ["api/v1/_smart_pabili_v3_payments.php"]="47361f3540b7d33e1f218a8c30247d767c93bf9c"
