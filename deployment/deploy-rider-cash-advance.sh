@@ -49,9 +49,9 @@ declare -A EXPECTED_NEW=(
   ["api/v1/_smart_pabili_rider_cash.php"]="0d2cf72dddad095acf686201c82e784ef78d1ac9"
   ["api/v1/_smart_pabili_v3.php"]="12c23d421767b0fafea1c54da3b57e4a0f551672"
   ["api/v1/_smart_pabili_v2.php"]="ceb782ee640322da1ee8f17c3f57b0c0cabdb6f2"
-  ["api/v1/_smart_pabili_v3_payments.php"]="28af21565d53dbe5a2b48545e6aadb9a219f84d5"
+  ["api/v1/_smart_pabili_v3_payments.php"]="3c9d714e831fad800570f3512169da4ca015efe7"
   ["api/v1/_smart_pabili_v3_orders.php"]="ad41b7bcd16d133f49109ff26dc0a54f49efd40b"
-  ["api/v1/_smart_pabili_v3_proofs.php"]="7d59364c9aa7028ef0945f6a057ba75446b5ac4a"
+  ["api/v1/_smart_pabili_v3_proofs.php"]="89ce8f5fa488f04a79a67ff735ca5ac2017797ba"
   ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
   ["api/v1/rider/finance/index.php"]="bfaf04765dcd5d7f788fb917a55947f3789f1199"
   ["api/v1/rider/finance/_cash_retained_view.php"]="cde48f4a0af8b80ec1a93184562159af2e0f2600"
@@ -63,6 +63,8 @@ declare -A EXPECTED_NEW=(
 )
 # Only reviewed live file hashes are accepted before ANY deployment.
 declare -A PREVIOUS_REVIEWED=(
+  ["api/v1/_smart_pabili_v3_payments.php"]="28af21565d53dbe5a2b48545e6aadb9a219f84d5"
+  ["api/v1/_smart_pabili_v3_proofs.php"]="7d59364c9aa7028ef0945f6a057ba75446b5ac4a"
   ["api/v1/_smart_pabili_v3_proofs.php"]="630ef63b7e5ebe2a5931ed560966542c0cad5460"
   ["api/v1/rider/orders/status.php"]="897b4b93931017ad5b3cf0e1eb00593b4b4f42fb"
   ["api/v1/rider/finance/index.php"]="3568dce63f6a7a8108956b0d0eca8e20dd56b5c8"

@@ -140,6 +140,8 @@ jobs:
         run: php tests/rider_gcash_cashout_policy_test.php
       - name: Test prepaid delivery no-cash and AYOO processing fees
         run: php tests/ayoo_prepaid_cashless_policy_test.php
+      - name: Test exact customer-approved wallet payment adjustment on prepaid orders
+        run: php tests/smart_pabili_prepaid_approved_adjustment_test.php
       - name: Check deployed PHP blobs match approved source hashes
         shell: bash
         run: |

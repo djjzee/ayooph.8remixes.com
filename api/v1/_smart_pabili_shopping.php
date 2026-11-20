@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/_smart_pabili.php';
+require_once __DIR__.'/_smart_pabili_prepaid_adjustment.php';
 require_once __DIR__.'/_customer_push.php';
 require_once __DIR__.'/_rider_push.php';
 require_once dirname(__DIR__,2).'/admin/_operations_monitor.php';
@@ -112,7 +113,11 @@ function ayooSpAction(PDO $pdo,array $o,array $user,array $in,bool $secureCommon
   $pdo->prepare('UPDATE ayoo_sp_requests SET status=?,decided_by=?,decided_at_utc=UTC_TIMESTAMP(6) WHERE id=?')->execute([$decision==='approve'?'approved':($decision==='remove'?'removed':'rejected'),$actor,(int)$r['id']]);
   if($r['kind']==='payment'&&$decision==='approve'){
    if(!$operational)throw new RuntimeException('Operational payment reconciliation required.');
-   $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$currentFinal=ayooSpAssertResolved($q->fetchAll(PDO::FETCH_ASSOC))+(int)$s['handling_cents']+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);
+   $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);
+    $currentItems=$q->fetchAll(PDO::FETCH_ASSOC);
+    $currentActual=$secure?ayooSpV2Actual($pdo,$id,$currentItems):ayooSpAssertResolved($currentItems);
+    $currentHandling=$secure?ayooSpV2CheckoutHandling($o,$s):(int)$s['handling_cents'];
+    $currentFinal=$currentActual+$currentHandling+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);
    if($currentFinal!==(int)$p['final_total_cents'])throw new RuntimeException('The proposed total changed. Ask the rider to request the current amount.');
    if($secure){ayooSpV3WalletCoverage($pdo,(int)$o['customer_id'],max(0,$currentFinal-((int)$s['collected_cents']-(int)$s['refunded_cents'])));ayooSpV3CustomerReconcile($pdo,$o,$currentFinal,true);}else ayooSpReconcileCustomer($pdo,$o,$currentFinal);
    $pdo->prepare('UPDATE ayoo_sp_orders SET purchase_authorized_total_cents=? WHERE order_id=?')->execute([$currentFinal,$id]);
@@ -181,10 +186,22 @@ function ayooSpAction(PDO $pdo,array $o,array $user,array $in,bool $secureCommon
    elseif($fund['state']!=='funds_received'||$actual>(int)$fund['authorized_cents'])throw new RuntimeException('Receive and confirm enough AYOO purchase funds before paying the cashier.');
    $pricing=function_exists('ayooSpV2Pricing')?ayooSpV2Pricing($pdo,$o,$s,$actual):null;$final=$pricing?$pricing['customer_total_cents']:$actual+(int)$s['handling_cents']+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);
    if($s['receipt_path']&&($s['purchase_authorized_total_cents']===null||$final>(int)$s['purchase_authorized_total_cents']))throw new RuntimeException('A receipted purchase above the approved total requires AYOO financial investigation.');
-   // Any amount not covered by the customer's verified prepayment becomes the
-   // exact COD balance at drop-off. The store still receives only the actual
-   // cashier total from AYOO's separate Purchase Fund.
-   $pdo->prepare('UPDATE ayoo_sp_orders SET purchase_authorized_total_cents=? WHERE order_id=?')->execute([$final,$id]);
+   // Verified prepaid orders get an exact customer-facing AYOO Pay approval request;
+   // the store still receives only the actual cashier amount from the Purchase Fund.
+   // COD orders keep their separate customer cash obligation.
+   $shortfall=$secure?ayooSpV3PrepaidShortfallCents(
+        (string)$o['payment_method'],
+        (int)$s['collected_cents'],(int)$s['refunded_cents'],$final):0;
+    if($shortfall>0){
+        ayooSpRequest($pdo,$o,null,'payment',[
+            'final_total_cents'=>$final,
+            'shortfall_cents'=>$shortfall,
+            'payment_source'=>'verified_ayoo_pay_topup_only',
+            'original_payment_method'=>(string)$o['payment_method']
+        ],$actor);
+    }else{
+        $pdo->prepare('UPDATE ayoo_sp_orders SET purchase_authorized_total_cents=? WHERE order_id=?')->execute([$final,$id]);
+    }
   }elseif($action==='receipt'){
    if(!in_array($s['state'],['shopping','waiting_customer','admin_review'],true))throw new RuntimeException('Receipt cannot be changed in this state.');
    if($operational&&$s['purchase_authorized_total_cents']===null)throw new RuntimeException('Get final purchase/payment approval before paying the cashier and uploading the receipt.');
