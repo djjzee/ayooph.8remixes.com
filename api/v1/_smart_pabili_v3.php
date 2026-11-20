@@ -66,6 +66,30 @@ function ayooSpV3Approve(PDO $pdo,int $id,int $actor):void {
   foreach(['available_cents','pending_cents','restricted_cents'] as $k)if(!isset($p[$k])||!is_int($p[$k])||$p[$k]<0||$p[$k]>10000000000)throw new RuntimeException('Fund balances must be nonnegative integer centavos.');
   if(mb_strlen((string)($p['source_reference']??''))<10)throw new RuntimeException('Authentic statement/balance reference required.');
   $pdo->prepare('INSERT INTO ayoo_sp_v3_fund_snapshots(livemode,available_cents,pending_cents,restricted_cents,source_reference,approved_change_id,observed_at_utc) VALUES(?,?,?,?,?,?,UTC_TIMESTAMP(6))')->execute([ayooFinancialLivemode(),$p['available_cents'],$p['pending_cents'],$p['restricted_cents'],mb_substr($p['source_reference'],0,180),$id]);
+ }elseif($kind==='personal_first_use'){
+  // This approves a one-order exception, NOT a new recipient or a payment.
+  // Require independently enrolled partner, previously verified recipient,
+  // distinct Finance approvers, and no outstanding transfer/cash claim.
+  $orderId=(int)($p['order_id']??0);$recipientId=(int)($p['recipient_id']??0);
+  if($orderId<1||$recipientId<1)throw new RuntimeException('Invalid personal QR review request.');
+  $q=$pdo->prepare("SELECT o.vendor_id,o.status,o.financial_livemode,
+      r.kind,r.status recipient_status,r.vendor_id recipient_vendor_id,
+      s.classification,s.enabled,s.frozen
+      FROM orders o JOIN ayoo_sp_v3_recipients r ON r.id=?
+      JOIN ayoo_sp_v3_stores s ON s.vendor_id=o.vendor_id
+      WHERE o.id=? FOR UPDATE");
+  $q->execute([$recipientId,$orderId]);$matched=$q->fetch(PDO::FETCH_ASSOC);
+  if(!$matched||(int)$matched['financial_livemode']!==ayooFinancialLivemode()
+     ||$matched['status']!=='rider_assigned'
+     ||(int)$matched['vendor_id']!==(int)$matched['recipient_vendor_id']
+     ||$matched['kind']!=='personal_gcash'||$matched['recipient_status']!=='approved'
+     ||$matched['classification']!=='verified_pabili_partner'
+     ||!(int)$matched['enabled']||(int)$matched['frozen'])
+     throw new RuntimeException('personal_review_blocked: Assigned order, verified partner and personal recipient must match.');
+  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1");
+  $q->execute([$orderId]);
+  if($q->fetchColumn()||ayooSpCashClaimed($pdo,$orderId))
+     throw new RuntimeException('personal_review_blocked: Existing payment or cash claim must be reconciled.');
  }elseif($kind==='device'){
   if(!preg_match('/^[a-f0-9]{64}$/D',(string)($p['device_hash']??'')))throw new RuntimeException('Invalid device binding.');
   $pdo->prepare("INSERT INTO ayoo_sp_v3_devices(rider_id,device_hash,status,approved_by,approved_at_utc) VALUES(?,?,'approved',?,UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE device_hash=VALUES(device_hash),status='approved',approved_by=VALUES(approved_by),approved_at_utc=UTC_TIMESTAMP(6)")->execute([(int)$p['rider_id'],$p['device_hash'],$actor]);
