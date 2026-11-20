@@ -130,6 +130,8 @@ jobs:
         run: php tests/smart_pabili_cash_cod_net_test.php
       - name: Test QR Ph scanner fingerprint, tamper rejection and no-send inspection
         run: php tests/smart_pabili_qrph_inspection_test.php
+      - name: Test QR-funded COD net and live outgoing safety
+        run: php tests/smart_pabili_qr_funded_cod_test.php
       - name: Check deployed PHP blobs match approved source hashes
         shell: bash
         run: |
