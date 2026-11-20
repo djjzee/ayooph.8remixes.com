@@ -134,10 +134,10 @@ jobs:
           python3 - <<'PY'
           import pathlib, re, subprocess
           script = pathlib.Path('deployment/deploy-rider-cash-advance.sh').read_text()
-          match = re.search(r'declare -A EXPECTED_NEW=\\((.*?)\\)\\s*# Only reviewed', script, re.S)
+          match = re.search(r'declare -A EXPECTED_NEW=\((.*?)\)\s*# Only reviewed', script, re.S)
           if not match:
               raise SystemExit('Missing reviewed PHP SHA manifest')
-          items = re.findall(r'\\["([^"]+)"\\]="([a-f0-9]{40})"', match.group(1))
+          items = re.findall(r'\["([^"]+)"\]="([a-f0-9]{40})"', match.group(1))
           if len(items) < 12:
               raise SystemExit('Expected finance files missing from guarded deploy')
           for path, expected in items:
