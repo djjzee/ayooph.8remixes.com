@@ -138,6 +138,21 @@ function ayooSpCashPublicRow(array $r): array {
 }
 
 /**
+ * Pure integer-centavo split for a personally-funded store and customer COD.
+ * No AYOO payout is owed for the retail or rider earnings already kept in cash.
+ */
+function ayooSpCashCodSplit(int $customerCod,int $retail,int $riderEarning):array {
+    if(min($customerCod,$retail,$riderEarning)<0||$retail+$riderEarning>$customerCod)
+        throw new InvalidArgumentException('Cash COD breakdown is unbalanced.');
+    return [
+        'customer_cod_cents'=>$customerCod,
+        'retail_retained_cents'=>$retail,
+        'rider_cash_earnings_cents'=>$riderEarning,
+        'ayoo_net_remittance_cents'=>$customerCod-$retail-$riderEarning
+    ];
+}
+
+/**
  * Cash-to-cash settlement: physically collected customer COD covers the same
  * rider-paid retail amount and cash-retained rider earning. There is NO external
  * AYOO reimbursement or rider wallet credit. Only remaining AYOO net COD is due.
@@ -175,7 +190,8 @@ function ayooSpCashApplyCodOffset(PDO $pdo,int $order,int $rider,int $actor,int 
        ||!ayooSpV3HasProof($pdo,$order,'pickup_items')
        ||!ayooSpV3HasProof($pdo,$order,'dropoff_package'))
         throw new RuntimeException('Receipt and both package camera photos are required for cash COD recovery.');
-    $net=$final-$retail-$riderEarning;
+    $split=ayooSpCashCodSplit($final,$retail,$riderEarning);
+    $net=$split['ayoo_net_remittance_cents'];
     $q=$pdo->prepare("SELECT state,approved_amount,outstanding_amount FROM ayoo_phase5_cod_obligations
         WHERE service='order' AND service_id=? AND rider_id=? FOR UPDATE");
     $q->execute([$order,$rider]);$ob=$q->fetch(PDO::FETCH_ASSOC)?:[];
@@ -209,8 +225,10 @@ function ayooSpCashCodRemittanceReady(PDO $pdo,array $o):bool {
     if(!$cash||$cash['status']!=='reimbursed'
        ||(string)$cash['reimbursement_reference']!=='COD-RETAINED-'.$id)return false;
     $retail=(int)$cash['amount_cents'];$final=(int)($o['final_total_cents']??0);
-    $earnings=ayooSpCents($o['rider_earning']??'0');$net=$final-$retail-$earnings;
-    if($final<1||$net<0||$retail!==(int)($o['actual_cents']??-1))return false;
+    $earnings=ayooSpCents($o['rider_earning']??'0');
+    if($final<1||$retail!==(int)($o['actual_cents']??-1))return false;
+    try{$net=ayooSpCashCodSplit($final,$retail,$earnings)['ayoo_net_remittance_cents'];}
+    catch(InvalidArgumentException $e){return false;}
     $q=$pdo->prepare("SELECT id,state,approved_amount,outstanding_amount FROM ayoo_phase5_cod_obligations
         WHERE service='order' AND service_id=? AND rider_id=?");
     $q->execute([$id,(int)$o['rider_id']]);$ob=$q->fetch(PDO::FETCH_ASSOC)?:[];
