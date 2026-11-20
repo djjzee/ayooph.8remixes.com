@@ -34,7 +34,7 @@ fundedCodAssert(str_contains($cod,'p.simulated=?'), 'Live Finance reconciliation
 fundedCodAssert(str_contains($proof,'$fundedCodRemitted=ayooSpV3FundedCodRemittanceReady'), 'V3 settlement checks verified net merchant-funded COD');
 fundedCodAssert(str_contains($proof,'$a[\'rider_earnings_cashout_cents\']=0'), 'Rider income is cash-retained record, not withdrawable wallet credit');
 $start=strpos($proof,'if($fundedCodRemitted){');
-$end=strpos($proof,"$q=$pdo->prepare('SELECT user_id FROM riders", $start);
+$end=strpos($proof,'// QR-paid or prepaid orders retain their existing cash-backed rider wallet', $start);
 fundedCodAssert($start!==false&&$end!==false&&$start<$end,'QR-funded settlement distinct from prepaid payout');
 $funded=substr($proof,$start,$end-$start);
 fundedCodAssert(!str_contains($funded,'ayooWalletCreditRiderSettlement'), 'No wallet credit inside QR-funded COD branch');
