@@ -102,6 +102,20 @@ function ayooSpAutoCodReady(PDO $pdo, array $o): bool
  * This read-only check is separate from rider-funded cash and legacy TEST
  * full-gross COD flows. No screenshot or client flag is payment evidence.
  */
+/** Integer centavos only. AYOO-funded goods are NEVER rider reimbursement. */
+function ayooSpV3FundedCodSplit(int $customerCod,int $retail,int $riderEarned):array {
+    if(min($customerCod,$retail,$riderEarned)<0
+       ||$retail<1||$retail+$riderEarned>$customerCod)
+       throw new InvalidArgumentException('QR-funded COD amounts cannot balance.');
+    $due=$customerCod-$riderEarned;
+    return [
+        'retail_ayoo_advanced_cents'=>$retail,
+        'rider_earning_cash_retained_cents'=>$riderEarned,
+        'net_ayoo_remittance_cents'=>$due,
+        'ayoo_commission_before_outgoing_fees_cents'=>$due-$retail
+    ];
+}
+
 function ayooSpV3FundedCodRemittanceReady(PDO $pdo,array $o):bool
 {
     $id=(int)($o['id']??0);$rider=(int)($o['rider_id']??0);
@@ -112,9 +126,9 @@ function ayooSpV3FundedCodRemittanceReady(PDO $pdo,array $o):bool
     $actual=(int)($o['actual_cents']??0);
     $final=(int)($o['final_total_cents']??0);
     $earning=ayooSpCents($o['rider_earning']??'0');
-    $net=$final-$earning;
-    if($actual<1||$net<$actual||$earning<0||$final<1
-       ||(int)($o['collected_cents']??0)-(int)($o['refunded_cents']??0)!==$final)return false;
+    try{$net=ayooSpV3FundedCodSplit($final,$actual,$earning)['net_ayoo_remittance_cents'];}
+    catch(InvalidArgumentException $e){return false;}
+    if((int)($o['collected_cents']??0)-(int)($o['refunded_cents']??0)!==$final)return false;
 
     // A complete, provider-confirmed QR transfer — not a rider-reported
     // screenshot, pending transfer or 'payment received' customer status.
