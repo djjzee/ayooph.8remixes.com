@@ -23,7 +23,9 @@ function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo
  if(!$r||$r['account_status']!=='active'||!in_array($r['online_status'],['online','busy'],true))throw new RuntimeException('rider_not_eligible: Assigned active online rider required.');
  if(ayooSpSandboxOrder($pdo,$order))ayooSpSandboxScope($pdo,$o,(int)$o['rider_id']);
  $sandboxCod=ayooSpSandboxCodOrder($pdo,$order);
- if(!$sandboxCod&&(!$o['prepaid_verified_at_utc']||($o['payment_status']!=='paid'&&!ayooSpV3VerifiedPrepaidWithAdjustment($o))))throw new RuntimeException('prepaid_required: Verify the original customer payment before continuing. Recorded receipt adjustments may still be due at delivery.');
+ if(!$sandboxCod&&!ayooSpV3LiveCodPilot($pdo,$o)
+    &&(!$o['prepaid_verified_at_utc']||($o['payment_status']!=='paid'&&!ayooSpV3VerifiedPrepaidWithAdjustment($o))))
+    throw new RuntimeException('prepaid_required: Verified prepayment or separately authorized single-store live COD pilot is required.');
  if(ayooSpCatalogTestOrder($pdo,$order))ayooSpCatalogTestDevice($pdo,$o,$device);
  else{$q=$pdo->prepare("SELECT device_hash FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([(int)$o['rider_id']]);$bound=$q->fetchColumn();if(!preg_match('/^[a-f0-9]{64}$/D',$device)||!$bound||!hash_equals((string)$bound,$device))throw new RuntimeException('device_review_required: Approved rider-device binding required.');}
  require_once __DIR__.'/rider/_identity.php';$identity=ayooRiderIdentityState($pdo,(int)$o['rider_id']);if($identity['enabled']&&(!$identity['enrolled']||!$identity['verified_today']))throw new RuntimeException('identity_required: Complete the existing daily identity verification.');
@@ -47,7 +49,10 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
  elseif(!ayooSpV3Simulator($pdo))ayooSpV3LiveGate($pdo);
  if($recipient['kind']==='sandbox_fixture'&&!ayooSpSandboxOrder($pdo,(int)$o['id']))throw new RuntimeException('TEST recipient cannot be used for ordinary or LIVE purchasing.');
  $sandboxCod=ayooSpSandboxCodOrder($pdo,(int)$o['id']);
- if($o['status']!=='rider_assigned'||(!$sandboxCod&&($o['payment_method']==='cod'||!$o['prepaid_verified_at_utc'])))throw new RuntimeException('prepaid_only: Verified prepaid assigned order required outside the isolated TEST COD workflow.');
+ $livePilotCod=ayooSpV3LiveCodPilot($pdo,$o);
+ if($o['status']!=='rider_assigned'
+    ||(!$sandboxCod&&!$livePilotCod&&($o['payment_method']==='cod'||!$o['prepaid_verified_at_utc'])))
+    throw new RuntimeException('prepaid_only: Verified prepaid assignment or approved live COD pilot required.');
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_stores WHERE vendor_id=? FOR UPDATE');$q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC);$areas=array_filter(array_map('trim',explode(',',$s['pilot_areas'])));
  if(!$store||!$store['enabled']||$store['frozen']||!in_array($store['pilot_area'],$areas,true))throw new RuntimeException('store_review_required: Branch is frozen, unverified or outside the configured pilot.');
  if($recipient['status']!=='approved'||(int)$recipient['vendor_id']!==(int)$o['vendor_id'])throw new RuntimeException('recipient_mismatch: Independently approved branch account required.');
