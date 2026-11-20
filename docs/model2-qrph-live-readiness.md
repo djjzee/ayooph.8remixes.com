@@ -2,6 +2,64 @@
 
 **Status:** QR Ph scan-and-inspect only. LIVE OUTGOING TRANSFERS DISABLED.
 
+## ₱5 single-store live COD pilot — prepared but NOT activated
+
+The secured V3 order flow has a separate, fail-closed allowlist for the scenario
+"AYOO pays store through QR Ph; rider collects full customer COD." It remains
+INOPERABLE until the approved PayMongo outgoing QR adapter and account entitlement
+have been independently verified. Do not bypass the adapter guard.
+
+- `AYOO_V3_LIVE_COD_PILOT_ENABLED` — defaults to 0 (OFF).
+- `AYOO_V3_LIVE_COD_PILOT_VENDOR_ID` — absent/0 blocks all stores.
+- `AYOO_V3_LIVE_COD_PILOT_RIDER_ID` — absent/0 blocks all riders. Assigned riders must match.
+- `AYOO_V3_LIVE_COD_PILOT_MAX_CENTS` — defaults to 500 (₱5); hard maximum is also 500.
+- Even after configured, checkout requires `ayooSpV3CanCheckout` and its independently approved
+  PayMongo contract, existing audited enrollment, verified device, near-store GPS, exact
+  cashier total, rider COD credit and daily risk limits.
+
+**Actual ₱5 settlement example:** goods cost ₱5, AYOO service+delivery share ₱30,
+rider earning ₱20. Customer hands rider ₱55; rider keeps ₱20 and must remit
+**₱35** to AYOO (₱5 advanced goods + ₱30 commissions). Starting COD capacity
+₱2,000 becomes ₱1,965 until verified remittance. Outbound PayMongo
+transaction fees are separate company expenses and require an actual provider fee quote.
+
+**Guarded transaction sequence:**
+1. APPROVED PayMongo outgoing transfer actually succeeds to verified seller
+   (not a payment screenshot, stale QR, queued response or fabricated status).
+2. Pickup evidence shows exact ₱5 receipt and purchased items.
+3. Customer COD ₱55 is confirmed by rider, then dropoff photo taken and delivered.
+4. Rider physically returns verified ₱35 to AYOO using Phase 5 remittance.
+5. Finance/gateway confirms and allocates the **NET** receipt to this order.
+6. Only then does the V3 ledger recognize AYOO recovery/platform share and
+   mark rider ₱20 as **cash already retained**, not a new withdrawable wallet earning.
+7. Pending, failed, cancelled, unknown or disputed payments remain on hold.
+
+**Never** use the normal QR-funded COD credit model for rider-own-cash purchases:
+when the rider spent their own ₱5 and received COD ₱55, AYOO receives
+commissions only (₱30), not the store reimbursement twice.
+
+The old guessed `/v3/qr/mpm/execute` endpoint has been removed from live
+execution. Current public PayMongo guidance documents Wallet/Transfers and
+QR sending generally, but does not sufficiently verify the account-specific
+raw-QR send request, identity fields, response/fee/status contract for AYOO.
+Do not substitute Payment Acceptance's `/v3/qr/mpm/generate`: it GENERATES
+a receiver QR, not a transfer to the seller.
+
+**Independent test available today:** with an Enabled PayMongo Wallet, use
+the PayMongo Dashboard's authorized `Money Movement → Wallets → Send Funds →
+Scan QRPh Code` for a **manual** ₱5 test to an independently verified account
+you control, reviewing the fee first. This does not test the AYOO Rider
+app, COD system or automated wallet transfer. Save bank/PayMongo receipt for
+comparison. If the dashboard has no Send Funds QR option, verify Wallet
+capability with PayMongo rather than trying a guessed API.
+
+Provider docs:
+- https://docs.paymongo.com/docs/money-movement-disbursements
+- https://docs.paymongo.com/docs/money-movement-quick-start
+- https://docs.paymongo.com/docs/money-movement-moving-money-with-api
+- https://docs.paymongo.com/docs/money-movement-go-live-checklist
+
+
 Do **not** set `AYOO_MODEL2_OUTBOUND_KILL_SWITCH=0`, `AYOO_MODEL2_OWNER_LIVE_AUTHORIZED=1`, force `qr_live_enabled`, guess a provider schema SHA, bypass `ayooSpV3LiveGate`, or treat an unsupported QR image as a payable recipient.
 
 ## Currently supported
