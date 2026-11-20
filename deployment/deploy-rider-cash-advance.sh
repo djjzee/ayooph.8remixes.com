@@ -12,6 +12,7 @@ command -v git >/dev/null
 command -v php >/dev/null
 FILES=(
   "api/v1/_smart_pabili_rider_cash.php"
+  "api/v1/_smart_pabili_qrph.php"
   "api/v1/_smart_pabili_v3.php"
   "api/v1/_smart_pabili_v2.php"
   "api/v1/_smart_pabili_v3_payments.php"
@@ -26,6 +27,7 @@ FILES=(
   "admin/actions.php"
 )
 declare -A EXPECTED_OLD=(
+  ["api/v1/_smart_pabili_qrph.php"]="NEW"
   ["api/v1/_smart_pabili_rider_cash.php"]="NEW"
   ["api/v1/_smart_pabili_v3.php"]="f5263502638e562ec29d29a62191ec337fe0e4e7"
   ["api/v1/_smart_pabili_v2.php"]="bdd65f4fd4ccbba90c0404ed3ff4bb2622107c8a"
@@ -41,8 +43,9 @@ declare -A EXPECTED_OLD=(
   ["admin/actions.php"]="18b735a27a5b9a156ed4e3104cefab394f37f531"
 )
 declare -A EXPECTED_NEW=(
+  ["api/v1/_smart_pabili_qrph.php"]="0172952e445dc53421e3b9064738517fdaf61672"
   ["api/v1/_smart_pabili_rider_cash.php"]="0d2cf72dddad095acf686201c82e784ef78d1ac9"
-  ["api/v1/_smart_pabili_v3.php"]="556e8b7794d515d5f9c8b7c45df1d0fd7faf2ebe"
+  ["api/v1/_smart_pabili_v3.php"]="8283179cc2057dbe78724dc848eb04065d28d7e1"
   ["api/v1/_smart_pabili_v2.php"]="ceb782ee640322da1ee8f17c3f57b0c0cabdb6f2"
   ["api/v1/_smart_pabili_v3_payments.php"]="0a4adff602cf7b1b4a9e4de21f2c627285a4c42b"
   ["api/v1/_smart_pabili_v3_orders.php"]="95d1bbf0a0eb0b3c086c761581f44997e368c93a"
@@ -57,6 +60,7 @@ declare -A EXPECTED_NEW=(
 )
 # Only reviewed live file hashes are accepted before ANY deployment.
 declare -A PREVIOUS_REVIEWED=(
+  ["api/v1/_smart_pabili_v3.php"]="556e8b7794d515d5f9c8b7c45df1d0fd7faf2ebe"
   ["api/v1/orders/purchase.php"]="9705fb48537b802b6a3a1c83d8290e65f52e1d29"
 
   ["api/v1/_smart_pabili_v3_payments.php"]="47361f3540b7d33e1f218a8c30247d767c93bf9c"
