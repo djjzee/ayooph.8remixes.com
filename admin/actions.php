@@ -482,6 +482,8 @@ try {
         if($decision==='confirm'){
             require_once dirname(__DIR__).'/api/v1/_smart_pabili_rider_cash.php';
             ayooSpCashAfterVerifiedCodRemittance($pdo,$id);
+            require_once dirname(__DIR__).'/api/v1/_smart_pabili_cod_readiness.php';
+            ayooSpV3AfterFundedCodRemittance($pdo,$id);
         }
         flash('success',$decision==='confirm'?'Receipt verified and remittance allocated oldest due first.':'Remittance rejected; debt unchanged.');
     } elseif ($action === 'p5_cod_account') {
