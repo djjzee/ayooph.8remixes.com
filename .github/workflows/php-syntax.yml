@@ -134,6 +134,8 @@ jobs:
         run: php tests/smart_pabili_qr_funded_cod_test.php
       - name: Test official QR Execute API offline contract and COD no-double-earnings
         run: php tests/smart_pabili_paymongo_qr_contract_test.php
+      - name: Test rider COD earnings cash-retained view and payout fallbacks
+        run: php tests/rider_finance_cash_retained_view_test.php
       - name: Check deployed PHP blobs match approved source hashes
         shell: bash
         run: |

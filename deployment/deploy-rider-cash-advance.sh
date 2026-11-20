@@ -20,6 +20,7 @@ FILES=(
   "api/v1/_smart_pabili_v3_proofs.php"
   "api/v1/orders/purchase.php"
   "api/v1/rider/finance/index.php"
+  "api/v1/rider/finance/_cash_retained_view.php"
   "admin/smart_pabili_v3.php"
   "api/v1/_cod_allocation_policy.php"
   "api/v1/rider/orders/status.php"
@@ -36,6 +37,7 @@ declare -A EXPECTED_OLD=(
   ["api/v1/_smart_pabili_v3_proofs.php"]="a41ec294ef054878ccae889b58bbe2f1efdbe002"
   ["api/v1/orders/purchase.php"]="b7d5e58abc311cf4960260d70c9f56fa55d775d0"
   ["api/v1/rider/finance/index.php"]="8c6565b4e9ebc6391b7c577a583ef6a1a0652865"
+  ["api/v1/rider/finance/_cash_retained_view.php"]="NEW"
   ["admin/smart_pabili_v3.php"]="f3576601f9058f7c36d87884ca2e2b8069942cfb"
   ["api/v1/_cod_allocation_policy.php"]="3462dcbf6cdbe1c6adc9a04c2f68373723d9e24d"
   ["api/v1/rider/orders/status.php"]="200dbee48c1e7653ed9ade09735d6e0a5e9a8ade"
@@ -51,7 +53,8 @@ declare -A EXPECTED_NEW=(
   ["api/v1/_smart_pabili_v3_orders.php"]="ad41b7bcd16d133f49109ff26dc0a54f49efd40b"
   ["api/v1/_smart_pabili_v3_proofs.php"]="630ef63b7e5ebe2a5931ed560966542c0cad5460"
   ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
-  ["api/v1/rider/finance/index.php"]="3568dce63f6a7a8108956b0d0eca8e20dd56b5c8"
+  ["api/v1/rider/finance/index.php"]="bfaf04765dcd5d7f788fb917a55947f3789f1199"
+  ["api/v1/rider/finance/_cash_retained_view.php"]="cde48f4a0af8b80ec1a93184562159af2e0f2600"
   ["admin/smart_pabili_v3.php"]="7d330ad32889679e05708aa7ca3415df7033e1e7"
   ["api/v1/_cod_allocation_policy.php"]="733d93c712e6d96cb6d20394b03dfe6c5b488077"
   ["api/v1/rider/orders/status.php"]="897b4b93931017ad5b3cf0e1eb00593b4b4f42fb"
@@ -60,6 +63,7 @@ declare -A EXPECTED_NEW=(
 )
 # Only reviewed live file hashes are accepted before ANY deployment.
 declare -A PREVIOUS_REVIEWED=(
+  ["api/v1/rider/finance/index.php"]="3568dce63f6a7a8108956b0d0eca8e20dd56b5c8"
   ["api/v1/_smart_pabili_v3_orders.php"]="95d1bbf0a0eb0b3c086c761581f44997e368c93a"
   ["api/v1/_smart_pabili_v3.php"]="8283179cc2057dbe78724dc848eb04065d28d7e1"
   ["api/v1/_smart_pabili_v3.php"]="556e8b7794d515d5f9c8b7c45df1d0fd7faf2ebe"
