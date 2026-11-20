@@ -5,12 +5,37 @@ function ayooSpV3WalletCoverage(PDO $pdo,int $customer,int $extra=0):void {
  $q=$pdo->prepare('SELECT COALESCE(SUM(-e.amount_cents),0) FROM ayoo_wallet_entries e JOIN ayoo_wallet_accounts a ON a.id=e.account_id JOIN ayoo_wallet_events v ON v.id=e.event_id WHERE a.user_id=? AND v.livemode=? AND e.amount_cents<0');$q->execute([$customer,ayooFinancialLivemode()]);$spent=(int)$q->fetchColumn();
  if($verified<$spent+$extra)throw new RuntimeException('verified_prepaid_required: Top up AYOO Pay through verified PayMongo payment acceptance before ordering or approving additional payment. Earnings/COD allocation alone do not prove customer prepayment.');
 }
+/**
+ * Allowlisted, OFF-by-default live COD preparation only. This function NEVER
+ * authorizes outgoing QR. It requires a separately approved, activated PayMongo
+ * adapter, configured verified recipient, explicit vendor and rider IDs, and a
+ * strict small purchase cap. No customer prepayment is fabricated for COD.
+ */
+function ayooSpV3LiveCodPilot(PDO $pdo,array $o):bool {
+  if(($o['payment_method']??'')!=='cod'||ayooFinancialLivemode()!==1
+     ||ayooEnv('AYOO_V3_LIVE_COD_PILOT_ENABLED','0')!=='1')return false;
+  $vendor=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_VENDOR_ID','0');
+  $rider=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_RIDER_ID','0');
+  $cap=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_MAX_CENTS','500');
+  $items=ayooSpCents($o['subtotal']??'0');
+  if($vendor<1||$rider<1||$cap<1||$cap>500||$items<1||$items>$cap
+     ||(int)($o['vendor_id']??0)!==$vendor
+     ||(int)($o['financial_livemode']??-1)!==1)return false;
+  // Checkout has no assigned rider yet. Once assigned, only the explicitly
+  // vetted test rider may authorize the merchant payment.
+  if((int)($o['rider_id']??0)>0&&(int)$o['rider_id']!==$rider)return false;
+  return ayooSpV3CanCheckout($pdo);
+}
+
 function ayooSpV3Initialize(PDO $pdo,array $o,array $verifiedPayment=[]):void {
  if(ayooSpCatalogTestCheckout($pdo,(int)$o['vendor_id'])){ayooSpCatalogTestInitialize($pdo,$o,$verifiedPayment);return;}
  $id=(int)$o['id'];if(ayooSpSandboxEnabled($pdo)){ayooSpSandboxScope($pdo,$o);if(ayooSpCents($o['subtotal'])!==2500)throw new RuntimeException('The published PayMongo sandbox QR is exactly PHP25. Order one TEST item only.');$pdo->prepare('UPDATE ayoo_sp_orders SET sandbox=1 WHERE order_id=?')->execute([$id]);}
  $sandboxCod=$o['payment_method']==='cod'&&ayooSpSandboxCodCheckout($pdo,(int)$o['vendor_id'])&&(int)$o['financial_livemode']===0;
- if(!$sandboxCod&&($o['payment_method']==='cod'||$o['payment_status']!=='paid'))throw new RuntimeException('prepaid_only: Model 2 COD is OFF outside the isolated TEST workflow; verified prepaid checkout required.');
+ $livePilotCod=ayooSpV3LiveCodPilot($pdo,$o);
+ if(!$sandboxCod&&!$livePilotCod&&($o['payment_method']==='cod'||$o['payment_status']!=='paid'))
+   throw new RuntimeException('prepaid_only: Model 2 COD requires the separately authorized, verified-PayMongo single-store pilot.');
  if($sandboxCod){$reference='sandbox-cod-verified-customer';}
+ elseif($livePilotCod){$reference='live-cod-pilot:no-customer-prepayment';}
  elseif($o['payment_method']==='wallet'){ayooSpV3WalletCoverage($pdo,(int)$o['customer_id']);$reference='verified-wallet-topups';}
  else{
   if(empty($verifiedPayment['server_verified'])||(int)($verifiedPayment['livemode']??-1)!==ayooFinancialLivemode()||trim((string)($verifiedPayment['reference']??''))==='')throw new RuntimeException('provider_payment_unverified: Server-verified payment acceptance required.');
@@ -19,7 +44,8 @@ function ayooSpV3Initialize(PDO $pdo,array $o,array $verifiedPayment=[]):void {
  $s=ayooSpV3Settings($pdo,true);$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC);$areas=array_filter(array_map('trim',explode(',',$s['pilot_areas'])));
  if(!$store||!$store['enabled']||$store['frozen']||!in_array($store['pilot_area'],$areas,true))throw new RuntimeException('pilot_branch_unavailable: Branch setup and independently approved recipient required before checkout.');
  $contract=ayooSpOperationalSettings($pdo);
- if($sandboxCod)$pdo->prepare("UPDATE ayoo_sp_orders SET execution_mode='secure_v3',secure_state='TEST_COD_AUTHORIZED',prepaid_provider_reference=?,prepaid_verified_at_utc=NULL,collected_cents=0,developer_share_bp=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$reference,(int)($contract['developer_share_bp']??0),$id]);
+ if($sandboxCod||$livePilotCod)
+   $pdo->prepare("UPDATE ayoo_sp_orders SET execution_mode='secure_v3',secure_state=?,prepaid_provider_reference=?,prepaid_verified_at_utc=NULL,collected_cents=0,developer_share_bp=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$sandboxCod?'TEST_COD_AUTHORIZED':'LIVE_COD_PILOT_RESERVED',$reference,(int)($contract['developer_share_bp']??0),$id]);
  else $pdo->prepare("UPDATE ayoo_sp_orders SET execution_mode='secure_v3',secure_state='CUSTOMER_FUNDED',prepaid_provider_reference=?,prepaid_verified_at_utc=UTC_TIMESTAMP(6),collected_cents=?,developer_share_bp=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$reference,ayooSpCents($o['total']),(int)($contract['developer_share_bp']??0),$id]);
  ayooSpV3Reserve($pdo,$id,ayooSpCents($o['subtotal']));$pdo->prepare("UPDATE ayoo_sp_purchase_funding SET state='company_fund_reserved' WHERE order_id=?")->execute([$id]);
 }
