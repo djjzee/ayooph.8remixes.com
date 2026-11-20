@@ -128,7 +128,7 @@ function ayooSpV3FundedCodRemittanceReady(PDO $pdo,array $o):bool
     if(!$paid||trim((string)$paid['provider_id'])===''
        ||(int)$paid['livemode']!==ayooFinancialLivemode()
        ||(ayooFinancialLivemode()===1&&(int)$paid['simulated']!==0)
-       ||$paid['funding_state']!=='provider_paid')return false;
+       ||!in_array((string)$paid['funding_state'],['provider_paid','purchase_reconciled'],true))return false;
 
     $q=$pdo->prepare("SELECT id,state,approved_amount,outstanding_amount
         FROM ayoo_phase5_cod_obligations
