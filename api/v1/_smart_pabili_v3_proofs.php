@@ -173,7 +173,7 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
  $q=$pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM ayoo_phase2_operating_expenses WHERE order_id=?');$q->execute([$id]);$incentive=ayooSpCents($q->fetchColumn());
  $a=ayooSpSettlementAllocation((int)$o['actual_cents'],(int)$o['handling_cents'],ayooSpCents($o['delivery_fee']),ayooSpCents($o['tip_amount']),ayooSpCents($o['rider_earning']),$incentive,(int)$o['developer_share_bp']);$fee=(int)$o['secure_fee_cents'];$a['disbursement_fee_cents']=$fee;$a['platform_net_cents']-=$fee;
  if($cashCodRemitted){
-   $netDue=(int)$o['final_total_cents']-$a['retail_cents']-$a['rider_earning_cents'];
+   $netDue=ayooSpCashCodSplit((int)$o['final_total_cents'],$a['retail_cents'],$a['rider_earning_cents'])['ayoo_net_remittance_cents'];
    if($netDue<0 || $netDue!==$a['platform_net_cents']+$a['developer_share_cents']+$fee)
      throw new RuntimeException('Cash-to-cash COD settlement cannot balance; Finance review required.');
    // Rider already kept retail reimbursement and their delivery earning from
