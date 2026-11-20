@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/_common.php';
+require_once __DIR__.'/_rider_gcash_policy.php';
 require_once dirname(__DIR__).'/_pricing.php';
 require_once dirname(__DIR__).'/_phase5_cod.php';
 require_once dirname(__DIR__).'/_phase6_settlement.php';
@@ -19,6 +20,15 @@ try{
  if($old){if((int)$old['amount_cents']!==$amount||$old['institution_code']!==$code||$old['provider']!==$provider||$old['account_name']!==$name||$old['account_number']!==$number)throw new RuntimeException('This request key belongs to a different withdrawal.');ayooJson(['success'=>true,'message'=>'Withdrawal already submitted.','data'=>['id'=>(int)$old['id']]]);}
  $institution=null;foreach(ayooWalletInstitutions($provider) as $i)if($i['code']===$code)$institution=$i;
  if(!$institution)throw new RuntimeException('Choose an available payment provider receiving bank or e-wallet.');
+ // Enforce recipient on the server; hiding bank choices in UI is not enough.
+ if($u['role']==='rider'){
+    $q=$pdo->prepare('SELECT gcash_number FROM riders WHERE user_id=? LIMIT 1');
+    $q->execute([(int)$u['id']]);
+    $savedNumber=(string)($q->fetchColumn()?:'');
+    if(!ayooRiderGcashWithdrawalAllowed($provider,$institution,$savedNumber,$number))
+        throw new RuntimeException('Rider cashouts are GCash/InstaPay only. Save your GCash number in Rider Account, then select that same GCash destination.');
+ }
+
  ayooWalletSync($pdo,(int)$u['id']);$pdo->beginTransaction();
  if($u['role']==='rider' && ayooP5Enabled()){
   $rid=$pdo->prepare('SELECT id FROM riders WHERE user_id=?');$rid->execute([(int)$u['id']]);$riderId=(int)$rid->fetchColumn();

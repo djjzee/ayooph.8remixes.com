@@ -97,7 +97,9 @@ function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {
  // A rider-funded COD purchase can lower the reserve only AFTER the receipt
  // and pickup proof have finalized the purchase. Other payments reprice here.
  $riderCashCod=$cash && $cash['status']!=='rejected' && $o['payment_method']==='cod';
- if(!$riderCashCod)ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
+ // Online purchase adjustment is NOT cash-on-delivery and should not consume rider COD capacity.
+ if(!$riderCashCod)ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,
+    (string)$o['payment_method']==='cod'?$codDue:0);
  $pdo->prepare("UPDATE ayoo_sp_orders SET state='purchase_completed',secure_state='PICKUP_PROVED',actual_cents=?,handling_cents=?,final_total_cents=?,adjustment_cents=?-original_total_cents,financial_state='awaiting_clearance',version=version+1 WHERE order_id=?")->execute([$actual,$handling,$final,$final,$id]);
  $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET actual_cents=?,unused_cents=0,state='purchase_reconciled' WHERE order_id=?")->execute([$actual,$id]);$pdo->prepare("UPDATE ayoo_sp_items SET status='purchased' WHERE order_id=? AND status<>'removed'")->execute([$id]);
  $pdo->prepare("UPDATE orders SET total=?,payment_status=?,status='picked_up' WHERE id=? AND status='rider_assigned'")->execute([number_format($final/100,2,'.',''),$codDue>0?'unpaid':'paid',$id]);$pdo->prepare("INSERT INTO order_status_history(order_id,status,actor_user_id,note) VALUES(?,'picked_up',?,'Model 2: confirmed store payment and private pickup evidence; no vendor handover.')")->execute([$id,$actor]);
@@ -110,8 +112,8 @@ function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {
    try{
      require_once __DIR__.'/_customer_push.php';
      ayooPushEvent($pdo,(int)$o['customer_id'],'sp:adjustment-due:'.$id,'PAYMENT_ADJUSTMENT_DUE',
-       'Prepare your remaining balance',
-       'Please prepare ₱'.number_format($codDue/100,2).' for your rider. Your original online payment is verified; only this actual purchase difference remains.',
+       'Online payment adjustment needed',
+       'Your final store receipt requires an additional ₱'.number_format($codDue/100,2).'. Settle the verified difference online through AYOO Pay or contact AYOO Support. Do not pay cash to the rider.',
        'payment_alerts',$id,(int)$o['rider_id']);
    }catch(Throwable $pushError){error_log('[AYOO shortfall notification] '.$pushError->getMessage());}
  }

@@ -87,6 +87,15 @@ try {
             ayooSpV3DropoffGps($pdo,$order);if(!ayooSpV3HasProof($pdo,$orderId,'dropoff_package'))throw new RuntimeException('Capture the package drop-off photo before completing delivery.');
             $money=$pdo->prepare('SELECT final_total_cents,collected_cents,refunded_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$money->execute([$orderId]);$shopping=$money->fetch(PDO::FETCH_ASSOC);if(!$shopping||$shopping['final_total_cents']===null)throw new RuntimeException('Final customer total is unavailable.');
             $shoppingCodDue=ayooSpV3CodDue($shopping,(int)$shopping['final_total_cents']);
+            // E-wallet/prepaid customers must never be charged cash by the rider.
+            // Missing price adjustments require verified online settlement or
+            // independently customer-approved Credit (TEST pilot only).
+            if((string)$order['payment_method']!=='cod'){
+                if($confirmedCodCents!==null && $confirmedCodCents>0)
+                    throw new RuntimeException('prepaid_cash_forbidden: Do not collect cash for an online-paid order.');
+                if($shoppingCodDue>0&&!$customerCreditSelected)
+                    throw new RuntimeException('prepaid_adjustment_pending: Customer must settle the difference online or approve eligible Customer Credit. No rider cash collection.');
+            }
             require_once dirname(__DIR__,2).'/_customer_credit.php';
             if($customerCreditSelected){
                 if($confirmedCodCents!==null||$order['payment_method']==='cod')throw new RuntimeException('Customer Credit cannot be combined with rider cash collection or COD.');
