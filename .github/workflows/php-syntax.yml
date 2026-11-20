@@ -126,6 +126,8 @@ jobs:
           fi
       - name: Test Rider Cash Advance static finance safety guards
         run: php tests/rider_cash_advance_guards_test.php
+      - name: Test cash-to-cash COD financial split and no double payout
+        run: php tests/smart_pabili_cash_cod_net_test.php
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files
