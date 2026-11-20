@@ -202,11 +202,14 @@ function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
   $pdo->prepare('INSERT IGNORE INTO ayoo_sp_v3_simulated_provider(reference_number,provider_id,amount_cents,fee_cents,status) VALUES(?,?,?,?,?)')->execute([$attempt['reference_number'],'sim_'.bin2hex(random_bytes(10)),(int)$attempt['amount_cents'],ayooSpCatalogTestOrder($pdo,(int)$attempt['order_id'])?0:max(0,(int)ayooEnv('AYOO_MODEL2_SIMULATOR_FEE_CENTS','0')),$status]);
   if($scenario==='timeout_success')throw new RuntimeException('Simulated response lost after provider success.');return ayooSpV3ProviderPoll($pdo,$attempt);
  }
- ayooSpV3LiveGate($pdo);require_once __DIR__.'/browser/payments/_paymongo.php';
- $response=ayooPaymongoApi('POST','/v3/qr/mpm/execute',['qr_string'=>$qr,'amount'=>(int)$attempt['amount_cents'],'reference_number'=>$attempt['reference_number']],ayooPaymongoSettings(true),$attempt['reference_number']);
- // No guessed status/identity mapping: an approved account-specific schema adapter is
- // required before a live response can be promoted to authoritative success.
- throw new RuntimeException('Live response requires approved outgoing identity/status normalization.');
+ // An unverified endpoint MUST NEVER be contacted with a live secret key.
+ // PayMongo's documented /v3/qr/mpm/generate is for RECEIVING QR; it does not
+ // establish an outgoing payment. The former guessed /execute could have moved
+ // real money but then deliberately thrown 'unknown status' after the call.
+ // Leave the original, durable attempt on review hold until a real PayMongo
+ // outbound QR create + retrieve + signed event adapter has been verified.
+ ayooSpV3LiveGate($pdo);
+ throw new RuntimeException('outgoing_provider_adapter_unverified: Live merchant QR transfer not sent. The approved PayMongo outgoing QR response/status contract is required first.');
 }
 function ayooSpV3ProviderPoll(PDO $pdo,array $attempt):array {
  if(!empty($attempt['sandbox']))return ayooSpSandboxPoll($pdo,$attempt);
