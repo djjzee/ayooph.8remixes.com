@@ -136,6 +136,10 @@ jobs:
         run: php tests/smart_pabili_paymongo_qr_contract_test.php
       - name: Test rider COD earnings cash-retained view and payout fallbacks
         run: php tests/rider_finance_cash_retained_view_test.php
+      - name: Test rider GCash-only withdrawal and fee payer
+        run: php tests/rider_gcash_cashout_policy_test.php
+      - name: Test prepaid delivery no-cash and AYOO processing fees
+        run: php tests/ayoo_prepaid_cashless_policy_test.php
       - name: Check deployed PHP blobs match approved source hashes
         shell: bash
         run: |
