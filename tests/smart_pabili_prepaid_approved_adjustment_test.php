@@ -16,6 +16,7 @@ foreach([[100,101,300],[-1,0,100],[100,0,0]] as $values){
 $src=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_shopping.php');
 $proof=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_proofs.php');
 $status=file_get_contents(dirname(__DIR__).'/api/v1/rider/orders/status.php');
+$qr=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php');
 $customerAppPath='CustomerShoppingPanel.kt';
 adjCheck(str_contains($src,"ayooSpV3PrepaidShortfallCents("),'Prepaid price delta computed in prepare_purchase');
 adjCheck(str_contains($src,"ayooSpRequest($"."pdo,$"."o,null,'payment'"),'Customer must explicitly authorize the exact shortfall');
@@ -29,4 +30,7 @@ adjCheck(str_contains($proof,"ayooSpV3WalletCoverage($"."pdo"),'Only verified Pa
 adjCheck(str_contains($proof,"ayooWalletBalance($"."pdo"),'Sufficient wallet balance enforced');
 adjCheck(str_contains($status,"'prepaid_cash_forbidden:"),'Server forbids prepaid cash collection');
 adjCheck(str_contains($status,"'prepaid_adjustment_pending:"),'Delivery waits for online adjustment');
+adjCheck(str_contains($qr,"$"."onlineExtra=ayooSpV3PrepaidShortfallCents("),'Merchant QR authorization checks prepaid shortfall');
+adjCheck(str_contains($qr,"if($"."onlineExtra>0)throw new RuntimeException('prepaid_adjustment_pending:"),'Prepaid amount must be funded before any QR authorization');
+
 echo "All Model2 customer-approved prepaid exact-adjustment safety checks passed. No money moved.\n";
