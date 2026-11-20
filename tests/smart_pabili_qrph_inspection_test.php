@@ -57,4 +57,10 @@ verifyQr(str_contains($inspect,'personal_qr_order_approval_required'),'Personal 
 verifyQr(str_contains($inspect,'ayooSpV3CanCheckout'),'Outbound payment still requires account-specific live authorization');
 verifyQr(str_contains($backend,'unknown_recipient:')&&str_contains($backend,'recipient_mismatch:'),'Final authorize still independently revalidates approved recipient and store association');
 
+$financeReview=(string)file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3.php');
+verifyQr(str_contains($financeReview,'personal_first_use'),'Personal first-use exception has a real Finance validation branch');
+verifyQr(str_contains($financeReview,"verified_pabili_partner")&&str_contains($financeReview,"recipient_vendor_id"),'Personal exception requires matching enrolled partner and recipient');
+verifyQr(str_contains($financeReview,'ayooSpCashClaimed($pdo,$orderId)'),'Personal exception cannot override an existing cash payment claim');
+verifyQr(str_contains($financeReview,"rider_assigned"),'Personal first-use requires an assigned active order');
+
 echo "Secure scan-only QR Ph inspection regression checks passed.\n";
