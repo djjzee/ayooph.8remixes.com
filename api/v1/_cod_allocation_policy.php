@@ -45,7 +45,10 @@ function ayooCodNetExposure(PDO $pdo,string $service,int $id,mixed $fallback):st
  // Cash-to-cash: the rider already owns the purchased goods cost and physically
  // keeps their delivery earning. Only AYOO net commission is remittable.
  // Prepaid purchases/QR-funded stores keep the existing COD net calculation.
- return number_format(max(0,$due-$retailRetained-$earning)/100,2,'.','');
+ $net=$retailRetained>0
+   ? ayooSpCashCodSplit($due,$retailRetained,$earning)['ayoo_net_remittance_cents']
+   : ayooCodNetCollectedCents($due,$earning);
+ return number_format($net/100,2,'.','');
 }
 /** A group must fit as a whole; its individual obligations are still reserved atomically. */
 function ayooCodBookingAmount(PDO $pdo,array $booking):mixed {
