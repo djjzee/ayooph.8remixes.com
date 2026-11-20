@@ -132,6 +132,8 @@ jobs:
         run: php tests/smart_pabili_qrph_inspection_test.php
       - name: Test QR-funded COD net and live outgoing safety
         run: php tests/smart_pabili_qr_funded_cod_test.php
+      - name: Test official QR Execute API offline contract and COD no-double-earnings
+        run: php tests/smart_pabili_paymongo_qr_contract_test.php
       - name: Check deployed PHP blobs match approved source hashes
         shell: bash
         run: |
