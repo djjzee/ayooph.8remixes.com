@@ -4,7 +4,7 @@ declare(strict_types=1);
  * QR Ph decode + fail-closed inspection regression tests.
  * No database, no provider API, no transfers, no real QR data.
  */
-require_once dirname(__DIR__).'/api/v1/_smart_pabili_v3.php';
+require_once dirname(__DIR__).'/api/v1/_smart_pabili_qrph.php';
 function verifyQr(bool $ok,string $description):void {
     if(!$ok){fwrite(STDERR,"FAIL: $description\n");exit(1);}
     echo "PASS: $description\n";
