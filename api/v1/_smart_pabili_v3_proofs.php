@@ -152,7 +152,13 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
  // For rider-paid store + customer COD, confirmed net remittance is the
  // only company cash AYOO receives. Do not demand gross retail a second time.
  $cashCodRemitted=ayooSpCashCodRemittanceReady($pdo,$o);
- $verifiedCod=ayooSpAutoCodReady($pdo,$o)||$cashCodRemitted;
+ $fundedCodRemitted=ayooSpV3FundedCodRemittanceReady($pdo,$o);
+ $verifiedCod=ayooSpAutoCodReady($pdo,$o)||$cashCodRemitted||$fundedCodRemitted;
+ // An incoming customer cash confirmation NEVER means AYOO has been paid.
+ // LIVE COD income requires a verified *net* remittance and cannot release
+ // rider wallet earnings a second time, regardless of photo/receipt status.
+ if($o['payment_method']==='cod'&&ayooFinancialLivemode()===1
+    &&!$cashCodRemitted&&!$fundedCodRemitted)return false;
  // In the opt-in TEST pilot, COD must NEVER fall back to the legacy escrow
  // settlement using only a customer receipt or reviewed photos. Provider-
  // verified order-specific remittance is mandatory for recognizing income.
@@ -193,6 +199,36 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
    ayooWalletPost($pdo,'sp:v3:settlement:'.$id,$entries,
       'Cash-funded retail and rider earning retained from customer COD; only verified AYOO net remitted');
    $pdo->prepare("UPDATE ayoo_sp_orders SET state='completed',secure_state='RECONCILED',financial_state='settled',settled_at_utc=UTC_TIMESTAMP(6),settlement_json=? WHERE order_id=?")
+      ->execute([json_encode($a,JSON_THROW_ON_ERROR),$id]);
+   return true;
+ }
+ if($fundedCodRemitted){
+   // The AYOO Wallet, not the rider, paid the retail. Customer handed all
+   // COD to rider. Rider retains ONLY their ride earning in physical cash.
+   // Recover retail + AYOO service and delivery share via verified net COD.
+   $split=ayooSpV3FundedCodSplit((int)$o['final_total_cents'],
+      $a['retail_cents'],$a['rider_earning_cents']);
+   $netDue=$split['net_ayoo_remittance_cents'];
+   if($netDue!==$a['retail_cents']+$a['platform_net_cents']+
+       $a['developer_share_cents']+$fee)
+       throw new RuntimeException('QR-funded COD net remittance and ledger cannot balance.');
+   $a['retail_advanced_by_ayoo_cents']=$a['retail_cents'];
+   $a['rider_earning_cash_retained_cents']=$a['rider_earning_cents'];
+   $a['rider_earnings_cashout_cents']=0;
+   $a['net_ayoo_remittance_cents']=$netDue;
+   $entries=[
+      'system:cod-receivable'=>-$netDue,
+      'system:sp_retail_recovery'=>$a['retail_cents'],
+      'system:sp_fee_recovery'=>$fee,
+      'system:platform'=>$a['platform_net_cents'],
+      'system:developer_payable'=>$a['developer_share_cents']
+   ];
+   if(array_sum($entries)!==0)
+      throw new RuntimeException('Unbalanced QR-funded COD settlement journal.');
+   ayooWalletPost($pdo,'sp:v3:settlement:'.$id,$entries,
+      'Verified net COD recovered AYOO-funded retail and platform share; rider earnings retained in customer cash');
+   $pdo->prepare("UPDATE ayoo_sp_orders SET state='completed',secure_state='RECONCILED',
+      financial_state='settled',settled_at_utc=UTC_TIMESTAMP(6),settlement_json=? WHERE order_id=?")
       ->execute([json_encode($a,JSON_THROW_ON_ERROR),$id]);
    return true;
  }

@@ -47,32 +47,33 @@ declare -A EXPECTED_NEW=(
   ["api/v1/_smart_pabili_rider_cash.php"]="0d2cf72dddad095acf686201c82e784ef78d1ac9"
   ["api/v1/_smart_pabili_v3.php"]="12c23d421767b0fafea1c54da3b57e4a0f551672"
   ["api/v1/_smart_pabili_v2.php"]="ceb782ee640322da1ee8f17c3f57b0c0cabdb6f2"
-  ["api/v1/_smart_pabili_v3_payments.php"]="0a4adff602cf7b1b4a9e4de21f2c627285a4c42b"
-  ["api/v1/_smart_pabili_v3_orders.php"]="95d1bbf0a0eb0b3c086c761581f44997e368c93a"
-  ["api/v1/_smart_pabili_v3_proofs.php"]="2dbb3d887e1544ca82f6fc8e22f5ded9560abea5"
+  ["api/v1/_smart_pabili_v3_payments.php"]="28af21565d53dbe5a2b48545e6aadb9a219f84d5"
+  ["api/v1/_smart_pabili_v3_orders.php"]="ad41b7bcd16d133f49109ff26dc0a54f49efd40b"
+  ["api/v1/_smart_pabili_v3_proofs.php"]="630ef63b7e5ebe2a5931ed560966542c0cad5460"
   ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
   ["api/v1/rider/finance/index.php"]="3568dce63f6a7a8108956b0d0eca8e20dd56b5c8"
   ["admin/smart_pabili_v3.php"]="7d330ad32889679e05708aa7ca3415df7033e1e7"
   ["api/v1/_cod_allocation_policy.php"]="733d93c712e6d96cb6d20394b03dfe6c5b488077"
   ["api/v1/rider/orders/status.php"]="897b4b93931017ad5b3cf0e1eb00593b4b4f42fb"
-  ["api/v1/_smart_pabili_cod_readiness.php"]="7810f229edcf9150c2f2f29eaa0aac60d52cc441"
-  ["admin/actions.php"]="79d2a13fc23c4c2bfd73198f8061d0054451f6f9"
+  ["api/v1/_smart_pabili_cod_readiness.php"]="95bcf602ee413915f8dbb14c77a51665b1ecd649"
+  ["admin/actions.php"]="821851104ce693b814814e384e44db2e86695054"
 )
 # Only reviewed live file hashes are accepted before ANY deployment.
 declare -A PREVIOUS_REVIEWED=(
+  ["api/v1/_smart_pabili_v3_orders.php"]="95d1bbf0a0eb0b3c086c761581f44997e368c93a"
   ["api/v1/_smart_pabili_v3.php"]="8283179cc2057dbe78724dc848eb04065d28d7e1"
   ["api/v1/_smart_pabili_v3.php"]="556e8b7794d515d5f9c8b7c45df1d0fd7faf2ebe"
   ["api/v1/orders/purchase.php"]="9705fb48537b802b6a3a1c83d8290e65f52e1d29"
 
-  ["api/v1/_smart_pabili_v3_payments.php"]="47361f3540b7d33e1f218a8c30247d767c93bf9c"
+  ["api/v1/_smart_pabili_v3_payments.php"]="0a4adff602cf7b1b4a9e4de21f2c627285a4c42b"
 
   ["api/v1/_smart_pabili_rider_cash.php"]="559d32834cb68809dfeb6695199fa4ffb5cb5473"
-  ["api/v1/_smart_pabili_v3_proofs.php"]="b1c2b30debeab1ec647a64ff06f1e0cb39d01aba"
+  ["api/v1/_smart_pabili_v3_proofs.php"]="2dbb3d887e1544ca82f6fc8e22f5ded9560abea5"
   ["admin/smart_pabili_v3.php"]="e1e0c888f5117bb7cdbeed11ff42d7ca0fcdfe14"
   ["api/v1/_cod_allocation_policy.php"]="3462dcbf6cdbe1c6adc9a04c2f68373723d9e24d"
   ["api/v1/rider/orders/status.php"]="200dbee48c1e7653ed9ade09735d6e0a5e9a8ade"
-  ["api/v1/_smart_pabili_cod_readiness.php"]="eff3ff8ca0e70500c95f44c81d53b5e57e58dd69"
-  ["admin/actions.php"]="18b735a27a5b9a156ed4e3104cefab394f37f531"
+  ["api/v1/_smart_pabili_cod_readiness.php"]="7810f229edcf9150c2f2f29eaa0aac60d52cc441"
+  ["admin/actions.php"]="79d2a13fc23c4c2bfd73198f8061d0054451f6f9"
 )
 declare -A LEGACY_REVIEWED=(
   ["api/v1/_smart_pabili_rider_cash.php"]="16e60b24911812443e955edb4d04888044fccfb9"
