@@ -206,10 +206,12 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
    // The AYOO Wallet, not the rider, paid the retail. Customer handed all
    // COD to rider. Rider retains ONLY their ride earning in physical cash.
    // Recover retail + AYOO service and delivery share via verified net COD.
-   $netDue=(int)$o['final_total_cents']-$a['rider_earning_cents'];
-   if($netDue<$a['retail_cents']||$netDue!==
-      $a['retail_cents']+$a['platform_net_cents']+$a['developer_share_cents']+$fee)
-      throw new RuntimeException('QR-funded COD net remittance and ledger cannot balance.');
+   $split=ayooSpV3FundedCodSplit((int)$o['final_total_cents'],
+      $a['retail_cents'],$a['rider_earning_cents']);
+   $netDue=$split['net_ayoo_remittance_cents'];
+   if($netDue!==$a['retail_cents']+$a['platform_net_cents']+
+       $a['developer_share_cents']+$fee)
+       throw new RuntimeException('QR-funded COD net remittance and ledger cannot balance.');
    $a['retail_advanced_by_ayoo_cents']=$a['retail_cents'];
    $a['rider_earning_cash_retained_cents']=$a['rider_earning_cents'];
    $a['rider_earnings_cashout_cents']=0;
