@@ -128,6 +128,8 @@ jobs:
         run: php tests/rider_cash_advance_guards_test.php
       - name: Test cash-to-cash COD financial split and no double payout
         run: php tests/smart_pabili_cash_cod_net_test.php
+      - name: Test QR Ph scanner fingerprint, tamper rejection and no-send inspection
+        run: php tests/smart_pabili_qrph_inspection_test.php
       - name: Check deployed PHP blobs match approved source hashes
         shell: bash
         run: |
