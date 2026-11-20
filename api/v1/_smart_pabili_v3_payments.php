@@ -63,6 +63,83 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
  $q=$pdo->prepare("SELECT COUNT(*) FROM ayoo_sp_v3_attempts WHERE rider_id=? AND created_at_utc>UTC_TIMESTAMP()-INTERVAL 10 MINUTE");$q->execute([(int)$o['rider_id']]);if((int)$q->fetchColumn()>=10)throw new RuntimeException('split_payment_review: Repeated small payments require financial review.');
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_incidents WHERE order_id=? AND status='open'");$q->execute([(int)$o['id']]);if($q->fetchColumn())throw new RuntimeException('incident_hold: An open incident prevents new payment.');
 }
+/**
+ * Read-only QR Ph scan inspection. No money transfer, reservation, authorization
+ * or recipient enrollment happens here. QR display names are never identity proof.
+ * Scan can recognize any well-formed interoperable QR Ph payload, but ONLY
+ * independently registered recipients are eligible for an AYOO-funded transfer.
+ */
+function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr):array {
+  if(!$pdo->inTransaction())throw new LogicException('Locked inspection transaction required.');
+  if(ayooSpCashClaimed($pdo,$id))throw new RuntimeException('cash_already_paid: QR checkout is locked after rider personal cash payment.');
+  $o=ayooSpV3Context($pdo,$id,$actor,$device);
+  $decoded=ayooSpV3Qr($qr); // Strict QR Ph TLV, CRC, currency and country.
+  $q=$pdo->prepare("SELECT r.id,r.kind,r.label,r.status,r.vendor_id
+       FROM ayoo_sp_v3_recipients r
+       WHERE r.vendor_id=? AND r.fingerprint=? AND r.status='approved' LIMIT 1");
+  $q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);
+  $recipient=$q->fetch(PDO::FETCH_ASSOC)?:null;
+  $q=$pdo->prepare("SELECT classification,enabled,frozen,pilot_area
+       FROM ayoo_sp_v3_stores WHERE vendor_id=?");
+  $q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC)?:null;
+  $partner=$store&&$store['classification']==='verified_pabili_partner';
+  $settings=ayooSpV3Settings($pdo);
+  $areas=array_map('trim',explode(',',(string)($settings['pilot_areas']??'')));
+  $storeReady=$store && (int)$store['enabled']===1 && (int)$store['frozen']===0
+       && in_array((string)$store['pilot_area'],$areas,true);
+  $cashier=ayooSpV2Cashier($pdo,$id);
+  $amount=(int)($cashier['amount_cents']??0);
+  $qrAmount=$decoded['amount_cents'];
+  $amountMatches=$amount>0&&($qrAmount===null||$qrAmount===$amount);
+  $attempt=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1");
+  $attempt->execute([$id]);$paymentLocked=(bool)$attempt->fetchColumn()||ayooSpV2PaidByFloat($pdo,$id);
+  $personal=$recipient&&$recipient['kind']==='personal_gcash';
+  $personalReviewed=!$personal;
+  if($personal){
+    $personalReviewed=false;
+    $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes
+      WHERE kind='personal_first_use' AND status='approved' AND livemode=?
+      AND approved_at_utc>UTC_TIMESTAMP()-INTERVAL 1 DAY");
+    $q->execute([ayooFinancialLivemode()]);
+    foreach($q->fetchAll(PDO::FETCH_COLUMN) as $json){
+      $change=json_decode($json,true);
+      if((int)($change['order_id']??0)===$id
+         &&(int)($change['recipient_id']??0)===(int)$recipient['id']){$personalReviewed=true;break;}
+    }
+    $personalReviewed=$personalReviewed&&(!empty($settings['personal_enabled']));
+  }
+  // Fail closed: PayMongo wallet outgoing QR contract remains independently
+  // gated, even when the QR and merchant association have been inspected.
+  $providerReady=ayooSpV3CanCheckout($pdo);
+  $sandboxTest=ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id);
+  $ready=$recipient!==null&&$storeReady&&$amountMatches&&!$paymentLocked
+      &&$personalReviewed&&$providerReady;
+  $reason=match(true){
+    !$recipient=>$partner?'partner_registered_qr_only':'recipient_finance_review_required',
+    !$storeReady=>'store_approval_required',
+    !$amountMatches=>'cashier_or_dynamic_amount_mismatch',
+    $paymentLocked=>'payment_already_attempted_hold',
+    !$personalReviewed=>'personal_qr_order_approval_required',
+    !$providerReady=>'outgoing_provider_not_authorized',
+    default=>'verified_recipient_ready_for_authorization'
+  };
+  return [
+    'recognized_format'=>'QR Ph',
+    'qr_mode'=>$decoded['dynamic']?'dynamic':'static',
+    'qr_amount_cents'=>$qrAmount,
+    'cashier_amount_cents'=>$amount,
+    'recipient_approved'=>$recipient!==null,
+    'recipient_label'=>$recipient?(string)$recipient['label']:null,
+    'recipient_kind'=>$recipient?(string)$recipient['kind']:null,
+    'partner_registered_only'=>(bool)$partner,
+    'scan_only'=>true,
+    'payment_sent'=>false,
+    'payment_allowed'=>(bool)$ready,
+    'reason'=>$reason,
+    'test_fixture'=>(bool)$sandboxTest
+  ];
+}
+
 function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr):array {
  if(ayooSpCashClaimed($pdo,$id))throw new RuntimeException('Cash payment already recorded for this store. QR checkout is disabled to prevent double payment.');
  $o=ayooSpV3Context($pdo,$id,$actor,$device);if(ayooSpSandboxOrder($pdo,$id))ayooSpSandboxFixture($qr);$decoded=ayooSpV3Qr($qr);

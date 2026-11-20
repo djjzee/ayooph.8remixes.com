@@ -4,6 +4,7 @@ require_once __DIR__.'/_wallet.php';
 require_once __DIR__.'/_smart_pabili_sandbox.php';
 require_once __DIR__.'/_smart_pabili_test_fund.php';
 require_once __DIR__.'/_smart_pabili_v2.php';
+require_once __DIR__.'/_smart_pabili_qrph.php';
 require_once __DIR__.'/_smart_pabili_v3_payments.php';
 require_once __DIR__.'/_smart_pabili_v3_proofs.php';
 require_once __DIR__.'/_smart_pabili_v3_orders.php';
@@ -77,19 +78,6 @@ function ayooSpV3Approve(PDO $pdo,int $id,int $actor):void {
   $pdo->prepare('UPDATE ayoo_sp_v3_incidents SET status=?,resolution_json=? WHERE id=?')->execute([$p['resolution']==='closed_no_money_moved'?'closed':'reviewed',json_encode(['change_id'=>$id,'resolution'=>$p['resolution']],JSON_THROW_ON_ERROR),(int)$p['incident_id']]);
  }
  $pdo->prepare("UPDATE ayoo_sp_v3_changes SET status='approved',approved_by=?,approved_at_utc=UTC_TIMESTAMP(6) WHERE id=?")->execute([$actor,$id]);
-}
-function ayooSpV3Tlv(string $raw):array {
- $out=[];$i=0;while($i<strlen($raw)){if(strlen($raw)-$i<4||!ctype_digit(substr($raw,$i,4)))throw new RuntimeException('qr_invalid: Malformed QR fields.');$tag=substr($raw,$i,2);$len=(int)substr($raw,$i+2,2);$i+=4;if(array_key_exists($tag,$out)||$i+$len>strlen($raw))throw new RuntimeException('qr_invalid: Duplicate or truncated QR field.');$out[$tag]=substr($raw,$i,$len);$i+=$len;}return $out;
-}
-function ayooSpV3Qr(string $raw):array {
- if(strlen($raw)<30||strlen($raw)>4096||!preg_match('/6304[A-Fa-f0-9]{4}$/D',$raw))throw new RuntimeException('qr_invalid: Scan a supported complete QR Ph code.');
- $crc=0xffff;foreach(str_split(substr($raw,0,-4)) as $char){$crc^=ord($char)<<8;for($j=0;$j<8;$j++)$crc=(($crc&0x8000)?(($crc<<1)^0x1021):($crc<<1))&0xffff;}
- if(strtoupper(substr($raw,-4))!==sprintf('%04X',$crc))throw new RuntimeException('qr_crc_invalid: Damaged QR.');
- $t=ayooSpV3Tlv($raw);if(($t['00']??'')!=='01'||($t['53']??'')!=='608'||($t['58']??'')!=='PH'||!in_array($t['01']??'',['11','12'],true))throw new RuntimeException('qr_unsupported: PHP QR Ph payment format required.');
- $accounts=[];for($i=26;$i<=51;$i++)if(isset($t[(string)$i])){$nested=ayooSpV3Tlv($t[(string)$i]);ksort($nested);$accounts[(string)$i]=$nested;}
- if(!$accounts)throw new RuntimeException('qr_identity_missing: Account association cannot be established.');
- $amount=isset($t['54'])?ayooWalletCents($t['54']):null;if($t['01']==='12'&&$amount===null)throw new RuntimeException('qr_dynamic_amount_missing: Dynamic QR needs its exact amount.');
- return ['fingerprint'=>hash('sha256',json_encode($accounts,JSON_THROW_ON_ERROR)),'dynamic'=>$t['01']==='12','amount_cents'=>$amount,'untrusted_display_name'=>mb_substr($t['59']??'',0,180),'provider_identity_verified'=>false];
 }
 function ayooSpV3Key(PDO $pdo):string {
  $key=ayooEnv('AYOO_MODEL2_DATA_KEY');if(preg_match('/^[a-fA-F0-9]{64}$/D',$key))return hex2bin($key);

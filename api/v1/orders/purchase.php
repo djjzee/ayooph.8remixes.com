@@ -10,6 +10,7 @@ try{
  $pdo->beginTransaction();$q=$pdo->prepare("SELECT o.* FROM orders o JOIN riders r ON r.id=o.rider_id JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND r.user_id=? AND o.financial_livemode=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$id,$actor,ayooFinancialLivemode()]);$order=$q->fetch(PDO::FETCH_ASSOC);if(!$order)throw new RuntimeException('Order not found.');
  $action=(string)($in['action']??'status');$data=[];$device=(string)($in['device_hash']??'');
  if($method==='GET'||in_array($action,['status','refresh'],true))$data=ayooSpV3Payload($pdo,$id,'rider');
+ elseif($action==='inspect_qr')$data=ayooSpV3InspectQr($pdo,$id,$actor,$device,(string)($in['qr_string']??''));
  elseif($action==='authorize')$data=ayooSpV3Authorize($pdo,$id,$actor,$device,(string)($in['qr_string']??''));
  elseif($action==='confirm')$data=ayooSpV3Confirm($pdo,$id,$actor,$device,(string)($in['authorization_id']??''),(string)($in['authorization_token']??''));
  elseif($action==='proof_challenge')$data=ayooSpV3ProofChallenge($pdo,$id,$actor,$device,(string)($in['kind']??''));
