@@ -94,10 +94,16 @@ function ayooSpV3CompletePurchase(PDO $pdo,array $o,int $actor):void {
  // payment-approval event and sufficient verified wallet balance first.
  if($o['payment_method']==='wallet' && $codDue>0)
    throw new RuntimeException('Additional AYOO Pay balance requires customer approval and sufficient verified wallet funds. Never collect it as COD.');
- ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
+ // A rider-funded COD purchase can lower the reserve only AFTER the receipt
+ // and pickup proof have finalized the purchase. Other payments reprice here.
+ $riderCashCod=$cash && $cash['status']!=='rejected' && $o['payment_method']==='cod';
+ if(!$riderCashCod)ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
  $pdo->prepare("UPDATE ayoo_sp_orders SET state='purchase_completed',secure_state='PICKUP_PROVED',actual_cents=?,handling_cents=?,final_total_cents=?,adjustment_cents=?-original_total_cents,financial_state='awaiting_clearance',version=version+1 WHERE order_id=?")->execute([$actual,$handling,$final,$final,$id]);
  $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET actual_cents=?,unused_cents=0,state='purchase_reconciled' WHERE order_id=?")->execute([$actual,$id]);$pdo->prepare("UPDATE ayoo_sp_items SET status='purchased' WHERE order_id=? AND status<>'removed'")->execute([$id]);
  $pdo->prepare("UPDATE orders SET total=?,payment_status=?,status='picked_up' WHERE id=? AND status='rider_assigned'")->execute([number_format($final/100,2,'.',''),$codDue>0?'unpaid':'paid',$id]);$pdo->prepare("INSERT INTO order_status_history(order_id,status,actor_user_id,note) VALUES(?,'picked_up',?,'Model 2: confirmed store payment and private pickup evidence; no vendor handover.')")->execute([$id,$actor]);
+ // At this point the cash purchase is finalized; net COD now excludes retail
+ // paid from the rider's own pocket as well as their cash-retained ride earning.
+ if($riderCashCod)ayooSpV3SyncCodReservation($pdo,$id,(int)$o['rider_id'],$actor,$codDue);
  if($codDue>0 && $o['payment_method']!=='cod'){
    // Exact amount is based on the reconciled store receipt, not an estimate.
    // Notify the customer; this does not debit them or manufacture a payment.
@@ -143,7 +149,10 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
  require_once __DIR__.'/_smart_pabili_cod_readiness.php';
  $q=$pdo->prepare('SELECT o.*,s.actual_cents,s.final_total_cents,s.handling_cents,s.customer_received_at_utc,s.settled_at_utc,s.collected_cents,s.refunded_cents,s.rider_cod_confirmed_at_utc,s.developer_share_bp,s.secure_fee_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? FOR UPDATE');$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('Active payment mode required.');if($o['settled_at_utc'])return true;
- $verifiedCod=ayooSpAutoCodReady($pdo,$o);
+ // For rider-paid store + customer COD, confirmed net remittance is the
+ // only company cash AYOO receives. Do not demand gross retail a second time.
+ $cashCodRemitted=ayooSpCashCodRemittanceReady($pdo,$o);
+ $verifiedCod=ayooSpAutoCodReady($pdo,$o)||$cashCodRemitted;
  // In the opt-in TEST pilot, COD must NEVER fall back to the legacy escrow
  // settlement using only a customer receipt or reviewed photos. Provider-
  // verified order-specific remittance is mandatory for recognizing income.
@@ -163,8 +172,33 @@ function ayooSpV3Settle(PDO $pdo,int $id):bool {
   if(!$q->fetchColumn()&&!ayooSpV2PaidByFloat($pdo,$id)&&!$cashReviewed)return false;
  $q=$pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM ayoo_phase2_operating_expenses WHERE order_id=?');$q->execute([$id]);$incentive=ayooSpCents($q->fetchColumn());
  $a=ayooSpSettlementAllocation((int)$o['actual_cents'],(int)$o['handling_cents'],ayooSpCents($o['delivery_fee']),ayooSpCents($o['tip_amount']),ayooSpCents($o['rider_earning']),$incentive,(int)$o['developer_share_bp']);$fee=(int)$o['secure_fee_cents'];$a['disbursement_fee_cents']=$fee;$a['platform_net_cents']-=$fee;
+ if($cashCodRemitted){
+   $netDue=ayooSpCashCodSplit((int)$o['final_total_cents'],$a['retail_cents'],$a['rider_earning_cents'])['ayoo_net_remittance_cents'];
+   if($netDue<0 || $netDue!==$a['platform_net_cents']+$a['developer_share_cents']+$fee)
+     throw new RuntimeException('Cash-to-cash COD settlement cannot balance; Finance review required.');
+   // Rider already kept retail reimbursement and their delivery earning from
+   // customer's physical COD. DO NOT call ayooWalletCreditRiderSettlement:
+   // that would make the same cash earning withdrawable a second time.
+   $a['rider_earning_cash_retained_cents']=$a['rider_earning_cents'];
+   $a['retail_advance_recovered_from_cod_cents']=$a['retail_cents'];
+   $a['net_ayoo_remittance_cents']=$netDue;
+   $a['rider_earnings_cashout_cents']=0;
+   $entries=[
+     'system:cod-receivable'=>-$netDue,
+     'system:sp_fee_recovery'=>$fee,
+     'system:platform'=>$a['platform_net_cents'],
+     'system:developer_payable'=>$a['developer_share_cents']
+   ];
+   if(array_sum($entries)!==0)throw new RuntimeException('Unbalanced cash-to-cash COD journal.');
+   ayooWalletPost($pdo,'sp:v3:settlement:'.$id,$entries,
+      'Cash-funded retail and rider earning retained from customer COD; only verified AYOO net remitted');
+   $pdo->prepare("UPDATE ayoo_sp_orders SET state='completed',secure_state='RECONCILED',financial_state='settled',settled_at_utc=UTC_TIMESTAMP(6),settlement_json=? WHERE order_id=?")
+      ->execute([json_encode($a,JSON_THROW_ON_ERROR),$id]);
+   return true;
+ }
  $q=$pdo->prepare('SELECT user_id FROM riders WHERE id=?');$q->execute([(int)$o['rider_id']]);$uid=(int)$q->fetchColumn();
- // Preserve the existing rider COD debt/earnings application and withdrawal policy.
+ // QR-paid or prepaid orders retain their existing cash-backed rider wallet
+ // earnings and separate Finance-approved personal cash reimbursement.
  ayooWalletInit($pdo,$uid);ayooWalletCreditRiderSettlement($pdo,(int)$o['rider_id'],$a['rider_earning_cents'],'order',$id);
  $funding=[($verifiedCod?'system:cod-receivable':'system:escrow')=>-($verifiedCod?(int)$o['final_total_cents']:$prepaidNet)];
  if($creditCents>0)$funding['system:customer-credit-receivable']=-$creditCents;

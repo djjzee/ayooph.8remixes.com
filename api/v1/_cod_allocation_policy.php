@@ -20,12 +20,40 @@ function ayooCodNetCollectedCents(int $customerCodCents,int $earningCents):int {
 function ayooCodNetExposure(PDO $pdo,string $service,int $id,mixed $fallback):string {
  $table=match($service){'order'=>'orders','pabili'=>'pabili_requests','pharmacy'=>'pharmacy_requests',default=>null};
  if($table===null||$id<1)return number_format(max(0,(int)round((float)$fallback*100))/100,2,'.','');
- $q=$pdo->prepare("SELECT total,rider_earning FROM {$table} WHERE id=?");$q->execute([$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
- // The fallback is the approved order-specific COD DUE, which can be
- // lower than the full order total when a verified GCash prepayment exists.
+ // Preserve legacy schema compatibility for COD pricing checks, including
+ // older tests that only expose total + rider_earning columns.
+ $q=$pdo->prepare("SELECT total,rider_earning FROM {$table} WHERE id=?");
+ $q->execute([$id]);$row=$q->fetch(PDO::FETCH_ASSOC)?:[];
+ // The fallback is the order-specific COD amount, which may be less than the
+ // customer's full total following an independently verified prepayment.
  $due=(int)round((float)$fallback*100);
  $earning=(int)round((float)($row['rider_earning']??0)*100);
- return number_format(ayooCodNetCollectedCents($due,$earning)/100,2,'.','');
+ $retailRetained=0;
+ if($service==='order'&&function_exists('ayooSpCashClaimRow')){
+   $q=$pdo->prepare("SELECT payment_method,fulfillment_mode FROM orders WHERE id=?");
+   $q->execute([$id]);$payment=$q->fetch(PDO::FETCH_ASSOC)?:[];
+   if(($payment['payment_method']??'')==='cod'
+      &&($payment['fulfillment_mode']??'')==='smart_pabili'){
+   // Never reduce a COD exposure merely on a rider's unverified declaration.
+   // The itemized receipt + pickup proof must already have completed purchase.
+   $q=$pdo->prepare("SELECT state,actual_cents FROM ayoo_sp_orders WHERE order_id=?");
+   $q->execute([$id]);$shop=$q->fetch(PDO::FETCH_ASSOC)?:[];
+   if(in_array((string)($shop['state']??''),['purchase_completed','completed'],true)){
+     $claim=ayooSpCashClaimRow($pdo,$id);
+     if($claim && $claim['status']!=='rejected'
+        &&(int)$claim['amount_cents']===(int)($shop['actual_cents']??-1)){
+       $retailRetained=(int)$claim['amount_cents'];
+     }
+   }
+   }
+ }
+ // Cash-to-cash: the rider already owns the purchased goods cost and physically
+ // keeps their delivery earning. Only AYOO net commission is remittable.
+ // Prepaid purchases/QR-funded stores keep the existing COD net calculation.
+ $net=$retailRetained>0
+   ? ayooSpCashCodSplit($due,$retailRetained,$earning)['ayoo_net_remittance_cents']
+   : ayooCodNetCollectedCents($due,$earning);
+ return number_format($net/100,2,'.','');
 }
 /** A group must fit as a whole; its individual obligations are still reserved atomically. */
 function ayooCodBookingAmount(PDO $pdo,array $booking):mixed {

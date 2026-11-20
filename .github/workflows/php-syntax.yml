@@ -126,6 +126,26 @@ jobs:
           fi
       - name: Test Rider Cash Advance static finance safety guards
         run: php tests/rider_cash_advance_guards_test.php
+      - name: Test cash-to-cash COD financial split and no double payout
+        run: php tests/smart_pabili_cash_cod_net_test.php
+      - name: Check deployed PHP blobs match approved source hashes
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, subprocess
+          script = pathlib.Path('deployment/deploy-rider-cash-advance.sh').read_text()
+          match = re.search(r'declare -A EXPECTED_NEW=\((.*?)\)\s*# Only reviewed', script, re.S)
+          if not match:
+              raise SystemExit('Missing reviewed PHP SHA manifest')
+          items = re.findall(r'\["([^"]+)"\]="([a-f0-9]{40})"', match.group(1))
+          if len(items) < 12:
+              raise SystemExit('Expected finance files missing from guarded deploy')
+          for path, expected in items:
+              actual = subprocess.check_output(['git','hash-object',path], text=True).strip()
+              if actual != expected:
+                  raise SystemExit(f'Hash mismatch: {path}: {actual} != {expected}')
+          print('Verified', len(items), 'guarded PHP source hashes')
+          PY
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files

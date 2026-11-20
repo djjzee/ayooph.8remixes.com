@@ -101,6 +101,10 @@ function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string 
         +ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);
     if ($o['purchase_authorized_total_cents']===null || $total>(int)$o['purchase_authorized_total_cents'])
         throw new RuntimeException('customer_approval_required: Prepare the final authorized cashier total before cash payment.');
+    // Do not let a COD rider spend cash that the customer's final total cannot
+    // reimburse together with their already promised delivery earning.
+    if($o['payment_method']==='cod')
+        ayooSpCashCodSplit($total,$amount,ayooSpCents($o['rider_earning']??'0'));
     $cap=max(10000,min(1000000,(int)ayooEnv('AYOO_RIDER_CASH_ADVANCE_MAX_CENTS','300000')));
     if ($amount>$cap) throw new RuntimeException('Cash advance exceeds the pilot single-purchase limit. Use QR or contact AYOO Finance.');
     $dailyCap=max($cap,(int)ayooEnv('AYOO_RIDER_CASH_ADVANCE_DAILY_CAP_CENTS','600000'));
@@ -135,6 +139,144 @@ function ayooSpCashPublicRow(array $r): array {
       'not_earnings'=>true,
       'simulated'=>(int)$r['livemode']===0,
     ];
+}
+
+/**
+ * Pure integer-centavo split for a personally-funded store and customer COD.
+ * No AYOO payout is owed for the retail or rider earnings already kept in cash.
+ */
+function ayooSpCashCodSplit(int $customerCod,int $retail,int $riderEarning):array {
+    if(min($customerCod,$retail,$riderEarning)<0||$retail+$riderEarning>$customerCod)
+        throw new InvalidArgumentException('Cash COD breakdown is unbalanced.');
+    return [
+        'customer_cod_cents'=>$customerCod,
+        'retail_retained_cents'=>$retail,
+        'rider_cash_earnings_cents'=>$riderEarning,
+        'ayoo_net_remittance_cents'=>$customerCod-$retail-$riderEarning
+    ];
+}
+
+/**
+ * Cash-to-cash settlement: physically collected customer COD covers the same
+ * rider-paid retail amount and cash-retained rider earning. There is NO external
+ * AYOO reimbursement or rider wallet credit. Only remaining AYOO net COD is due.
+ * This runs in the exact same transaction as the rider's COD RECEIVED action.
+ */
+function ayooSpCashApplyCodOffset(PDO $pdo,int $order,int $rider,int $actor,int $collectedCents):void {
+    if(!$pdo->inTransaction())throw new LogicException('Cash COD offset requires the delivery transaction.');
+    $cash=ayooSpCashClaimRow($pdo,$order,true);
+    if(!$cash)return; // QR/Float deliveries stay unchanged.
+    if((int)$cash['rider_id']!==$rider||$cash['status']==='rejected')
+        throw new RuntimeException('Cash advance claim is disputed or belongs to another rider.');
+    $reference='COD-RETAINED-'.$order;
+    if($cash['status']==='reimbursed'){
+        if((string)$cash['reimbursement_reference']===$reference)return;
+        throw new RuntimeException('The store advance has already been reimbursed externally. Contact Finance.');
+    }
+    if($cash['status']!=='declared')
+        throw new RuntimeException('Cash advance has an existing Finance settlement. Contact Finance.');
+    $q=$pdo->prepare("SELECT o.payment_method,o.fulfillment_mode,o.rider_earning,o.rider_id,
+        s.actual_cents,s.final_total_cents,s.state
+        FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id
+        WHERE o.id=? FOR UPDATE");
+    $q->execute([$order]);$o=$q->fetch(PDO::FETCH_ASSOC)?:[];
+    if(($o['payment_method']??'')!=='cod'||($o['fulfillment_mode']??'')!=='smart_pabili'
+       ||(int)($o['rider_id']??0)!==$rider)
+        throw new RuntimeException('Rider own-cash COD offset is only allowed for assigned Smart Pabili COD orders.');
+    $retail=(int)$cash['amount_cents'];
+    $final=(int)($o['final_total_cents']??0);
+    $riderEarning=ayooSpCents($o['rider_earning']??'0');
+    if(!in_array((string)($o['state']??''),['purchase_completed','completed'],true)
+       ||$retail!==(int)($o['actual_cents']??-1)||$final<1
+       ||$retail+$riderEarning>$final||$collectedCents!==$final)
+        throw new RuntimeException('Retail cost, earned cash, and exact customer COD must balance before a cash offset.');
+    if(!ayooSpV3HasProof($pdo,$order,'receipt')
+       ||!ayooSpV3HasProof($pdo,$order,'pickup_items')
+       ||!ayooSpV3HasProof($pdo,$order,'dropoff_package'))
+        throw new RuntimeException('Receipt and both package camera photos are required for cash COD recovery.');
+    $split=ayooSpCashCodSplit($final,$retail,$riderEarning);
+    $net=$split['ayoo_net_remittance_cents'];
+    $q=$pdo->prepare("SELECT state,approved_amount,outstanding_amount FROM ayoo_phase5_cod_obligations
+        WHERE service='order' AND service_id=? AND rider_id=? FOR UPDATE");
+    $q->execute([$order,$rider]);$ob=$q->fetch(PDO::FETCH_ASSOC)?:[];
+    if(($ob['state']??'')!=='collected'
+       ||ayooP5Money($ob['approved_amount']??0)!==$final
+       ||ayooP5Money($ob['outstanding_amount']??0)!==$net)
+        throw new RuntimeException('Rider COD obligation does not match the net AYOO commission.');
+    $pdo->prepare("UPDATE ayoo_sp_rider_cash_advances
+        SET status='reimbursed',reimbursed_at_utc=UTC_TIMESTAMP(6),
+            reimbursement_reference=?,reimbursement_note=?
+        WHERE id=? AND status='declared'")
+       ->execute([$reference,'Recovered personally from the customer COD cash; no AYOO payout and no rider wallet credit.',(int)$cash['id']]);
+    // This journal is an expense/contra-recovery MEMO: neither AYOO cash
+    // balance nor the rider's wallet is credited. Do not post cash-out.
+    ayooWalletPost($pdo,'sp:cash:cod-retained:'.$order,[
+       'system:sp_retail_expense'=>$retail,
+       'system:sp_customer_cod_retail_retained'=>-$retail
+    ],'Rider recovered personal store purchase from customer COD; external reimbursement not required');
+    ayooP5Audit($pdo,$rider,'cod.cash_purchase_offset',null,null,'rider',$actor,[
+       'order_id'=>$order,'retail_kept'=>ayooP5Php($retail),
+       'rider_earning_kept'=>ayooP5Php($riderEarning),
+       'ayoo_net_to_remit'=>ayooP5Php($net),'external_payout'=>false
+    ]);
+}
+
+/** Only confirmed net COD remittances unblock this cash-to-cash order settlement. */
+function ayooSpCashCodRemittanceReady(PDO $pdo,array $o):bool {
+    if(($o['payment_method']??'')!=='cod'||(int)($o['rider_id']??0)<1
+       ||($o['status']??'')!=='delivered'||empty($o['rider_cod_confirmed_at_utc']))return false;
+    $id=(int)($o['id']??0);$cash=ayooSpCashClaimRow($pdo,$id);
+    if(!$cash||$cash['status']!=='reimbursed'
+       ||(string)$cash['reimbursement_reference']!=='COD-RETAINED-'.$id)return false;
+    $retail=(int)$cash['amount_cents'];$final=(int)($o['final_total_cents']??0);
+    $earnings=ayooSpCents($o['rider_earning']??'0');
+    if($final<1||$retail!==(int)($o['actual_cents']??-1))return false;
+    try{$net=ayooSpCashCodSplit($final,$retail,$earnings)['ayoo_net_remittance_cents'];}
+    catch(InvalidArgumentException $e){return false;}
+    $q=$pdo->prepare("SELECT id,state,approved_amount,outstanding_amount FROM ayoo_phase5_cod_obligations
+        WHERE service='order' AND service_id=? AND rider_id=?");
+    $q->execute([$id,(int)$o['rider_id']]);$ob=$q->fetch(PDO::FETCH_ASSOC)?:[];
+    if(($ob['state']??'')!=='settled'
+       ||ayooP5Money($ob['outstanding_amount']??'0')!==0
+       ||ayooP5Money($ob['approved_amount']??'0')!==$final)return false;
+    $q=$pdo->prepare("SELECT COALESCE(SUM(a.allocated_amount),0)
+       FROM ayoo_phase5_cod_allocations a
+       JOIN ayoo_phase5_cod_remittances r ON r.id=a.remittance_id
+       WHERE a.obligation_id=? AND r.rider_id=? AND r.status='confirmed'");
+    $q->execute([(int)$ob['id'],(int)$o['rider_id']]);
+    return ayooP5Money($q->fetchColumn()?:'0')===$net;
+}
+
+/**
+ * After a gateway or manually verified COD remittance commits, reconcile only
+ * the cash-funded COD orders whose net obligations that receipt cleared.
+ * Never undo a verified remittance if an individual receipt is under review.
+ */
+function ayooSpCashAfterVerifiedCodRemittance(PDO $pdo,int $remittanceId):void {
+    if($remittanceId<1||$pdo->inTransaction()||!ayooSpCashReady($pdo))return;
+    try{
+        $q=$pdo->prepare("SELECT DISTINCT b.service_id
+            FROM ayoo_phase5_cod_allocations a
+            JOIN ayoo_phase5_cod_obligations b ON b.id=a.obligation_id
+            JOIN ayoo_phase5_cod_remittances r ON r.id=a.remittance_id
+            JOIN ayoo_sp_rider_cash_advances c ON c.order_id=b.service_id AND c.rider_id=b.rider_id
+            WHERE a.remittance_id=? AND b.service='order' AND r.status='confirmed'
+              AND c.livemode=? AND c.status='reimbursed'
+              AND c.reimbursement_reference=CONCAT('COD-RETAINED-',b.service_id)");
+        $q->execute([$remittanceId,ayooFinancialLivemode()]);
+        $ids=$q->fetchAll(PDO::FETCH_COLUMN);
+    }catch(Throwable $e){error_log('[AYOO cash COD remittance lookup] '.$e->getMessage());return;}
+    require_once __DIR__.'/_smart_pabili.php';
+    foreach($ids as $id){
+        try {
+            $pdo->beginTransaction();
+            if(ayooSpV3Order($pdo,(int)$id))ayooSpV3Settle($pdo,(int)$id);
+            $pdo->commit();
+        }catch(Throwable $e){
+            if($pdo->inTransaction())$pdo->rollBack();
+            error_log('[AYOO cash COD settlement order #'.(int)$id.'] '.$e->getMessage());
+        }
+    }
 }
 
 /** Admin Finance verifies photos/amount; another Finance actor records actual external payout. */
@@ -194,9 +336,9 @@ function ayooSpCashFinanceDecision(PDO $pdo,int $claimId,int $actor,string $deci
 
 /** Read-only per-rider advances; never include in withdrawable earnings. */
 function ayooSpCashFinanceSummary(PDO $pdo,int $rider):array {
-    $empty=['pending_cents'=>0,'approved_cents'=>0,'reimbursed_cents'=>0,'rows'=>[]];
+    $empty=['pending_cents'=>0,'approved_cents'=>0,'reimbursed_cents'=>0,'cod_offset_cents'=>0,'rows'=>[]];
     if (!ayooSpCashReady($pdo)) return $empty;
-    $q=$pdo->prepare("SELECT c.id,c.order_id,c.amount_cents,c.status,c.declared_at_utc,c.reimbursed_at_utc FROM ayoo_sp_rider_cash_advances c WHERE c.rider_id=? AND c.livemode=? ORDER BY c.id DESC LIMIT 25");
+    $q=$pdo->prepare("SELECT c.id,c.order_id,c.amount_cents,c.status,c.reimbursement_reference,c.declared_at_utc,c.reimbursed_at_utc FROM ayoo_sp_rider_cash_advances c WHERE c.rider_id=? AND c.livemode=? ORDER BY c.id DESC LIMIT 25");
     $q->execute([$rider,ayooFinancialLivemode()]);
     $rows=$q->fetchAll(PDO::FETCH_ASSOC);
     $q=$pdo->prepare("SELECT status,COALESCE(SUM(amount_cents),0) amount FROM ayoo_sp_rider_cash_advances WHERE rider_id=? AND livemode=? GROUP BY status");
@@ -207,9 +349,16 @@ function ayooSpCashFinanceSummary(PDO $pdo,int $rider):array {
         elseif ($r['status']==='approved') $empty['approved_cents']+=$amount;
         elseif ($r['status']==='reimbursed') $empty['reimbursed_cents']+=$amount;
     }
+    // COD-retained cash is not an AYOO reimbursement or outgoing bank transfer.
+    // Show it separately even if the rider has >25 historic advances.
+    $q=$pdo->prepare("SELECT COALESCE(SUM(amount_cents),0) FROM ayoo_sp_rider_cash_advances WHERE rider_id=? AND livemode=? AND status='reimbursed' AND reimbursement_reference LIKE 'COD-RETAINED-%'");
+    $q->execute([$rider,ayooFinancialLivemode()]);
+    $empty['cod_offset_cents']=(int)$q->fetchColumn();
+    $empty['reimbursed_cents']=max(0,$empty['reimbursed_cents']-$empty['cod_offset_cents']);
     $empty['rows']=array_map(static fn($r)=>[
         'id'=>(int)$r['id'],'order_id'=>(int)$r['order_id'],
-        'amount_cents'=>(int)$r['amount_cents'],'status'=>(string)$r['status'],
+        'amount_cents'=>(int)$r['amount_cents'],
+        'status'=>($r['status']==='reimbursed'&&str_starts_with((string)($r['reimbursement_reference']??''),'COD-RETAINED-'))?'cod_offset':(string)$r['status'],
         'declared_at_utc'=>(string)$r['declared_at_utc'],
         'reimbursed_at_utc'=>$r['reimbursed_at_utc']
     ],$rows);
