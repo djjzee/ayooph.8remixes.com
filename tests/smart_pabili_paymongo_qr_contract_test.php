@@ -41,7 +41,7 @@ qrContractReject(fn()=>ayooSpV3QrPrepareExecute([...$attempt,'status'=>'queued']
 qrContractReject(fn()=>ayooSpV3QrPrepareExecute($attempt,$qr,str_repeat('f',64)),'Recipient QR swap');
 qrContractReject(fn()=>ayooSpV3QrPrepareExecute($attempt,$qr,str_repeat('a',63)),'Missing verified fingerprint');
 qrContractReject(fn()=>ayooSpV3QrPrepareExecute([...$attempt,'reference_number'=>'WRONG'],$qr,$decoded['fingerprint']),'Unbound reference');
-qrContractReject(fn()=>ayooSpV3QrPrepareExecute($attempt,substr($qr,0,-1).'0',$decoded['fingerprint']),'Corrupt QR CRC');
+qrContractReject(fn()=>ayooSpV3QrPrepareExecute($attempt,substr($qr,0,-1).(substr($qr,-1)==='0'?'1':'0'),$decoded['fingerprint']),'Corrupt QR CRC');
 qrContractAssert(!ayooSpV3QrCreateAckIsPaymentProof(['data'=>['status'=>'succeeded']]),'Provider create acknowledgement never settles order');
 $paymentFile=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php');
 qrContractAssert(str_contains($paymentFile,'outgoing_provider_adapter_unverified'),'Existing live send remains disabled');
