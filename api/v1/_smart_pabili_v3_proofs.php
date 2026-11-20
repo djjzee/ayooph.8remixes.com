@@ -123,8 +123,10 @@ function ayooSpV3CustomerReconcile(PDO $pdo,array $o,int $final,bool $explicitAp
  if($delta>0){
    // Customer-owned funds may only be debited with an order-specific approved
    // payment change. Rider's cashier entry alone is NOT a payment authorization.
-   // External GCash/Maya/etc. customers pay the exact remainder at delivery.
-   if((string)$o['payment_method']!=='wallet')return;
+   // For all prepaid methods, any extra amount comes from AYOO Pay only
+   // after explicit customer approval and verified top-up coverage.
+   // Never silently convert an online-paid order to rider COD.
+   if(!in_array((string)$o['payment_method'],['wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp'],true))return;
    if(!$explicitApproval)return;
    $q=$pdo->prepare("SELECT proposal_json,decided_by FROM ayoo_sp_requests WHERE order_id=? AND kind='payment' AND status='approved' ORDER BY id DESC LIMIT 10");
    $q->execute([$id]);$approved=false;
