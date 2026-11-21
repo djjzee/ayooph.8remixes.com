@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# AYOO LIVE: safe 7-file patch for shopping-list availability and strict
-# merchant QR acceptance. Does NOT enable checkout, live QR outgoing, or SQL.
+# AYOO LIVE: backup-first eight-file rollup for Smart Pabili carts and
+# scan-any-genuine-merchant QR Ph. NEVER enables real outgoing money or SQL.
 set -Eeuo pipefail
 umask 077
 ROOT="$(pwd -P)"
@@ -38,15 +38,17 @@ declare -a FILES=(
  "api/v1/_smart_pabili_v3.php"
  "admin/smart_pabili_v3.php"
  "assets/pabili-catalog.js"
+ "api/v1/orders/purchase.php"
 )
 declare -A EXPECTED_OLD=(
- ["api/v1/_pabili_catalog.php"]="59c23d270902ce911e68429319ae69bd583fd547"
+ ["api/v1/_pabili_catalog.php"]="f14b19d0aa6ce21f4f3f4a4df5248d0525ee8d15"
  ["api/v1/_store_organizer_storefront.php"]="bf160d0aed9bab3c23718345fef8a94a437c2b63"
- ["api/v1/_smart_pabili_qrph.php"]="0172952e445dc53421e3b9064738517fdaf61672"
- ["api/v1/_smart_pabili_v3_payments.php"]="3c9d714e831fad800570f3512169da4ca015efe7"
+ ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
+ ["api/v1/_smart_pabili_v3_payments.php"]="e5b54415609faf327232035501392294eb8fd9c2"
  ["api/v1/_smart_pabili_v3.php"]="12c23d421767b0fafea1c54da3b57e4a0f551672"
  ["admin/smart_pabili_v3.php"]="7d330ad32889679e05708aa7ca3415df7033e1e7"
  ["assets/pabili-catalog.js"]="b4aeab07f7b91d6d2ca99682624f286aae96b657"
+ ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
 )
 declare -A EXPECTED_NEW=(
  ["api/v1/_pabili_catalog.php"]="654ca25d9baae62133030376f02494a1fc2a7461"
@@ -56,6 +58,14 @@ declare -A EXPECTED_NEW=(
  ["api/v1/_smart_pabili_v3.php"]="fdc650929d9fdc6c1d07b4b50df0c757c768e2a2"
  ["admin/smart_pabili_v3.php"]="60ac9f31b7d018a8fb33ed1a66301698502523a7"
  ["assets/pabili-catalog.js"]="22fea4759dd707b5ce8e3df3dc9b1bca80f8e6a1"
+ ["api/v1/orders/purchase.php"]="86e82694537899b0ab91733e369f2c1236a82cb7"
+)
+# Previously reviewed PRE-PR42 blobs that may still exist on Namecheap
+# after an unsuccessful automatic cPanel deployment. No wildcards allowed.
+declare -A APPROVED_PREVIOUS=(
+ ["api/v1/_pabili_catalog.php"]="59c23d270902ce911e68429319ae69bd583fd547"
+ ["api/v1/_smart_pabili_qrph.php"]="0172952e445dc53421e3b9064738517fdaf61672"
+ ["api/v1/_smart_pabili_v3_payments.php"]="3c9d714e831fad800570f3512169da4ca015efe7"
 )
 all_current=true
 # Fail closed before touching ANY live file, including on unexpected hotfixes.
@@ -66,7 +76,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$src")" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: source not reviewed: $rel"; exit 1; }
  if [[ "$rel" == *.php ]]; then php -l "$src" >/dev/null; fi
  sha="$(git hash-object "$dst")"
- [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" ]] || {
+ [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${APPROVED_PREVIOUS[$rel]:-}" ]] || {
   echo "ERROR: unknown production version for $rel ($sha); nothing changed"; exit 1;
  }
  [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
@@ -82,7 +92,7 @@ for rel in "${FILES[@]}"; do
  cp -p "$LIVE/$rel" "$BACKUP/$rel"
 done
 rollback() {
- echo "ERROR: partial update failed. Restoring all seven original files."
+ echo "ERROR: partial update failed. Restoring all eight original files."
  for rel in "${FILES[@]}"; do cp -p "$BACKUP/$rel" "$LIVE/$rel" || true; done
 }
 trap rollback ERR
@@ -97,7 +107,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$dst")" == "${EXPECTED_NEW[$rel]}" ]]
 done
 trap - ERR
-echo "SUCCESS: catalog cart selection separated from merchant QR funding, and QR recipients restricted to business merchants."
+echo "SUCCESS: Smart Pabili now recognizes QR Ph P2M and no longer requires per-merchant Finance QR registration."
 echo "LIVE checkout/provider/payment kill switches unchanged."
 echo "No database, COD, wallet, orders or payments changed."
 echo "Backup: $BACKUP"
