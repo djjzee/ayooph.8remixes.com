@@ -23,7 +23,7 @@ declare -A EXPECTED_NEW=(
   ["admin/database_switch.php"]="7369f7647a7f154493893382c24d36021f2a576d"
   ["admin/_sidebar.php"]="91b51ed714f4cef031193d68bac5df679ba09555"
   ["admin/transaction_control.php"]="6c7b6db436f55f2c79b3e4825af706f583c645a4"
-  ["admin/transaction_control_api.php"]="21ebaf9c7e6a2933e32f35141491e2da2e6f8a73"
+  ["admin/transaction_control_api.php"]="da7094c67d700e1ca008dab317f0f2cb30fa04a9"
   ["admin/integrations.php"]="e51982ea165ffb37f42df211c7b43ea43733f7e7"
   ["admin/assets/transaction-control.js"]="34f8ed9068297e99cd04578fb40579beb5b98b62"
 )
