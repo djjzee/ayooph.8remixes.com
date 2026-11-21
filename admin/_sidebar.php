@@ -26,6 +26,7 @@ function adminNavHelp(string $key): string {
         'apps' => 'Pamamahala ng AYOO Android app download links at APK files para sa Customer, Vendor at Rider.',
         'privacy' => 'Mga request ng user para sa privacy o account deletion. Dapat suriin bago iproseso.',
         'integrations' => 'Iisang page para sa PayMongo TEST/LIVE, Google sign-in, Maps, Firebase, API keys at app links. Master Admin at CEO lamang.',
+        'database_switch' => 'Buksan ang LIVE o hiwalay na TEST Admin. Hindi nito binabago ang ginagamit na MySQL database ng customer website.',
         'settings' => 'Mga patakaran ng AYOO tulad ng commissions, delivery fees, COD, payouts at iba pang system configuration.',
         'imageoptimizer' => 'Gumawa ng mas maliit na AVIF copies habang pinapanatili ang original JPG, PNG at WebP bilang fallback.',
         'staff' => 'Gumawa at mamahala ng AYOO admin at office staff accounts.',
@@ -117,8 +118,9 @@ $financeNavActive = in_array($section,['money','finance','wallet','payouts','rep
     adminHasPermission('settings.manage',$admin)?adminNavItem('imageoptimizer','Image Optimizer','IM','image_optimizer.php',$section==='imageoptimizer'):'',
     in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('model2test','Online Model 2 Test','M2','smart_pabili_test.php',$section==='model2test'):'',
     in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('integrations','APIs & Keys','API','integrations.php',$section==='integrations'):'',
+    ($admin['admin_level']??'')==='master'?adminNavItem('database_switch','Switch Database','DB','database_switch.php',$section==='database_switch'):'',
     ($admin['admin_level']??'')==='master'?adminNavItem('transactioncontrol','Sandbox / Live','TC','transaction_control.php',$section==='transactioncontrol'):'',
-],in_array($section,['serviceareas','apps','privacy','settings','imageoptimizer','integrations','model2test'],true))?>
+],in_array($section,['serviceareas','apps','privacy','settings','imageoptimizer','integrations','model2test','database_switch','transactioncontrol'],true))?>
 <?=adminNavGroup('administration','ADMIN & SECURITY',[
     $rbacReady?navLinkIf($admin,'staff.view','staff','Staff Accounts','SA',$section):'',
     $rbacReady?navLinkIf($admin,'roles.view','roles','Roles & Permissions','RB',$section):'',
