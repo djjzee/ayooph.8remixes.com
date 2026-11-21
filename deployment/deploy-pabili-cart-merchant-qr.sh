@@ -12,6 +12,24 @@ for dir in "$LIVE/api/v1" "$LIVE/admin" "$LIVE/assets"; do
 done
 command -v php >/dev/null
 command -v git >/dev/null
+# These backend modules are required by the reviewed V3 code but are NOT
+# touched by this patch. Fail before copying any file if an older cPanel
+# deployment never installed the dependency.
+declare -a REQUIRED_LIVE=(
+ "api/v1/_smart_pabili_prepaid_adjustment.php"
+ "api/v1/_smart_pabili_rider_cash.php"
+ "api/v1/_smart_pabili_v3_orders.php"
+ "api/v1/_smart_pabili_v3_proofs.php"
+)
+for rel in "${REQUIRED_LIVE[@]}"; do
+ dep="$LIVE/$rel"
+ [[ -f "$dep" && ! -L "$dep" ]] || {
+   echo "ERROR: required LIVE dependency missing: $rel; no files changed"; exit 1;
+ }
+ php -l "$dep" >/dev/null || {
+   echo "ERROR: LIVE dependency syntax invalid: $rel; no files changed"; exit 1;
+ }
+done
 declare -a FILES=(
  "api/v1/_pabili_catalog.php"
  "api/v1/_store_organizer_storefront.php"
