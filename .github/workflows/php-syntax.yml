@@ -146,6 +146,8 @@ jobs:
         run: php tests/live_first_database_navigation_policy_test.php
       - name: Test Namecheap Admin Switch Database deployment safety
         run: bash tests/cpanel_admin_navigator_deploy_test.sh
+      - name: Test approved historical Rider PHP file SHA preflight
+        run: python3 tests/cpanel_rider_deploy_hash_history_test.py
       - name: Check deployed PHP blobs match approved source hashes
         shell: bash
         run: |

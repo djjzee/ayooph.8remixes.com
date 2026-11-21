@@ -62,24 +62,21 @@ declare -A EXPECTED_NEW=(
   ["admin/actions.php"]="821851104ce693b814814e384e44db2e86695054"
 )
 # Only reviewed live file hashes are accepted before ANY deployment.
+# All historically reviewed live blobs are retained for each file.
+# A Bash associative array with duplicate keys silently overwrote earlier
+# approved hashes (including rider/orders/status.php SHA 897b4b...).
+# Keep an exact whole-token whitelist; do not relax source SHA verification.
 declare -A PREVIOUS_REVIEWED=(
-  ["api/v1/_smart_pabili_v3_payments.php"]="28af21565d53dbe5a2b48545e6aadb9a219f84d5"
-  ["api/v1/_smart_pabili_v3_proofs.php"]="7d59364c9aa7028ef0945f6a057ba75446b5ac4a"
-  ["api/v1/_smart_pabili_v3_proofs.php"]="630ef63b7e5ebe2a5931ed560966542c0cad5460"
-  ["api/v1/rider/orders/status.php"]="897b4b93931017ad5b3cf0e1eb00593b4b4f42fb"
+  ["api/v1/_smart_pabili_v3_payments.php"]="28af21565d53dbe5a2b48545e6aadb9a219f84d5 0a4adff602cf7b1b4a9e4de21f2c627285a4c42b"
+  ["api/v1/_smart_pabili_v3_proofs.php"]="7d59364c9aa7028ef0945f6a057ba75446b5ac4a 630ef63b7e5ebe2a5931ed560966542c0cad5460 2dbb3d887e1544ca82f6fc8e22f5ded9560abea5"
+  ["api/v1/rider/orders/status.php"]="897b4b93931017ad5b3cf0e1eb00593b4b4f42fb 200dbee48c1e7653ed9ade09735d6e0a5e9a8ade"
   ["api/v1/rider/finance/index.php"]="3568dce63f6a7a8108956b0d0eca8e20dd56b5c8"
   ["api/v1/_smart_pabili_v3_orders.php"]="95d1bbf0a0eb0b3c086c761581f44997e368c93a"
-  ["api/v1/_smart_pabili_v3.php"]="8283179cc2057dbe78724dc848eb04065d28d7e1"
-  ["api/v1/_smart_pabili_v3.php"]="556e8b7794d515d5f9c8b7c45df1d0fd7faf2ebe"
+  ["api/v1/_smart_pabili_v3.php"]="8283179cc2057dbe78724dc848eb04065d28d7e1 556e8b7794d515d5f9c8b7c45df1d0fd7faf2ebe"
   ["api/v1/orders/purchase.php"]="9705fb48537b802b6a3a1c83d8290e65f52e1d29"
-
-  ["api/v1/_smart_pabili_v3_payments.php"]="0a4adff602cf7b1b4a9e4de21f2c627285a4c42b"
-
   ["api/v1/_smart_pabili_rider_cash.php"]="559d32834cb68809dfeb6695199fa4ffb5cb5473"
-  ["api/v1/_smart_pabili_v3_proofs.php"]="2dbb3d887e1544ca82f6fc8e22f5ded9560abea5"
   ["admin/smart_pabili_v3.php"]="e1e0c888f5117bb7cdbeed11ff42d7ca0fcdfe14"
   ["api/v1/_cod_allocation_policy.php"]="3462dcbf6cdbe1c6adc9a04c2f68373723d9e24d"
-  ["api/v1/rider/orders/status.php"]="200dbee48c1e7653ed9ade09735d6e0a5e9a8ade"
   ["api/v1/_smart_pabili_cod_readiness.php"]="7810f229edcf9150c2f2f29eaa0aac60d52cc441"
   ["admin/actions.php"]="79d2a13fc23c4c2bfd73198f8061d0054451f6f9"
 )
@@ -98,7 +95,7 @@ for rel in "${FILES[@]}"; do
     [[ -f "$dst" ]] || { echo "ERROR: unexpected live destination type: $rel"; exit 1; }
     EXISTS["$rel"]=1
     LIVE_HASH["$rel"]="$(git hash-object "$dst")"
-    [[ "${LIVE_HASH[$rel]}" == "${EXPECTED_OLD[$rel]}" || "${LIVE_HASH[$rel]}" == "${EXPECTED_NEW[$rel]}" || ( -n "${PREVIOUS_REVIEWED[$rel]:-}" && "${LIVE_HASH[$rel]}" == "${PREVIOUS_REVIEWED[$rel]}" ) || ( -n "${LEGACY_REVIEWED[$rel]:-}" && "${LIVE_HASH[$rel]}" == "${LEGACY_REVIEWED[$rel]}" ) ]] || {
+    [[ "${LIVE_HASH[$rel]}" == "${EXPECTED_OLD[$rel]}" || "${LIVE_HASH[$rel]}" == "${EXPECTED_NEW[$rel]}" || ( -n "${PREVIOUS_REVIEWED[$rel]:-}" && " ${PREVIOUS_REVIEWED[$rel]} " == *" ${LIVE_HASH[$rel]} "* ) || ( -n "${LEGACY_REVIEWED[$rel]:-}" && "${LIVE_HASH[$rel]}" == "${LEGACY_REVIEWED[$rel]}" ) ]] || {
       echo "ERROR: live $rel differs from approved baseline; no files deployed. Live SHA: ${LIVE_HASH[$rel]}"; exit 1;
     }
   else
