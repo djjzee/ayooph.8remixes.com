@@ -61,6 +61,7 @@ declare -A EXPECTED_NEW=(
   ["api/v1/_smart_pabili_cod_readiness.php"]="95bcf602ee413915f8dbb14c77a51665b1ecd649"
   ["admin/actions.php"]="821851104ce693b814814e384e44db2e86695054"
 )
+# Only reviewed live file hashes are accepted before ANY deployment.
 # All historically reviewed live blobs are retained for each file.
 # A Bash associative array with duplicate keys silently overwrote earlier
 # approved hashes (including rider/orders/status.php SHA 897b4b...).
