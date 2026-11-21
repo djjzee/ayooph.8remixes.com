@@ -29,6 +29,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
   }elseif($action==='payment_mode'){
    if(($admin['admin_level']??'')!=='master')throw new RuntimeException('Only the Master Admin can change TEST/LIVE payment acceptance.');
    $mode=(string)($_POST['payment_mode']??'');if(!in_array($mode,['test','live'],true)||($_POST['risk_ack']??'')!=='1')throw new RuntimeException('Confirm the selected payment acceptance mode.');
+   if($mode==='test'&&ayooEnv('AYOO_PRODUCTION_LOCK','0')==='1')throw new RuntimeException('Production LIVE-only lock prevents switching back to TEST. Use the separate staging website when available.');
    if($mode==='live'){foreach(['PAYMONGO_LIVE_PUBLIC_KEY','PAYMONGO_LIVE_SECRET_KEY','PAYMONGO_LIVE_WEBHOOK_SECRET'] as $key)if($values[$key]==='')throw new RuntimeException('Configure all LIVE payment acceptance keys first.');ayooIntegrationValidate(array_intersect_key($values,array_flip(['PAYMONGO_LIVE_PUBLIC_KEY','PAYMONGO_LIVE_SECRET_KEY'])), $values);}
    ayooPaymentWriteMode($mode,(string)$admin['email']);adminAudit($pdo,$actor,'integrations.payment_mode','integration',0,['mode'=>$mode]);$notice='Payment acceptance mode saved. Model 2 outgoing payment locks are unchanged.';
   }elseif($action==='save'||$action==='import_existing'){

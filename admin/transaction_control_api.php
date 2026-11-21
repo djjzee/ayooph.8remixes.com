@@ -426,6 +426,8 @@ try{
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST')throw new RuntimeException('POST required.');
     $input=json_decode((string)file_get_contents('php://input'),true);if(!is_array($input))$input=$_POST;$_POST['csrf']=(string)($input['csrf']??'');verifyCsrf();$action=(string)($input['action']??'status');
     if($action==='sandbox_fund_set'){
+        if(ayooEnv('AYOO_PRODUCTION_LOCK','0')==='1')
+            throw new RuntimeException('Production is LIVE-only. Sandbox fund changes are disabled on this server.');
         // Master Admin, CSRF, Admin password and TEST-only mode are mandatory.
         if(ayooFinancialLivemode()!==0 || !ayooPaymentIsTest())
             throw new RuntimeException('Switch to Sandbox Mode before setting virtual funds.');
@@ -463,6 +465,8 @@ try{
     if($action==='mode'){
         tcPassword($pdo,$admin,(string)($input['password']??''));$mode=(string)($input['mode']??'');$phrase=(string)($input['confirmation']??'');
         if(!in_array($mode,['test','live'],true))throw new RuntimeException('Invalid payment mode.');
+        if($mode==='test' && ayooEnv('AYOO_PRODUCTION_LOCK','0')==='1')
+            throw new RuntimeException('Production LIVE-only lock is enabled. Open the future separate TEST website instead.');
         if($phrase!==($mode==='live'?'ENABLE LIVE':'ENABLE TEST'))throw new RuntimeException('Type the exact confirmation phrase.');
         if($mode==='live'){foreach(['PAYMONGO_LIVE_PUBLIC_KEY'=>'pk_live_','PAYMONGO_LIVE_SECRET_KEY'=>'sk_live_','PAYMONGO_LIVE_WEBHOOK_SECRET'=>''] as $key=>$prefix){$value=ayooEnv($key);if($value===''||($prefix!==''&&!str_starts_with($value,$prefix)))throw new RuntimeException('Complete and verify all LIVE PayMongo credentials first.');}}
         $busy=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_transaction_reset_jobs WHERE status IN ('queued','running')")->fetchColumn();
@@ -471,6 +475,8 @@ try{
         ayooPaymentWriteMode($mode,(string)$admin['email']);tcAudit($pdo,$admin,str_repeat('0',32),'mode','payment_mode_changed',['from'=>$current?'live':'test','to'=>$mode]);adminAudit($pdo,(int)$admin['id'],'transactions.payment_mode','system',0,['mode'=>$mode]);tcJson(['success'=>true,'mode'=>$mode,'message'=>'Payment mode changed to '.strtoupper($mode).'.']);
     }
     if($action==='start'){
+        if(ayooEnv('AYOO_PRODUCTION_LOCK','0')==='1')
+            throw new RuntimeException('Production LIVE-only lock prevents financial sandbox resets.');
         tcPassword($pdo,$admin,(string)($input['password']??''));$operation=(string)($input['operation']??'');$expected='DELETE TEST TRANSACTIONS';
         if($operation!=='test'||!hash_equals($expected,(string)($input['confirmation']??'')))throw new RuntimeException('TEST transaction reset confirmation is invalid.');
         $busy=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_transaction_reset_jobs WHERE status IN ('queued','running')")->fetchColumn();if($busy)throw new RuntimeException('Another transaction reset is already running.');
