@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 /** Standalone strict QR Ph parser; never submits funds or trusts display names. */
+/**
+ * Source-of-truth business-recipient policy for NEW company-funded store QR.
+ * Brand logos and display names alone are not proof of a merchant account.
+ * A recipient must ALSO match the specific Finance-approved store fingerprint.
+ */
+function ayooSpV3MerchantQrKindAllowed(string $kind):bool {
+ return in_array($kind,['merchant_qr','business_gcash'],true);
+}
+
 function ayooSpV3QrAmountCents(string $amount):int {
  if(!preg_match('/^(\\d{1,8})(?:\\.(\\d{1,2}))?$/D',$amount,$m))
    throw new RuntimeException('qr_invalid_amount: QR Ph amount must have at most two decimals.');
