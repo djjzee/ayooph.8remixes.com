@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/_stage2.php';
+require_once __DIR__.'/_sidebar.php';
 require_once dirname(__DIR__).'/api/v1/_smart_pabili_shopping.php';
 // Legacy operational Admin module was never shipped. Its finance functions
 // are not reconstructed here; verified V3 operations live in smart_pabili_v3.php.
@@ -60,19 +61,150 @@ try {
  error_log('[AYOO Admin Smart Pabili] Stock report read failed: '.$e->getMessage());
  $readWarnings[]='Stock observations could not be loaded. No catalog or order changes were made.';
 }
-?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shop &amp; Deliver · AYOO</title><link rel="stylesheet" href="assets/admin.css?v=27"></head><body><main class="verification-shell"><a class="btn ghost" href="index.php?section=vendors">Back to Vendors</a><h1>Smart Pabili operations</h1><a class="btn primary" href="smart_pabili_v3.php">Secure V3 Command Center</a><p>Purchase advances, customer payments, returns and delivery earnings are reconciled separately. Changes apply to the active payment mode.</p><?php if($error):?><p role="alert"><?=e($error)?></p><?php endif;?>
-<?php foreach($readWarnings as $warning):?><p role="alert"><?=e($warning)?></p><?php endforeach;?>
-<section class="panel"><h2>Operational purchase finance</h2>
-<p>Verified advances, merchant QR attempts, COD returns, and financial reconciliation are managed in the Secure V3 Command Center. Legacy unverified transfer actions on this page are unavailable.</p>
-<a class="btn primary" href="smart_pabili_v3.php">Open Secure V3 Command Center</a>
-</section>
-<?php
-try { adminSpV2Panel($pdo); }
-catch(PDOException $e) {
- error_log('[AYOO Admin Smart Pabili] V2 panel read failed: '.$e->getMessage());
- echo '<section class="panel"><h2>Purchase Float</h2><p>Finance panel data is unavailable. Check installed schema migrations and server logs. No balances were changed.</p></section>';
-}
-?>
-<?php if(ayooSpTestEnabled($pdo)):?><section class="panel"><h2>TEST rider capacity</h2><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="capacity"><label>Rider ID <input type="number" name="rider_id" min="1" required></label><label>TEST purchase limit (₱) <input type="number" name="amount" min="0" max="1000000" step="0.01" required></label><button class="btn primary">Save TEST capacity</button></form></section><?php endif;?>
-<section class="panel"><h2>Shopping orders and exceptions</h2><div style="overflow:auto"><table><thead><tr><th>Order / Store</th><th>State</th><th>Funding</th><th>TEST actions</th></tr></thead><tbody><?php foreach($orders as $o):?><tr><td><?=e($o['order_no'].' / '.$o['business_name'])?></td><td><?=e($o['state'])?> / <?=e($o['status'])?></td><td><?=e($o['funding_state'])?> · ₱<?=number_format((int)$o['authorized_cents']/100,2)?></td><td><?php if(!empty($o['receipt_sha256'])):?><a class="btn ghost" href="smart_pabili_receipt.php?order_id=<?=(int)$o['id']?>" target="_blank" rel="noopener">Review receipt</a><?php endif;?><?php if(ayooSpTestEnabled($pdo)):?><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="order_id" value="<?=(int)$o['id']?>"><input type="number" name="amount" min="0" step="0.01" placeholder="TEST budget"><button class="btn ghost" name="action" value="fund">Authorize TEST budget</button><button class="btn danger" name="action" value="cancel" onclick="return confirm('Cancel this TEST order before purchase?');">Controlled cancellation</button></form><?php endif;?></td></tr><?php endforeach;?></tbody></table></div></section>
-<section class="panel"><h2>Frequently unavailable products</h2><p>Reports are observations. Availability changes require Admin review in the same existing Vendor Portal.</p><table><thead><tr><th>Store / Product</th><th>Reports / Orders / Riders</th><th>Latest</th><th>Catalog</th></tr></thead><tbody><?php foreach($stock as $s):?><tr><td><?=e($s['business_name'].' / '.($s['name']??'Historical product'))?></td><td><?=(int)$s['report_count']?> / <?=(int)$s['affected_orders']?> / <?=(int)$s['reporting_riders']?></td><td><?=e($s['last_report'])?> UTC</td><td><form method="post" action="vendor_store_access.php"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="vendor_id" value="<?=(int)$s['vendor_id']?>"><button class="btn ghost">Manage Store</button></form></td></tr><?php endforeach;?></tbody></table></section></main></body></html>
+?><!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Smart Pabili Operations · AYOO Admin</title>
+ <link rel="stylesheet" href="assets/admin.css?v=28">
+ <link rel="stylesheet" href="assets/smart-pabili-admin.css?v=1">
+</head>
+<body class="sp-admin-page">
+<div class="app-shell">
+ <?=adminSidebar($admin,'pabili',[],adminRbacReady($pdo))?>
+ <div class="sidebar-scrim" data-menu-close></div>
+ <main class="main ayoo-main sp-main">
+  <header class="topbar ayoo-topbar sp-topbar">
+   <button class="menu-btn" type="button" data-menu aria-label="Open Admin navigation">☰</button>
+   <div class="topbar-title">
+    <span class="top-kicker">AYOO OPERATIONS / SHOP &amp; DELIVER</span>
+    <h1>Smart Pabili</h1>
+    <p>Review shopping orders, product exceptions and verified purchase finance.</p>
+   </div>
+   <div class="sp-header-actions">
+    <a class="btn ghost" href="index.php?section=pabili">Pabili Orders</a>
+    <a class="btn primary" href="smart_pabili_v3.php">Secure Finance</a>
+   </div>
+  </header>
+
+  <?php if($error):?><div class="sp-message sp-message-error" role="alert"><?=e($error)?></div><?php endif;?>
+  <?php foreach($readWarnings as $warning):?>
+  <div class="sp-message sp-message-warning" role="alert"><?=e($warning)?></div>
+  <?php endforeach;?>
+
+  <section class="sp-summary-grid" aria-label="Smart Pabili overview">
+   <div class="sp-summary-card"><span class="sp-summary-icon">🛍️</span><div><small>Recent shopping orders</small><strong><?=number_format(count($orders))?></strong><p>Latest 100 records in the active financial environment</p></div></div>
+   <div class="sp-summary-card"><span class="sp-summary-icon">📦</span><div><small>Product exception reports</small><strong><?=number_format(count($stock))?></strong><p>Top reported store-and-product combinations</p></div></div>
+   <div class="sp-summary-card"><span class="sp-summary-icon">🔐</span><div><small>Payment protection</small><strong>Verified finance</strong><p>Provider transfers and reconciliation stay in Secure V3</p></div></div>
+  </section>
+
+  <section class="panel sp-intro-panel">
+   <div class="sp-intro-copy">
+    <span class="sp-eyebrow">FINANCE &amp; OPERATIONS</span>
+    <h2>Controlled purchasing and settlement</h2>
+    <p>Purchase advances, merchant QR attempts, COD returns and rider earnings require independent reconciliation. Legacy unverified transfers cannot be executed on this page.</p>
+   </div>
+   <div class="sp-intro-links">
+    <a class="btn primary" href="smart_pabili_v3.php">Open Secure V3 Command Center</a>
+    <a class="btn ghost" href="money_management.php">Finance &amp; Operations</a>
+   </div>
+  </section>
+
+  <div class="sp-section-heading">
+   <div><span class="sp-eyebrow">MANAGEMENT TOOLS</span><h2>Pricing, purchase float &amp; reconciliation</h2></div>
+   <p>Existing secured controls, organized for desktop and mobile.</p>
+  </div>
+  <div class="sp-module-grid">
+   <?php
+   try { adminSpV2Panel($pdo); }
+   catch(PDOException $e) {
+    error_log('[AYOO Admin Smart Pabili] V2 panel read failed: '.$e->getMessage());
+    echo '<section class="panel"><h2>Purchase Float</h2><p>Finance panel data is unavailable. Check installed schema migrations and server logs. No balances were changed.</p></section>';
+   }
+   ?>
+  </div>
+
+  <?php if(ayooSpTestEnabled($pdo)):?>
+   <section class="panel sp-data-panel">
+    <div class="sp-panel-header"><div><span class="sp-eyebrow">ISOLATED DEVELOPMENT ONLY</span><h2>TEST rider capacity</h2></div></div>
+    <form class="sp-inline-form" method="post">
+     <input type="hidden" name="csrf" value="<?=e(csrfToken())?>">
+     <input type="hidden" name="action" value="capacity">
+     <label>Rider ID<input type="number" name="rider_id" min="1" required></label>
+     <label>TEST purchase limit (₱)<input type="number" name="amount" min="0" max="1000000" step="0.01" required></label>
+     <button class="btn primary">Save TEST capacity</button>
+    </form>
+   </section>
+  <?php endif;?>
+
+  <section class="panel sp-data-panel" id="shopping-orders">
+   <div class="sp-panel-header">
+    <div><span class="sp-eyebrow">OPERATIONS MONITOR</span><h2>Shopping orders &amp; exceptions</h2><p>Recent order states and the recorded purchase funding status.</p></div>
+    <span class="sp-count"><?=number_format(count($orders))?> records</span>
+   </div>
+   <div class="sp-table-scroll" role="region" aria-label="Shopping orders table" tabindex="0">
+    <table class="sp-table">
+     <thead><tr><th>Order / Store</th><th>Shopping status</th><th>Purchase funding</th><th>Actions</th></tr></thead>
+     <tbody>
+     <?php foreach($orders as $o):?>
+      <tr>
+       <td><strong><?=e((string)$o['order_no'])?></strong><small><?=e((string)$o['business_name'])?></small></td>
+       <td><span class="sp-status"><?=e((string)$o['state'])?></span><small><?=e((string)$o['status'])?></small></td>
+       <td><strong>₱<?=number_format((int)$o['authorized_cents']/100,2)?></strong><small><?=e((string)$o['funding_state'])?></small></td>
+       <td>
+        <div class="sp-actions">
+         <?php if(!empty($o['receipt_sha256'])):?>
+         <a class="btn ghost" href="smart_pabili_receipt.php?order_id=<?=(int)$o['id']?>" target="_blank" rel="noopener">Review receipt</a>
+         <?php endif;?>
+         <?php if(ayooSpTestEnabled($pdo)):?>
+         <form method="post" class="sp-test-row-form">
+          <input type="hidden" name="csrf" value="<?=e(csrfToken())?>">
+          <input type="hidden" name="order_id" value="<?=(int)$o['id']?>">
+          <input type="number" name="amount" min="0" step="0.01" aria-label="TEST budget" placeholder="TEST budget">
+          <button class="btn ghost" name="action" value="fund">Authorize TEST budget</button>
+          <button class="btn danger" name="action" value="cancel" onclick="return confirm('Cancel this TEST order before purchase?');">Controlled cancellation</button>
+         </form>
+         <?php endif;?>
+         <?php if(empty($o['receipt_sha256'])&&!ayooSpTestEnabled($pdo)):?><span class="sp-muted">View in Secure Finance</span><?php endif;?>
+        </div>
+       </td>
+      </tr>
+     <?php endforeach;?>
+     <?php if(!$orders):?><tr><td colspan="4" class="sp-empty">No shopping orders to display for the active financial environment.</td></tr><?php endif;?>
+     </tbody>
+    </table>
+   </div>
+  </section>
+
+  <section class="panel sp-data-panel" id="product-exceptions">
+   <div class="sp-panel-header">
+    <div><span class="sp-eyebrow">CATALOG QUALITY</span><h2>Frequently unavailable products</h2><p>Rider reports are observations. Changes to availability still require Admin review in the Vendor Portal.</p></div>
+    <span class="sp-count"><?=number_format(count($stock))?> reports</span>
+   </div>
+   <div class="sp-table-scroll" role="region" aria-label="Product exceptions table" tabindex="0">
+    <table class="sp-table">
+     <thead><tr><th>Store / Product</th><th>Reports / Orders / Riders</th><th>Last reported</th><th>Catalog</th></tr></thead>
+     <tbody>
+      <?php foreach($stock as $s):?>
+       <tr>
+        <td><strong><?=e((string)$s['business_name'])?></strong><small><?=e((string)($s['name']??'Historical product'))?></small></td>
+        <td><span class="sp-data-number"><?=(int)$s['report_count']?></span> / <?=(int)$s['affected_orders']?> / <?=(int)$s['reporting_riders']?></td>
+        <td><?=e((string)$s['last_report'])?> <small>UTC</small></td>
+        <td><form method="post" action="vendor_store_access.php">
+          <input type="hidden" name="csrf" value="<?=e(csrfToken())?>">
+          <input type="hidden" name="vendor_id" value="<?=(int)$s['vendor_id']?>">
+          <button class="btn ghost">Manage Store</button>
+        </form></td>
+       </tr>
+      <?php endforeach;?>
+      <?php if(!$stock):?><tr><td colspan="4" class="sp-empty">No unavailable-product reports to display.</td></tr><?php endif;?>
+     </tbody>
+    </table>
+   </div>
+  </section>
+ </main>
+</div>
+<script src="assets/admin.js?v=24" defer></script>
+</body>
+</html>
