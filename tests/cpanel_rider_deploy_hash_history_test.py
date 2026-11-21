@@ -18,9 +18,25 @@ new = values("EXPECTED_NEW")
 old = values("EXPECTED_OLD")
 prev = values("PREVIOUS_REVIEWED")
 assert len(new) == 15 and set(new) == set(old), "Source deployment scope must remain unchanged"
+# The Rider cash-advance script is a historical, fixed-SHA installer. Four
+# of its inputs now have an independently reviewed QR/merchant-only update.
+# The old installer must NEVER silently accept those new files; deployment
+# of the new release uses its own separately SHA-pinned seven-file script.
+superseded = {
+    "api/v1/_smart_pabili_qrph.php": "dde6e548e71665d74f85d2806328ac6a82b1438b",
+    "api/v1/_smart_pabili_v3.php": "fdc650929d9fdc6c1d07b4b50df0c757c768e2a2",
+    "api/v1/_smart_pabili_v3_payments.php": "2d87fcfbb520ea47160651f28cb6a8120983519f",
+    "admin/smart_pabili_v3.php": "60ac9f31b7d018a8fb33ed1a66301698502523a7",
+}
+modern = Path("deployment/deploy-pabili-cart-merchant-qr.sh").read_text()
 for path, sha in new.items():
     actual = subprocess.check_output(["git", "hash-object", path], text=True).strip()
-    assert actual == sha, f"Unreviewed live source for {path}: {actual}"
+    if path in superseded:
+        assert actual == superseded[path], f"Unreviewed superseding merchant QR version for {path}: {actual}"
+        assert f'["{path}"]="{sha}"' in modern, f"Historic baseline not accepted by newer scoped installer: {path}"
+        assert f'["{path}"]="{actual}"' in modern, f"New rollout source not SHA-pinned: {path}"
+    else:
+        assert actual == sha, f"Unreviewed original source for {path}: {actual}"
 
 for path, value in prev.items():
     tokens = value.split()
