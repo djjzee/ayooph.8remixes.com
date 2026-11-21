@@ -23,10 +23,11 @@ assert len(new) == 15 and set(new) == set(old), "Source deployment scope must re
 # The old installer must NEVER silently accept those new files; deployment
 # of the new release uses its own separately SHA-pinned seven-file script.
 superseded = {
-    "api/v1/_smart_pabili_qrph.php": "dde6e548e71665d74f85d2806328ac6a82b1438b",
+    "api/v1/_smart_pabili_qrph.php": "f4d4e5cba4e052e02e43f5e03c90313337f4fd57",
     "api/v1/_smart_pabili_v3.php": "fdc650929d9fdc6c1d07b4b50df0c757c768e2a2",
-    "api/v1/_smart_pabili_v3_payments.php": "2d87fcfbb520ea47160651f28cb6a8120983519f",
+    "api/v1/_smart_pabili_v3_payments.php": "e5b54415609faf327232035501392294eb8fd9c2",
     "admin/smart_pabili_v3.php": "60ac9f31b7d018a8fb33ed1a66301698502523a7",
+    "api/v1/orders/purchase.php": "86e82694537899b0ab91733e369f2c1236a82cb7",
 }
 modern = Path("deployment/deploy-pabili-cart-merchant-qr.sh").read_text()
 for path, sha in new.items():

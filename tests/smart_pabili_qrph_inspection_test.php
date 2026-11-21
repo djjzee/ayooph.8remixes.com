@@ -13,8 +13,8 @@ function qrTag(string $tag,string $v):string {
     if(strlen($v)>99)throw new InvalidArgumentException('Test QR field too long');
     return $tag.str_pad((string)strlen($v),2,'0',STR_PAD_LEFT).$v;
 }
-function fakeQr(string $account,bool $dynamic=false,string $display='TEST STORE',string $amount='193.00'):string {
-    $merchantAccount=qrTag('00','ph.ayoo.test-bank').qrTag('01',$account);
+function fakeQr(string $account,bool $dynamic=false,string $display='TEST STORE',string $amount='193.00',string $gui='ph.ayoo.test-bank'):string {
+    $merchantAccount=qrTag('00',$gui).qrTag('01',$account);
     $body=qrTag('00','01').qrTag('01',$dynamic?'12':'11')
         .qrTag('26',$merchantAccount).qrTag('52','5311')
         .qrTag('53','608');
@@ -35,6 +35,11 @@ verifyQr($b['dynamic']&&$b['amount_cents']===19300,'Dynamic QR Ph preserves exac
 verifyQr(hash_equals($a['fingerprint'],$b['fingerprint']),'Dynamic vs static and display name cannot change verified account fingerprint');
 verifyQr(!hash_equals($a['fingerprint'],$c['fingerprint']),'Different recipient account has different fingerprint');
 verifyQr($a['provider_identity_verified']===false,'QR embedded account name is not considered provider verified');
+$merchant=ayooSpV3Qr(fakeQr('p2m-123',false,'EXAMPLE STORE','193.00','ph.ppmi.p2m'));
+$personal=ayooSpV3Qr(fakeQr('p2p-123',false,'EXAMPLE PERSON','193.00','ph.ppmi.p2p'));
+verifyQr($merchant['merchant_p2m_candidate']===true,'Interoperable QR Ph P2M can be scanned without enrolling each business QR');
+verifyQr($personal['merchant_p2m_candidate']===false,'QR Ph P2P is not a merchant QR even with valid CRC');
+verifyQr($merchant['provider_identity_verified']===false,'P2M QR format does not prove account ownership');
 $bad=fakeQr('merchant-alpha');
 $bad=substr_replace($bad,'0000',-4);
 try{ayooSpV3Qr($bad);verifyQr(false,'Modified CRC should be rejected');}
@@ -51,11 +56,12 @@ verifyQr(str_contains($inspect,"'payment_sent'=>false")&&str_contains($inspect,"
 foreach(['ayooPaymongoApi(', 'ayooSpV3Reserve(', 'ayooSpV3ProviderExecute(', 'INSERT INTO ayoo_sp_v3_recipients'] as $needle){
     verifyQr(!str_contains($inspect,$needle),'Inspection cannot trigger funding operation or enroll a recipient: '.$needle);
 }
-verifyQr(str_contains($inspect,'partner_registered_qr_only'),'Partner QR mismatch fails closed');
-verifyQr(str_contains($inspect,'recipient_finance_review_required'),'Unknown Pabili QR requires Finance verification');
+verifyQr(!str_contains($inspect,'recipient_finance_review_required'),'Scan does not require per-merchant Finance registration');
+verifyQr(str_contains($inspect,'merchant_qr_ready_for_rider_confirmation'),'P2M scan moves to rider merchant confirmation');
 verifyQr(str_contains($inspect,'merchant_qr_required_personal_qr_rejected'),'Personal or non-merchant QR must be rejected in scan-only response');
 verifyQr(str_contains($inspect,'ayooSpV3CanCheckout'),'Outbound payment still requires account-specific live authorization');
-verifyQr(str_contains($backend,'unknown_recipient:')&&str_contains($backend,'recipient_mismatch:'),'Final authorize still independently revalidates approved recipient and store association');
+verifyQr(str_contains($backend,'merchant_confirmation_required:')&&str_contains($backend,'recipient_revoked:'),
+ 'Final authorize requires rider confirmation and preserves recipient revocation');
 
 $financeReview=(string)file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3.php');
 verifyQr(!str_contains($financeReview,"'device','personal_first_use','receiptless'"),'Personal QR approvals are no longer offered as new payment exceptions');
@@ -63,5 +69,6 @@ verifyQr(str_contains($financeReview,'ayooSpV3MerchantQrKindAllowed($type)'),'Re
 verifyQr(ayooSpV3MerchantQrKindAllowed('merchant_qr')&&ayooSpV3MerchantQrKindAllowed('business_gcash'),'Finance-verified merchant QR and GCash Business QR eligible');
 verifyQr(!ayooSpV3MerchantQrKindAllowed('personal_gcash')&&!ayooSpV3MerchantQrKindAllowed('sandbox_fixture')&&!ayooSpV3MerchantQrKindAllowed('instapay_p2p'),'Personal, sandbox and P2P QR ineligible for live merchant payments');
 
-verifyQr(str_contains($backend,'merchant_qr_required: Scan the Finance-verified merchant/business QR Ph'),'Final authorization explicitly blocks non-merchant recipients');
+verifyQr(str_contains($backend,'merchant_qr_required:') && str_contains($backend,"'merchant_qr',"),
+ 'Final authorization rejects non-merchants and creates an order-audited merchant record only after rider confirmation');
 echo "Secure scan-only QR Ph inspection regression checks passed.\n";
