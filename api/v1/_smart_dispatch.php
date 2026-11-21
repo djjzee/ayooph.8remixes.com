@@ -56,13 +56,15 @@ function ayooSmartDispatchLog(PDO $pdo,string $service,int $id,?int $riderId,str
 }
 
 function ayooSmartDispatchBooking(PDO $pdo,string $service,int $id):?array {
+    require_once __DIR__.'/_financial_mode.php';
     if(ayooRecordIsDeleted($pdo,$service,$id))return null;
+    $financialMode=ayooFinancialLivemode();
     if($service==='order'){
-        $q=$pdo->prepare("SELECT 'order' service,o.id,o.order_no reference_no,o.status,o.rider_id,o.payment_method,o.payment_status,o.total,'Food delivery' service_label,v.business_name pickup_name,v.address pickup_address,v.latitude pickup_latitude,v.longitude pickup_longitude,c.name dropoff_name,o.delivery_address dropoff_address,o.delivery_latitude,o.delivery_longitude,o.distance_km pickup_to_dropoff_km,o.rider_earning,o.created_at FROM orders o JOIN vendors v ON v.id=o.vendor_id JOIN users c ON c.id=o.customer_id WHERE o.id=? AND o.fulfillment_method='delivery'");
+        $q=$pdo->prepare("SELECT 'order' service,o.id,o.order_no reference_no,o.status,o.rider_id,o.payment_method,o.payment_status,o.total,'Food delivery' service_label,v.business_name pickup_name,v.address pickup_address,v.latitude pickup_latitude,v.longitude pickup_longitude,c.name dropoff_name,o.delivery_address dropoff_address,o.delivery_latitude,o.delivery_longitude,o.distance_km pickup_to_dropoff_km,o.rider_earning,o.created_at FROM orders o JOIN vendors v ON v.id=o.vendor_id JOIN users c ON c.id=o.customer_id WHERE o.id=? AND o.financial_livemode={$financialMode} AND o.fulfillment_method='delivery'");
     }elseif($service==='pabili'){
-        $q=$pdo->prepare("SELECT 'pabili' service,p.id,p.request_no reference_no,p.status,p.rider_id,p.payment_method,p.payment_status,p.total,'Pabili delivery' service_label,p.buy_from pickup_name,p.buy_from pickup_address,p.pickup_latitude,p.pickup_longitude,c.name dropoff_name,p.delivery_address dropoff_address,p.delivery_latitude,p.delivery_longitude,p.distance_km pickup_to_dropoff_km,p.rider_earning,p.created_at FROM pabili_requests p JOIN users c ON c.id=p.customer_id WHERE p.id=?");
+        $q=$pdo->prepare("SELECT 'pabili' service,p.id,p.request_no reference_no,p.status,p.rider_id,p.payment_method,p.payment_status,p.total,'Pabili delivery' service_label,p.buy_from pickup_name,p.buy_from pickup_address,p.pickup_latitude,p.pickup_longitude,c.name dropoff_name,p.delivery_address dropoff_address,p.delivery_latitude,p.delivery_longitude,p.distance_km pickup_to_dropoff_km,p.rider_earning,p.created_at FROM pabili_requests p JOIN users c ON c.id=p.customer_id WHERE p.id=? AND p.financial_livemode={$financialMode}");
     }elseif($service==='pharmacy'){
-        $q=$pdo->prepare("SELECT 'pharmacy' service,p.id,p.request_no reference_no,p.status,p.rider_id,p.payment_method,p.payment_status,p.total,'Pharmacy delivery' service_label,v.business_name pickup_name,v.address pickup_address,v.latitude pickup_latitude,v.longitude pickup_longitude,c.name dropoff_name,p.delivery_address dropoff_address,p.delivery_latitude,p.delivery_longitude,p.distance_km pickup_to_dropoff_km,p.rider_earning,p.created_at FROM pharmacy_requests p JOIN vendors v ON v.id=p.vendor_id JOIN users c ON c.id=p.customer_id WHERE p.id=?");
+        $q=$pdo->prepare("SELECT 'pharmacy' service,p.id,p.request_no reference_no,p.status,p.rider_id,p.payment_method,p.payment_status,p.total,'Pharmacy delivery' service_label,v.business_name pickup_name,v.address pickup_address,v.latitude pickup_latitude,v.longitude pickup_longitude,c.name dropoff_name,p.delivery_address dropoff_address,p.delivery_latitude,p.delivery_longitude,p.distance_km pickup_to_dropoff_km,p.rider_earning,p.created_at FROM pharmacy_requests p JOIN vendors v ON v.id=p.vendor_id JOIN users c ON c.id=p.customer_id WHERE p.id=? AND p.financial_livemode={$financialMode}");
     }else return null;
     $q->execute([$id]);$r=$q->fetch(PDO::FETCH_ASSOC);if($r&&$service==='order'&&ayooSpIsOrder($pdo,$id)){$r['service_label']='SHOP & DELIVER';$r['fulfillment_mode']='smart_pabili';}if($r){require_once __DIR__.'/_store_organizer_dispatch.php';$r=ayooSoOverlayBooking($pdo,$r);}return $r?:null;
 }
@@ -97,7 +99,14 @@ function ayooSmartDispatchActiveJob(PDO $pdo,int $riderId):?array {
 
 function ayooSmartDispatchHasQueue(PDO $pdo,int $riderId):bool {
     $deletedFilter=ayooTrashTableReady($pdo)?" AND NOT EXISTS (SELECT 1 FROM deleted_data dd WHERE dd.entity_type=a.service AND dd.entity_id=a.service_id)":'';
-    $q=$pdo->prepare("SELECT 1 FROM ayoo_dispatch_assignments a WHERE a.rider_id=? AND a.state='queued'{$deletedFilter} LIMIT 1");$q->execute([$riderId]);return (bool)$q->fetchColumn();
+    require_once __DIR__.'/_financial_mode.php';
+    $mode=ayooFinancialLivemode();
+    $q=$pdo->prepare("SELECT 1 FROM ayoo_dispatch_assignments a
+        WHERE a.rider_id=? AND a.state='queued'{$deletedFilter}
+        AND ((a.service='order' AND EXISTS(SELECT 1 FROM orders o WHERE o.id=a.service_id AND o.financial_livemode={$mode}))
+          OR (a.service='pabili' AND EXISTS(SELECT 1 FROM pabili_requests p WHERE p.id=a.service_id AND p.financial_livemode={$mode}))
+          OR (a.service='pharmacy' AND EXISTS(SELECT 1 FROM pharmacy_requests pr WHERE pr.id=a.service_id AND pr.financial_livemode={$mode})))
+        LIMIT 1");$q->execute([$riderId]);return (bool)$q->fetchColumn();
 }
 
 function ayooSmartDispatchCleanupDeleted(PDO $pdo):void {

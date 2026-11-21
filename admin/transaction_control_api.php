@@ -95,6 +95,48 @@ function tcModeColumn(PDO $pdo, string $table): ?string
     return null;
 }
 
+/**
+ * Shared old COD tables are NOT mode-isolated yet. A live switch is unsafe
+ * while TEST cash liabilities, pending remittances or untagged COD money exist.
+ * This check reads only metadata/aggregates and NEVER deletes/cancels records.
+ */
+function tcLiveCodPreflight(PDO $pdo):void
+{
+    if(tcTableExists($pdo,'ayoo_phase5_cod_obligations')){
+        $n=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_phase5_cod_obligations
+            WHERE state NOT IN('settled','released')")->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Cannot start LIVE with '.$n.' unresolved TEST/shared COD obligations. Preserve them; a reviewed TEST/LIVE COD-ledger migration is required. No orders were cancelled.');
+    }
+    if(tcTableExists($pdo,'ayoo_phase5_cod_remittances')){
+        $n=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_phase5_cod_remittances WHERE status='pending'")->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Pending COD remittances lack reliable TEST/LIVE ownership. A reviewed COD ledger migration is required before LIVE.');
+    }
+    if(tcTableExists($pdo,'rider_cod_remittances')){
+        $n=(int)$pdo->query('SELECT COUNT(*) FROM rider_cod_remittances')->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Legacy COD remittance history needs TEST/LIVE classification before LIVE is enabled. No data deleted.');
+    }
+    if(tcTableExists($pdo,'ayoo_phase5_cod_incidents')){
+        $n=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_phase5_cod_incidents WHERE status IN('open','investigating')")->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Unresolved COD incidents are still shared across environments. Finance must isolate them first.');
+    }
+    foreach(['orders'=>'order','pabili_requests'=>'pabili','pharmacy_requests'=>'pharmacy'] as $table=>$service){
+        if(!tcTableExists($pdo,$table))continue;
+        $hasOb=tcTableExists($pdo,'ayoo_phase5_cod_obligations');
+        $join=$hasOb?"LEFT JOIN ayoo_phase5_cod_obligations b ON b.service='{$service}' AND b.service_id=t.id":'';
+        $missing=$hasOb?'AND b.id IS NULL':'';
+        $n=(int)$pdo->query("SELECT COUNT(*) FROM `{$table}` t {$join}
+            WHERE t.financial_livemode=0 AND t.payment_method='cod'
+              AND t.rider_id IS NOT NULL AND t.status NOT IN('cancelled','rejected')
+              {$missing}")->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Unclassified historical TEST COD bookings in '.$table.' could leak into LIVE allocation. Complete COD isolation before switching.');
+    }
+}
+
 
 /** Refuse one-click TEST reset when shared LIVE balances could be touched. */
 function tcSandboxPreflight(PDO $pdo,bool $deferPendingTestTopups=false):void {
@@ -467,8 +509,48 @@ try{
         if($mode==='live'){foreach(['PAYMONGO_LIVE_PUBLIC_KEY'=>'pk_live_','PAYMONGO_LIVE_SECRET_KEY'=>'sk_live_','PAYMONGO_LIVE_WEBHOOK_SECRET'=>''] as $key=>$prefix){$value=ayooEnv($key);if($value===''||($prefix!==''&&!str_starts_with($value,$prefix)))throw new RuntimeException('Complete and verify all LIVE PayMongo credentials first.');}}
         $busy=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_transaction_reset_jobs WHERE status IN ('queued','running')")->fetchColumn();
         if($busy>0)throw new RuntimeException('Finish or cancel the sandbox reset before switching payment mode.');
-        $current=ayooFinancialLivemode();$active=0;foreach(['orders','pabili_requests','pharmacy_requests'] as $t){if(!tcTableExists($pdo,$t))continue;$c=tcModeColumn($pdo,$t);if($c)$active+=(int)$pdo->query("SELECT COUNT(*) FROM `$t` WHERE `$c`=$current AND status NOT IN ('delivered','cancelled','rejected')")->fetchColumn();}if($active>0)throw new RuntimeException("Finish or cancel $active active transaction(s) before switching mode.");
-        ayooPaymentWriteMode($mode,(string)$admin['email']);tcAudit($pdo,$admin,str_repeat('0',32),'mode','payment_mode_changed',['from'=>$current?'live':'test','to'=>$mode]);adminAudit($pdo,(int)$admin['id'],'transactions.payment_mode','system',0,['mode'=>$mode]);tcJson(['success'=>true,'mode'=>$mode,'message'=>'Payment mode changed to '.strtoupper($mode).'.']);
+        $current=ayooFinancialLivemode();$requested=$mode==='live'?1:0;
+        if($current===0 && $requested===1)tcLiveCodPreflight($pdo);
+        // TEST -> LIVE: demo orders may remain active and are never deleted.
+        // LIVE -> TEST: prevent in-flight real-money events from becoming
+        // irreconcilable in endpoints that still use active-mode provider keys.
+        // An admin mode switch is NEVER a reset or a settlement.
+        if($current===1 && $requested===0){
+            $open=0;
+            foreach(['orders','pabili_requests','pharmacy_requests'] as $t){
+                if(!tcTableExists($pdo,$t))continue;
+                $field=tcModeColumn($pdo,$t);
+                if($field===null)throw new RuntimeException('LIVE mode isolation missing for '.$t.'. Resolve schema before switching.');
+                $open+=(int)$pdo->query("SELECT COUNT(*) FROM `$t` WHERE `$field`=1 AND status NOT IN ('delivered','cancelled','rejected')")->fetchColumn();
+            }
+            if($open>0)throw new RuntimeException(
+                'LIVE has '.$open.' unfinished real-money order(s). Preserve them in LIVE until fulfillment/settlement or an independently reviewed mode-safe webhook handler is installed. No records were deleted.');
+            foreach([
+                ['browser_payment_sessions',['paid','failed','cancelled','expired']],
+                ['ayoo_wallet_topups',['paid','failed','cancelled','expired']],
+                ['ayoo_wallet_withdrawals',['succeeded','failed','rejected','cancelled']]
+            ] as [$table,$terminal]){
+                if(!tcTableExists($pdo,$table))continue;
+                $field=tcModeColumn($pdo,$table);
+                if($field===null)throw new RuntimeException('LIVE payments cannot be partitioned in '.$table.'.');
+                $ok=implode(',',array_map(static fn($s)=>$pdo->quote($s),$terminal));
+                $open=(int)$pdo->query("SELECT COUNT(*) FROM `$table` WHERE `$field`=1 AND (status IS NULL OR status NOT IN ($ok))")->fetchColumn();
+                if($open>0)throw new RuntimeException(
+                    'LIVE has '.$open.' unsettled payment record(s) in '.$table.'. Verify and reconcile PayMongo first; TEST history is untouched.');
+            }
+            if(tcTableExists($pdo,'ayoo_sp_v3_attempts')){
+                $open=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_sp_v3_attempts WHERE livemode=1 AND status IN ('queued','submitting','pending','unknown_status')")->fetchColumn();
+                if($open>0)throw new RuntimeException('LIVE outgoing store payment may still be pending. Reconcile before switching to TEST.');
+            }
+        }
+        ayooPaymentWriteMode($mode,(string)$admin['email']);
+        tcAudit($pdo,$admin,str_repeat('0',32),'mode','payment_mode_changed',[
+            'from'=>$current?'live':'test','to'=>$mode,
+            'records_deleted'=>false,'test_history_preserved'=>true,
+            'live_history_preserved'=>true]);
+        adminAudit($pdo,(int)$admin['id'],'transactions.payment_mode','system',0,[
+            'mode'=>$mode,'records_deleted'=>false]);
+        tcJson(['success'=>true,'mode'=>$mode,'message'=>'Switched to '.strtoupper($mode).'. TEST and LIVE transaction histories remain intact; only the selected environment is displayed.']);
     }
     if($action==='start'){
         tcPassword($pdo,$admin,(string)($input['password']??''));$operation=(string)($input['operation']??'');$expected='DELETE TEST TRANSACTIONS';

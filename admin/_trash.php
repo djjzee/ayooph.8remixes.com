@@ -199,5 +199,39 @@ function adminPermanentlyDeleteTrash(PDO $pdo,string $rootType,int $rootId): str
 
 function adminTrashNotDeleted(string $type,string $alias): string
 {
-    return "NOT EXISTS (SELECT 1 FROM deleted_data dd WHERE dd.entity_type='".str_replace("'","",$type)."' AND dd.entity_id=$alias.id)";
+    if(!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D',$alias))
+        throw new InvalidArgumentException('Invalid admin record table alias.');
+    $safeType=str_replace("'","",$type);
+    $visible="NOT EXISTS (SELECT 1 FROM deleted_data dd WHERE dd.entity_type='".$safeType."' AND dd.entity_id=$alias.id)";
+    // Never merge historical TEST and LIVE transaction records in Admin.
+    // Shared accounts, catalog, stores and settings are intentionally not hidden.
+    if(in_array($safeType,['order','pabili','pharmacy'],true)){
+        if(!function_exists('ayooFinancialLivemode'))
+            throw new RuntimeException('Payment mode is unavailable; financial records are hidden.');
+        return '('.$alias.'.financial_livemode='.ayooFinancialLivemode().' AND '.$visible.')';
+    }
+    return $visible;
+}
+
+/**
+ * Explicit payment-mode filter for legacy financial tables.
+ * Older schemas without a mode marker are NEVER silently shown in LIVE.
+ */
+function adminModeScopedPredicate(PDO $pdo,string $table,string $alias):string
+{
+    if(!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D',$table)
+        ||!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D',$alias))
+        throw new InvalidArgumentException('Invalid financial table or alias.');
+    if(!function_exists('ayooFinancialLivemode'))
+        throw new RuntimeException('Financial mode not initialized.');
+    static $modeFields=[];
+    if(!array_key_exists($table,$modeFields)){
+        $q=$pdo->prepare("SELECT COLUMN_NAME FROM information_schema.columns
+            WHERE table_schema=DATABASE() AND table_name=?
+              AND column_name IN ('financial_livemode','livemode')
+            ORDER BY CASE column_name WHEN 'financial_livemode' THEN 0 ELSE 1 END LIMIT 1");
+        $q->execute([$table]);$modeFields[$table]=(string)($q->fetchColumn()?:'');
+    }
+    $field=$modeFields[$table];
+    return $field!==''?$alias.'.'.$field.'='.ayooFinancialLivemode():'0=1';
 }
