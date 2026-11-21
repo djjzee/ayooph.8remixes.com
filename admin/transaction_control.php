@@ -8,6 +8,7 @@ if(($admin['admin_level']??'')!=='master'){http_response_code(403);exit('Master 
 $pdo=adminDb();
 $csrf=csrfToken();
 $mode=ayooPaymentMode();
+$productionLocked=ayooEnv('AYOO_PRODUCTION_LOCK','0')==='1';
 $fundError='';
 try {$fund=ayooSpTestFundStatus($pdo);}
 catch(Throwable $e){
@@ -46,17 +47,20 @@ header('X-Frame-Options: DENY');
 <section class="panel tc-simple-mode">
 <h2>Payment Mode</h2>
 <div class="tc-mode-buttons" role="group" aria-label="AYOO payment mode">
+<?php if(!$productionLocked):?>
 <button type="button" class="tc-mode-btn <?=$mode==='test'?'selected':''?>" data-set-mode="test" aria-pressed="<?=$mode==='test'?'true':'false'?>" <?=$mode==='test'?'disabled':''?>>
 <span>Sandbox Mode</span><small>TEST payments only</small>
 </button>
+<?php endif;?>
 <button type="button" class="tc-mode-btn <?=$mode==='live'?'selected':''?>" data-set-mode="live" aria-pressed="<?=$mode==='live'?'true':'false'?>" <?=$mode==='live'?'disabled':''?>>
 <span>Live Mode</span><small>Real customer payments</small>
 </button>
 </div>
 <p class="tc-mode-state">Currently active: <strong><?=$mode==='test'?'SANDBOX (TEST)':'LIVE (REAL MONEY)'?></strong></p>
+<?php if($productionLocked):?><p class="muted"><strong>LIVE-only production lock is on.</strong> Switching to Sandbox and resetting financial test records are disabled here. Use the separate staging workspace for future feature testing. <a href="database_switch.php">Switch Database</a></p><?php endif;?>
 <p class="muted">Switching changes PayMongo payment acceptance for new transactions. It does not erase past orders or bypass payment verification. Live activation needs valid LIVE credentials and server safety checks.</p>
 </section>
-<section class="panel tc-simple-fund">
+<section class="panel tc-simple-fund" <?=$productionLocked?'style="display:none"':''?>>
 <div class="tc-fund-title"><div><h2>Sandbox Purchase Fund</h2>
 <p>Virtual TEST money only — no actual PayMongo deposit.</p></div>
 <span class="tc-fund-pill">SANDBOX ONLY</span></div>
@@ -80,7 +84,7 @@ header('X-Frame-Options: DENY');
 <?php else:?><p class="muted">Total Sandbox budget: <?=e($fundPhp((int)$fund['total_cents']))?>. Purchases deduct from available money; a page refresh never tops up the fund.</p><?php endif;?>
 <?php if($mode==='live'):?><p class="muted">Switch to Sandbox Mode to change virtual funds. LIVE uses a separate verified real PayMongo balance.</p><?php endif;?>
 </section>
-<section class="panel tc-simple-reset">
+<section class="panel tc-simple-reset" <?=$productionLocked?'style="display:none"':''?>>
 <h2>Reset Sandbox Data</h2>
 <p>Clear TEST orders, earnings, payments and balances, with an automatic database-table backup. Accounts, stores and products stay. LIVE transactions are never intentionally selected for deletion.</p>
 <button type="button" class="btn danger" data-open-reset="test">Reset Sandbox Data</button>
