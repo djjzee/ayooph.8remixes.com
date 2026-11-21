@@ -71,8 +71,9 @@ function ayooPcPurchasePreflight(PDO $p,int $vendor,int $amount):void {
     if(!ayooPcProviderReady($p))throw new RuntimeException('Smart Pabili purchasing is unavailable until Finance verifies the provider and Purchase Fund. Live outgoing QR remains disabled.');
     $s=ayooSpV3Settings($p);$q=$p->prepare('SELECT enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([$vendor]);$branch=$q->fetch(PDO::FETCH_ASSOC);
     if(!$branch||!$branch['enabled']||$branch['frozen']||!in_array($branch['pilot_area'],array_map('trim',explode(',',(string)$s['pilot_areas'])),true))throw new RuntimeException('Smart Pabili branch purchasing requires Finance pilot approval.');
-    $q=$p->prepare("SELECT kind FROM ayoo_sp_v3_recipients WHERE vendor_id=? AND status='approved'");$q->execute([$vendor]);$kinds=$q->fetchAll(PDO::FETCH_COLUMN);
-    if(!array_filter($kinds,static fn($kind)=>ayooSpV3MerchantQrKindAllowed((string)$kind)))throw new RuntimeException('Smart Pabili merchant payment recipient requires independent verification. Personal-account purchasing requires its separate enhanced review.');
+    // Do not require each merchant's QR to be registered before checkout.
+    // The rider scans the actual shop's P2M QR during pickup; the server
+    // checks the locked amount, assigned rider, store, and payment provider.
     if($amount<1||$amount+(int)$s['fee_reserve']>(int)$s['merchant_cap'])throw new RuntimeException('Smart Pabili estimate exceeds the configured pilot purchase limit.');
     $fund=ayooSpV3Fund($p);if($fund['shortfall_cents']>0||$fund['available_cents']<$amount+(int)$s['fee_reserve'])throw new RuntimeException('Smart Pabili Purchase Fund is temporarily insufficient. No customer payment should start.');
 }
