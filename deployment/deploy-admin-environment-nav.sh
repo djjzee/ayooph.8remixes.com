@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy ONLY the reviewed AYOO Admin navigator and TEST reset UI/API.
+# Deploy ONLY the reviewed LIVE-only production Admin controls.
 # Does not access SQL, environment secrets, PayMongo, wallets or COD.
 set -Eeuo pipefail
 umask 077
@@ -17,15 +17,17 @@ FILES=(
   "admin/transaction_control_api.php"
   "admin/integrations.php"
   "admin/assets/transaction-control.js"
+  "admin/smart_pabili_test.php"
 )
 # Git blob SHA-1 verified against the reviewed code on GitHub.
 declare -A EXPECTED_NEW=(
-  ["admin/database_switch.php"]="7369f7647a7f154493893382c24d36021f2a576d"
-  ["admin/_sidebar.php"]="91b51ed714f4cef031193d68bac5df679ba09555"
-  ["admin/transaction_control.php"]="6c7b6db436f55f2c79b3e4825af706f583c645a4"
-  ["admin/transaction_control_api.php"]="da7094c67d700e1ca008dab317f0f2cb30fa04a9"
-  ["admin/integrations.php"]="e51982ea165ffb37f42df211c7b43ea43733f7e7"
-  ["admin/assets/transaction-control.js"]="34f8ed9068297e99cd04578fb40579beb5b98b62"
+  ["admin/database_switch.php"]="6b04336148e47073dc6b9bed004162253b226ddd"
+  ["admin/_sidebar.php"]="a4214f75269d61979c549da6982bf3905becf4dc"
+  ["admin/transaction_control.php"]="e5164a3ad93bb3e528efce562085edaef26d318b"
+  ["admin/transaction_control_api.php"]="1830abd055de3b75923ddd86a5027cc8f6857948"
+  ["admin/integrations.php"]="b6bdc4625db386d8f42f94a37c49b0d2f6cccf16"
+  ["admin/assets/transaction-control.js"]="6e262e5390bf51020a931304dc32b5181630ad2f"
+  ["admin/smart_pabili_test.php"]="34b9f8d5aa440dbfac5cb9a63b7947188169e999"
 )
 # Previous reviewed webroot blobs at last confirmed cPanel deployment 3dcf06d6.
 # Unknown live modifications FAIL CLOSED; never overwrite unexpected manual edits.
@@ -36,13 +38,16 @@ declare -A EXPECTED_OLD=(
   ["admin/transaction_control_api.php"]="7328d2ffac50819c20be9815103c35bf979c80b9"
   ["admin/integrations.php"]="d506714d1cbdc805a4e57ed81c7d1015f6079d53"
   ["admin/assets/transaction-control.js"]="e3ddedc0998cefa3a6276423f5854a23e5f3d688"
+  ["admin/smart_pabili_test.php"]="86806a4337fa77f58641f32eb66e18b3a40d2d67"
 )
-# Previously reviewed revisions, including the last partial Admin deployment.
-# The live PHP files may be either the pre-navigator version or the
-# post-navigator version because of the emergency November 21 rollback.
+# Previously reviewed interim releases and post-rollback live files.
 declare -A APPROVED_PREVIOUS=(
-  ["admin/transaction_control.php"]="4a9317619a235ef9e3c70b30156b4bddd605009f"
-  ["admin/transaction_control_api.php"]="ac62be1eacb5a6337c4245dccba000a12f2e3743"
+  ["admin/database_switch.php"]="7369f7647a7f154493893382c24d36021f2a576d"
+  ["admin/_sidebar.php"]="91b51ed714f4cef031193d68bac5df679ba09555"
+  ["admin/transaction_control.php"]="6c7b6db436f55f2c79b3e4825af706f583c645a4"
+  ["admin/transaction_control_api.php"]="da7094c67d700e1ca008dab317f0f2cb30fa04a9"
+  ["admin/integrations.php"]="e51982ea165ffb37f42df211c7b43ea43733f7e7"
+  ["admin/assets/transaction-control.js"]="34f8ed9068297e99cd04578fb40579beb5b98b62"
 )
 declare -A WAS_PRESENT=()
 all_current=true
@@ -105,6 +110,6 @@ for rel in "${FILES[@]}"; do
   [[ "$(git hash-object "$dst")" == "${EXPECTED_NEW[$rel]}" ]]
 done
 trap - ERR
-echo "SUCCESS: Admin navigation and one-button TEST reset deployed (5 PHP files + 1 reviewed JS)."
+echo "SUCCESS: AYOO LIVE-only Admin and retired test control routes deployed (6 reviewed PHP files + 1 JS)."
 echo "Backup: $BACKUP"
 echo "No database records, PayMongo credentials, money or COD balances were changed."
