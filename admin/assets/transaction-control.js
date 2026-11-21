@@ -75,7 +75,7 @@ fundConfirm?.addEventListener('click',async()=>{
   finally{fundConfirm.disabled=false;}
 });
 
-// Existing server-side two-step authenticated, audited TEST reset only.
+// One visible TEST reset button; password, confirmation and progress remain required.
 const resetDialog=document.querySelector('#resetDialog');
 const start=document.querySelector('#startReset');
 let timer=null;
@@ -88,10 +88,10 @@ document.querySelectorAll('[data-open-reset]').forEach(button=>
     start.disabled=true;
     start.textContent='Confirm in '+seconds+'s';
     document.querySelector('#countdownText').textContent=
-      'TEST records will be backed up before deletion. LIVE records must be protected.';
+      'TEST activity and balances will be backed up and cleared. LIVE money cannot be erased.';
     timer=setInterval(()=>{
       seconds--;
-      if(seconds<=0){clearInterval(timer);start.disabled=false;start.textContent='Reset Sandbox Data';}
+      if(seconds<=0){clearInterval(timer);start.disabled=false;start.textContent='Confirm TEST activity reset';}
       else start.textContent='Confirm in '+seconds+'s';
     },1000);
     resetDialog.showModal();
@@ -107,7 +107,7 @@ const paint=res=>{
   bar.style.width=job.progress+'%';
   number.textContent=job.progress+'%';
   document.querySelector('#progressTitle').textContent=
-    job.status==='completed'?'Sandbox reset complete':
+    job.status==='completed'?'TEST activity reset complete':
     job.status==='failed'?'Reset stopped':job.message;
   status.textContent=job.error||job.message;
   document.querySelector('#backupName').textContent=
@@ -125,7 +125,7 @@ const run=async id=>{
       job=paint(await post({action:'step',job_id:id}));
       if(job.status==='running')await new Promise(resolve=>setTimeout(resolve,350));
     }while(job.status==='running'||job.status==='queued');
-    if(job.status==='completed')alert('Sandbox TEST reset completed.');
+    if(job.status==='completed')alert('TEST activity reset completed. Orders, wallets and virtual funds were verified; accounts and products remain.');
   }catch(e){status.textContent=e.message;alert(e.message);}
 };
 start.addEventListener('click',async()=>{

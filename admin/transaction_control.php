@@ -85,22 +85,22 @@ header('X-Frame-Options: DENY');
 <?php if($mode==='live'):?><p class="muted">Switch to Sandbox Mode to change virtual funds. LIVE uses a separate verified real PayMongo balance.</p><?php endif;?>
 </section>
 <section class="panel tc-simple-reset" <?=$productionLocked?'style="display:none"':''?>>
-<h2>Reset Sandbox Data</h2>
-<p>Clear TEST orders, earnings, payments and balances, with an automatic database-table backup. Accounts, stores and products stay. LIVE transactions are never intentionally selected for deletion.</p>
-<button type="button" class="btn danger" data-open-reset="test">Reset Sandbox Data</button>
+<h2>Reset All TEST Activity</h2>
+<p>One reset for TEST orders, rider jobs, COD debts, earnings, payouts, money transfers, top-ups, AYOO Pay balances, and the virtual purchase fund. Registered accounts, profiles, rider verification, vendors, branches and product catalogs stay. <strong>LIVE payments and unclassified money are protected: the reset will stop if they cannot be safely isolated.</strong></p>
+<button type="button" class="btn danger" data-open-reset="test">Reset All TEST Activity</button>
 </section>
 <section class="panel tc-progress" id="progressPanel" hidden>
-<div class="tc-progress-head"><h2 id="progressTitle">Preparing sandbox reset</h2><strong id="progressNumber">0%</strong></div>
+<div class="tc-progress-head"><h2 id="progressTitle">Preparing TEST financial reset</h2><strong id="progressNumber">0%</strong></div>
 <div class="tc-bar"><i id="progressBar"></i></div>
 <ol id="progressSteps">
 <li>Safety checks / maintenance lock</li>
 <li>Back up TEST orders</li>
 <li>Back up financial records</li>
-<li>Clear TEST settlements and COD</li>
-<li>Clear TEST payments</li>
+<li>Clear TEST earnings, transfers and COD</li>
+<li>Clear TEST wallet balances and top-ups</li>
 <li>Clear TEST delivery history</li>
 <li>Clear TEST orders</li>
-<li>Reset TEST COD allocation</li>
+<li>Reset virtual TEST money; restore COD credit limit</li>
 <li>Verify reset</li>
 <li>Restore normal access</li>
 </ol>
@@ -134,12 +134,12 @@ header('X-Frame-Options: DENY');
 <dialog id="resetDialog">
 <form method="dialog" class="tc-dialog">
 <button class="tc-close" value="cancel" aria-label="Close">×</button>
-<h2 id="dialogTitle">Reset Sandbox Data?</h2>
-<p id="dialogText">Delete TEST transactions, orders, earnings and balances only. Any pending PayMongo TEST payment intent will be checked and cancelled only if the provider confirms that cancellation is safe. Processing or LIVE payments will block the reset. This cannot be undone without restoring the database backup.</p>
-<label class="tc-ack"><input id="resetAck" type="checkbox"> I understand this deletes TEST transaction data.</label>
+<h2 id="dialogTitle">Reset All TEST Activity?</h2>
+<p id="dialogText">Delete all eligible TEST orders, rider jobs, COD debts, earnings, transfers, top-ups, wallet balances and virtual funds. Customer/rider/vendor accounts, verification and products stay. LIVE or ambiguous money, pending store payments and unsafe provider transactions block the reset. Backup tables are created first; restoring deleted data requires a verified database backup.</p>
+<label class="tc-ack"><input id="resetAck" type="checkbox"> I understand all eligible TEST transaction and balance data will be deleted, but LIVE money must be preserved.</label>
 <label>Admin password <input id="resetPassword" type="password" autocomplete="current-password" required></label>
 <div class="tc-countdown" id="countdownText"></div>
-<button type="button" class="btn danger" id="startReset" disabled>Confirm sandbox reset</button>
+<button type="button" class="btn danger" id="startReset" disabled>Confirm TEST activity reset</button>
 </form>
 </dialog>
 </main></div>

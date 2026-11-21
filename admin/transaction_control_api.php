@@ -114,6 +114,19 @@ function tcSandboxPreflight(PDO $pdo,bool $deferPendingTestTopups=false):void {
   $n=(int)$pdo->query('SELECT COUNT(*) FROM '.chr(96).$table.chr(96).' WHERE '.chr(96).$col.chr(96).'=1 OR '.chr(96).$col.chr(96).' IS NULL')->fetchColumn();
   if($n>0)throw new RuntimeException('LIVE or unclassified records exist in '.$table.'. Isolate the TEST dataset first.');
  }
+ // Additional Smart Pabili TEST payment/transfer tables cannot carry
+ // LIVE/unclassified entries while a shared TEST cleanup is running.
+ // Tables without a mode marker must be scoped through their parent order,
+ // never deleted wholesale just because this webroot is in Sandbox Mode.
+ foreach(['ayoo_sp_v3_attempts','ayoo_sp_v3_reservations',
+          'ayoo_sp_purchase_float_transactions','ayoo_sp_fund_transfers',
+          'ayoo_sp_purchase_funding'] as $table){
+  if(!tcTableExists($pdo,$table))continue;
+  $mode=tcModeColumn($pdo,$table);
+  if($mode===null)continue;
+  $n=(int)$pdo->query('SELECT COUNT(*) FROM `'.$table.'` WHERE `'.$mode.'`=1 OR `'.$mode.'` IS NULL')->fetchColumn();
+  if($n>0)throw new RuntimeException('LIVE or unclassified store transfer records exist in '.$table.'. Reconcile before reset.');
+ }
  foreach([
   ['ayoo_wallet_topups',['paid','failed','cancelled','expired']],
   ['ayoo_wallet_withdrawals',['succeeded','failed','rejected','cancelled']],
@@ -365,6 +378,78 @@ function tcRecalculateWalletAccounts(PDO $pdo): int
     return $pdo->exec('UPDATE ayoo_wallet_accounts a LEFT JOIN (SELECT account_id,COALESCE(SUM(amount_cents),0) balance FROM ayoo_wallet_entries GROUP BY account_id) x ON x.account_id=a.id SET a.balance_cents=COALESCE(x.balance,0)');
 }
 
+/**
+ * A zero-balance TEST reset also resets the *virtual* purchase budget.
+ * It is not a wallet debit, COD settlement or PayMongo transfer.
+ * system_settings was backed up in reset step 3.
+ */
+/** Restore Sandbox rider purchase float to zero without altering LIVE float. */
+function tcResetSandboxPurchaseFloat(PDO $pdo): int
+{
+    if(ayooFinancialLivemode()!==0 || ayooEnv('AYOO_PRODUCTION_LOCK','0')==='1')
+        throw new RuntimeException('TEST purchase float reset is disabled in LIVE mode.');
+    if(!tcTableExists($pdo,'ayoo_sp_purchase_float_accounts'))return 0;
+    foreach(['livemode','balance_cents','authorized_limit_cents','revision'] as $col){
+        if(!tcColumnExists($pdo,'ayoo_sp_purchase_float_accounts',$col))
+            throw new RuntimeException('Unexpected purchase float schema; manual review required.');
+    }
+    $n=$pdo->exec("UPDATE ayoo_sp_purchase_float_accounts
+                   SET balance_cents=0,authorized_limit_cents=0,revision=revision+1
+                   WHERE livemode=0");
+    return (int)$n;
+}
+
+function tcResetSandboxPurchaseBudget(PDO $pdo): int
+{
+    if (ayooFinancialLivemode()!==0 || ayooEnv('AYOO_PRODUCTION_LOCK','0')==='1')
+        throw new RuntimeException('Sandbox-only virtual balance reset blocked by LIVE mode.');
+    if (!tcTableExists($pdo,'system_settings'))
+        throw new RuntimeException('System settings table is missing.');
+    $q=$pdo->prepare("UPDATE system_settings SET setting_value='0'
+                      WHERE setting_key='ayoo_sandbox_purchase_fund_cents'");
+    $q->execute();
+    return $q->rowCount();
+}
+
+/** Fail visibly rather than claim success while TEST financial rows remain. */
+function tcVerifyZeroTestMoney(PDO $pdo): void
+{
+    foreach([
+       'orders','pabili_requests','pharmacy_requests','financial_adjustments',
+       'vendor_payout_requests','rider_payout_requests','ayoo_wallet_events',
+       'ayoo_wallet_topups','ayoo_wallet_withdrawals','browser_payment_sessions',
+       'ayoo_phase6_events','ayoo_phase6_settlements','ayoo_sp_v3_attempts',
+       'ayoo_sp_v3_reservations','ayoo_sp_purchase_float_transactions',
+       'ayoo_sp_fund_transfers','ayoo_sp_purchase_funding'
+    ] as $table){
+        if(!tcTableExists($pdo,$table))continue;
+        $mode=tcModeColumn($pdo,$table);
+        if($mode===null)continue;
+        $remaining=(int)$pdo->query('SELECT COUNT(*) FROM `'.$table.'`
+                            WHERE `'.$mode.'`=0')->fetchColumn();
+        if($remaining!==0)
+            throw new RuntimeException("TEST reset incomplete: {$remaining} record(s) remain in {$table}. Contact Admin; do not enable LIVE.");
+    }
+    if(tcTableExists($pdo,'ayoo_sp_purchase_float_accounts')){
+        if(!tcColumnExists($pdo,'ayoo_sp_purchase_float_accounts','livemode'))
+            throw new RuntimeException('Cannot verify purchase float: financial mode column is missing.');
+        $n=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_sp_purchase_float_accounts
+                            WHERE livemode=0 AND (balance_cents<>0 OR authorized_limit_cents<>0)")->fetchColumn();
+        if($n>0)throw new RuntimeException("TEST reset incomplete: {$n} rider purchase float balance(s) remain.");
+    }
+    if(tcTableExists($pdo,'ayoo_wallet_accounts') && tcColumnExists($pdo,'ayoo_wallet_accounts','balance_cents')){
+        $nonzero=(int)$pdo->query('SELECT COUNT(*) FROM ayoo_wallet_accounts WHERE balance_cents<>0')->fetchColumn();
+        if($nonzero>0)
+            throw new RuntimeException("TEST reset incomplete: {$nonzero} wallet account balance(s) remain. Do not enable LIVE.");
+    }
+    if(tcTableExists($pdo,'system_settings')){
+        $q=$pdo->query("SELECT setting_value FROM system_settings WHERE setting_key='ayoo_sandbox_purchase_fund_cents' LIMIT 1");
+        $budget=$q->fetchColumn();
+        if($budget!==false && (int)$budget!==0)
+            throw new RuntimeException('TEST virtual purchase budget did not reset to zero.');
+    }
+}
+
 function tcSetMaintenance(PDO $pdo, string $value): void
 {
     $q=$pdo->prepare("UPDATE system_settings SET setting_value=? WHERE setting_key='maintenance_mode'");$q->execute([$value]);
@@ -414,8 +499,8 @@ function tcRunStep(PDO $pdo, array $job): array
       }
       $affected+=tcDeleteOrderChildren($pdo,$operation);
     }elseif($step===7){$message='Deleting transaction parents';foreach(['orders','pabili_requests','pharmacy_requests'] as $t)$affected+=tcDeleteDirect($pdo,$t,$operation);
-    }elseif($step===8){$message='Restoring rider COD allocation to PHP 2,000 and resetting derived balances';$affected+=tcRestoreCodAllocation($pdo);if($operation==='all'){if(tcTableExists($pdo,'ayoo_sp_purchase_float_accounts'))$affected+=$pdo->exec('UPDATE ayoo_sp_purchase_float_accounts SET balance_cents=0,revision=revision+1');if(tcTableExists($pdo,'ayoo_order_display_sequence'))$affected+=$pdo->exec('DELETE FROM ayoo_order_display_sequence');}if(tcTableExists($pdo,'riders'))$affected+=$pdo->exec("UPDATE riders SET online_status='offline',auto_accept_enabled=0,dispatch_available_since=NULL");
-    }elseif($step===9){$message='Verifying that targeted transactions are zero';$where=$operation==='test'?' WHERE financial_livemode=0':'';$left=(int)$pdo->query('SELECT COUNT(*) FROM orders'.$where)->fetchColumn();if($left!==0)throw new RuntimeException("Verification failed: $left targeted order(s) remain.");
+    }elseif($step===8){$message='Restoring rider COD limit and zeroing virtual TEST purchase fund';$affected+=tcRestoreCodAllocation($pdo);if($operation==='test'){$affected+=tcResetSandboxPurchaseBudget($pdo);$affected+=tcResetSandboxPurchaseFloat($pdo);}if($operation==='all'){if(tcTableExists($pdo,'ayoo_sp_purchase_float_accounts'))$affected+=$pdo->exec('UPDATE ayoo_sp_purchase_float_accounts SET balance_cents=0,revision=revision+1');if(tcTableExists($pdo,'ayoo_order_display_sequence'))$affected+=$pdo->exec('DELETE FROM ayoo_order_display_sequence');}if(tcTableExists($pdo,'riders'))$affected+=$pdo->exec("UPDATE riders SET online_status='offline',auto_accept_enabled=0,dispatch_available_since=NULL");
+    }elseif($step===9){$message='Verifying that targeted transactions are zero';$where=$operation==='test'?' WHERE financial_livemode=0':'';$left=(int)$pdo->query('SELECT COUNT(*) FROM orders'.$where)->fetchColumn();if($left!==0)throw new RuntimeException("Verification failed: $left targeted order(s) remain.");if($operation==='test')tcVerifyZeroTestMoney($pdo);
     }elseif($step===10){$message='Reset completed; restoring normal access';tcSetMaintenance($pdo,(string)$job['previous_maintenance']);}
     else throw new RuntimeException('Invalid reset step.');
     $progress=min(100,$step*10);return ['step'=>$step,'progress'=>$progress,'message'=>$message,'affected'=>$affected,'done'=>$step>=10];

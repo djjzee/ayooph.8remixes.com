@@ -13,17 +13,18 @@ assert block, 'Missing SHA manifest'
 manifest=dict(re.findall(r'\["([^"]+)"\]="([a-f0-9]{40})"',block.group(1)))
 expected={
     'admin/database_switch.php','admin/_sidebar.php','admin/transaction_control.php',
-    'admin/transaction_control_api.php','admin/integrations.php'
+    'admin/transaction_control_api.php','admin/integrations.php',
+    'admin/assets/transaction-control.js'
 }
 assert set(manifest)==expected, f'Unexpected scoped deploy files: {set(manifest)^expected}'
 for path,sha in manifest.items():
     actual=subprocess.check_output(['git','hash-object',path],text=True).strip()
     assert actual==sha,f'{path}: source SHA drift {actual} != reviewed {sha}'
-assert 'EXPECTED_OLD' in script, 'Must fail closed on unknown live edits'
+assert 'EXPECTED_OLD' in script and 'APPROVED_PREVIOUS' in script, 'Must fail closed on unknown live edits'
 assert 'trap rollback ERR' in script, 'Must restore live PHP files on copy failure'
-assert 'php -l "$src"' in script, 'Must lint each source before changing live files'
+assert 'php -l "$src"' in script, 'Must lint PHP sources before changing live files'
 assert 'all_current' in script, 'Must be idempotent'
 for forbidden in ('mysql -','mysqldump','DROP TABLE','TRUNCATE','PAYMONGO_LIVE_SECRET_KEY','ayooPaymentWriteMode('):
     assert forbidden not in script, f'Forbidden finance or credential side effect: {forbidden}'
-print('Verified five reviewed Admin files, unchanged legacy deploy, rollback and no-SQL safety.')
+print('Verified Admin reset + navigator code/JS manifests, rollback, and no-SQL safety.')
 PY
