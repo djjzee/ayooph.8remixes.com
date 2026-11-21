@@ -45,6 +45,6 @@ pmAssert(str_contains($admin,'adminModeScopedPredicate($pdo,\'vendor_payout_requ
          'Admin vendor payout list scoped');
 pmAssert(str_contains($admin,'adminModeScopedPredicate($pdo,\'rider_payout_requests\',\'rp\')'),
          'Admin rider payout list scoped');
-pmAssert(str_contains($frontend,'Switching changes PayMongo payment acceptance'),
+pmAssert(str_contains($frontend,'Switching changes which payment environment is active'),
          'Explicit non-destructive mode switch information');
 echo "TEST and LIVE transaction query isolation, non-destructive mode switch, and real-money holds verified.\n";
