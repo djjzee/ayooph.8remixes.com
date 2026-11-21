@@ -189,6 +189,23 @@ jobs:
                   raise SystemExit(f'Hash mismatch: {path}: {actual} != {expected}')
           print('Verified', len(items), 'guarded PHP source hashes')
           PY
+      - name: Verify Smart Pabili Admin missing-module fix and one-file deployment
+        run: |
+          php tests/admin_smart_pabili_missing_module_test.php
+          bash -n deployment/deploy-smart-pabili-admin-500-fix.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('deployment/deploy-smart-pabili-admin-500-fix.sh').read_text()
+          expected=subprocess.check_output(['git','hash-object','admin/smart_pabili.php'],text=True).strip()
+          assert f'NEW_SHA="{expected}"' in s, 'Smart Pabili reviewed source SHA mismatch'
+          assert 'OLD_SHA="249ebdda9fad44ecca5956d10ad2fc2e14e745e9"' in s
+          assert 'cp -p "$DST" "$BACKUP/smart_pabili.php"' in s, 'missing backup'
+          assert 'LIVE="/home/vremetxe/ayooph.8remixes.com"' in s
+          for forbidden in ('mysql -', 'TRUNCATE', 'DELETE FROM', 'ayooPaymentWriteMode('):
+              assert forbidden not in s, 'deployment must not change SQL or payment mode'
+          print('Scoped PHP-only Namecheap deployment and rollback checks passed.')
+          PY
       - name: Syntax-check Smart Pabili maintenance task
         run: php -l cli/smart_pabili_maintenance.php
       - name: Syntax-check Admin and API PHP files
