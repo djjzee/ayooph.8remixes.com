@@ -17,5 +17,5 @@ $must(str_contains($api,'http_response_code(403)'),'Legacy reset API requests mu
 $must(!str_contains($js,'fetch(')&&!str_contains($js,"operation:'test'"),'Old one-click reset JS cannot submit requests.');
 $must(!str_contains($sidebar,"'Switch Database'")&&!str_contains($sidebar,"'Online Model 2 Test'"),'Test UI entrypoints removed.');
 $must(str_contains($integrations,"throw new RuntimeException('The payment environment is fixed"),'Alternative mode-change POST blocked.');
-$must(str_contains($integrations,"preg_match('/(?:TEST|SANDBOX|STAGING)/i',\$key)"),'Staging keys hidden from production settings.');
+$must(str_contains($integrations,"preg_match('/(?:TEST|SANDBOX|STAGING|PAYMENT_MODE|ENVIRONMENT_MODE|PRODUCTION_LOCK|APP_ENV)/i',\$key)"),'Staging keys hidden from production settings.');
 echo "Verified no production reset UI/API, no environment switch and only read-only readiness checks.\n";
