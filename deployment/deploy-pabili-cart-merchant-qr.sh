@@ -31,8 +31,8 @@ declare -A EXPECTED_OLD=(
  ["assets/pabili-catalog.js"]="b4aeab07f7b91d6d2ca99682624f286aae96b657"
 )
 declare -A EXPECTED_NEW=(
- ["api/v1/_pabili_catalog.php"]="1a545c21ce8d4b2e64e891bb4bdde9f916ba8a8c"
- ["api/v1/_store_organizer_storefront.php"]="371e00ffdb0efb1c232c1e01fb809e35da6e526e"
+ ["api/v1/_pabili_catalog.php"]="654ca25d9baae62133030376f02494a1fc2a7461"
+ ["api/v1/_store_organizer_storefront.php"]="9b6235e8ad6ba91dc6b977c357675767317f4c9a"
  ["api/v1/_smart_pabili_qrph.php"]="dde6e548e71665d74f85d2806328ac6a82b1438b"
  ["api/v1/_smart_pabili_v3_payments.php"]="2d87fcfbb520ea47160651f28cb6a8120983519f"
  ["api/v1/_smart_pabili_v3.php"]="fdc650929d9fdc6c1d07b4b50df0c757c768e2a2"
