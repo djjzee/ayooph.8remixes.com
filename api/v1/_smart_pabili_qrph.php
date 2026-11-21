@@ -10,6 +10,20 @@ function ayooSpV3MerchantQrKindAllowed(string $kind):bool {
  return in_array($kind,['merchant_qr','business_gcash'],true);
 }
 
+/**
+ * Recognize the interoperable Philippine merchant (P2M) account template.
+ * P2P and ordinary URL QR must never be treated as merchant payments.
+ * This is FORMAT classification only, not proof that the displayed account
+ * belongs to a particular physical store; the assigned rider must compare
+ * the printed/POS merchant name during the explicit payment review.
+ */
+function ayooSpV3P2mTemplate(array $accounts):bool {
+ foreach($accounts as $template) {
+  if(!is_array($template))continue;
+  if(strtolower(trim((string)($template['00']??'')))==='ph.ppmi.p2m')return true;
+ }
+ return false;
+}
 function ayooSpV3QrAmountCents(string $amount):int {
  if(!preg_match('/^(\\d{1,8})(?:\\.(\\d{1,2}))?$/D',$amount,$m))
    throw new RuntimeException('qr_invalid_amount: QR Ph amount must have at most two decimals.');
@@ -26,5 +40,5 @@ function ayooSpV3Qr(string $raw):array {
  $accounts=[];for($i=26;$i<=51;$i++)if(isset($t[(string)$i])){$nested=ayooSpV3Tlv($t[(string)$i]);ksort($nested);$accounts[(string)$i]=$nested;}
  if(!$accounts)throw new RuntimeException('qr_identity_missing: Account association cannot be established.');
  $amount=isset($t['54'])?ayooSpV3QrAmountCents($t['54']):null;if($t['01']==='12'&&$amount===null)throw new RuntimeException('qr_dynamic_amount_missing: Dynamic QR needs its exact amount.');
- return ['fingerprint'=>hash('sha256',json_encode($accounts,JSON_THROW_ON_ERROR)),'dynamic'=>$t['01']==='12','amount_cents'=>$amount,'untrusted_display_name'=>mb_substr($t['59']??'',0,180),'provider_identity_verified'=>false];
+ return ['fingerprint'=>hash('sha256',json_encode($accounts,JSON_THROW_ON_ERROR)),'dynamic'=>$t['01']==='12','amount_cents'=>$amount,'untrusted_display_name'=>mb_substr($t['59']??'',0,180),'merchant_p2m_candidate'=>ayooSpV3P2mTemplate($accounts),'provider_identity_verified'=>false];
 }
