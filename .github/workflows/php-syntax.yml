@@ -144,6 +144,8 @@ jobs:
         run: php tests/smart_pabili_prepaid_approved_adjustment_test.php
       - name: Verify LIVE-first database switch navigation and payment lock safety
         run: php tests/live_first_database_navigation_policy_test.php
+      - name: Test Namecheap Admin Switch Database deployment safety
+        run: bash tests/cpanel_admin_navigator_deploy_test.sh
       - name: Check deployed PHP blobs match approved source hashes
         shell: bash
         run: |
