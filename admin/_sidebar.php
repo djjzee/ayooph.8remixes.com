@@ -16,7 +16,7 @@ function adminNavHelp(string $key): string {
         'products' => 'Mga produktong naka-list sa mga tindahan. Tingnan at pamahalaan ang availability ng item.',
         'promos' => 'Gumawa at mamahala ng promo codes, vouchers at discounts para sa AYOO orders.',
         'money' => 'Dito sinusuri ang sales, vendor at rider earnings, COD, payout queue at transaction records. Bawat payout ay may verification at review bago iproseso.',
-        'payouts' => 'Mga dating vendor at rider payout requests na puwedeng i-approve, i-reject o markahang paid. Sa Phase 6 TEST, hiwalay ang bagong Finance & Settlements flow.',
+        'payouts' => 'Mga dating vendor at rider payout requests na puwedeng i-approve, i-reject o markahang paid. Ang bagong settlement at reconciliation ay nasa Finance & Settlements.',
         'finance' => 'Tingnan ang AYOO commissions, financial records at manual adjustments. Hindi ito pareho sa pag-withdraw ng wallet balance.',
         'wallet' => 'Dito inaasikaso ang AYOO Pay withdrawal queue, source account at pag-reconcile ng payout transfers. Hindi ito kapareho ng Finance reports.',
         'reports' => 'Mga ulat tungkol sa orders, revenue, vendor at rider performance. Puwedeng pumili ng petsa at mag-export ng report.',
@@ -25,8 +25,8 @@ function adminNavHelp(string $key): string {
         'serviceareas' => 'Piliin at i-activate ang mga lungsod kung saan puwedeng mag-order o mag-operate ang AYOO.',
         'apps' => 'Pamamahala ng AYOO Android app download links at APK files para sa Customer, Vendor at Rider.',
         'privacy' => 'Mga request ng user para sa privacy o account deletion. Dapat suriin bago iproseso.',
-        'integrations' => 'Iisang page para sa PayMongo TEST/LIVE, Google sign-in, Maps, Firebase, API keys at app links. Master Admin at CEO lamang.',
-        'database_switch' => 'Buksan ang LIVE o hiwalay na TEST Admin. Hindi nito binabago ang ginagamit na MySQL database ng customer website.',
+        'integrations' => 'PayMongo LIVE, Google sign-in, Maps, Firebase, API keys at app links. Master Admin at CEO lamang.',
+        'transactioncontrol' => 'Read-only production status: payment acceptance, PayMongo keys at server lock.',
         'settings' => 'Mga patakaran ng AYOO tulad ng commissions, delivery fees, COD, payouts at iba pang system configuration.',
         'imageoptimizer' => 'Gumawa ng mas maliit na AVIF copies habang pinapanatili ang original JPG, PNG at WebP bilang fallback.',
         'staff' => 'Gumawa at mamahala ng AYOO admin at office staff accounts.',
@@ -116,11 +116,9 @@ $financeNavActive = in_array($section,['money','finance','wallet','payouts','rep
     adminHasPermission('privacy.view',$admin)?adminNavItem('privacy','Privacy Requests','PV','privacy_requests.php',$section==='privacy'):'',
     navLinkIf($admin,'settings.view','settings','System Settings','ST',$section),
     adminHasPermission('settings.manage',$admin)?adminNavItem('imageoptimizer','Image Optimizer','IM','image_optimizer.php',$section==='imageoptimizer'):'',
-    in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('model2test','Online Model 2 Test','M2','smart_pabili_test.php',$section==='model2test'):'',
     in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('integrations','APIs & Keys','API','integrations.php',$section==='integrations'):'',
-    ($admin['admin_level']??'')==='master'?adminNavItem('database_switch','Switch Database','DB','database_switch.php',$section==='database_switch'):'',
-    ($admin['admin_level']??'')==='master'?adminNavItem('transactioncontrol','Sandbox / Live','TC','transaction_control.php',$section==='transactioncontrol'):'',
-],in_array($section,['serviceareas','apps','privacy','settings','imageoptimizer','integrations','model2test','database_switch','transactioncontrol'],true))?>
+    ($admin['admin_level']??'')==='master'?adminNavItem('transactioncontrol','Production Status','PR','transaction_control.php',$section==='transactioncontrol'):'',
+],in_array($section,['serviceareas','apps','privacy','settings','imageoptimizer','integrations','transactioncontrol'],true))?>
 <?=adminNavGroup('administration','ADMIN & SECURITY',[
     $rbacReady?navLinkIf($admin,'staff.view','staff','Staff Accounts','SA',$section):'',
     $rbacReady?navLinkIf($admin,'roles.view','roles','Roles & Permissions','RB',$section):'',
