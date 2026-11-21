@@ -27,6 +27,16 @@ $dispatch=file_get_contents($root.'/api/v1/_smart_dispatch.php');
 $frontend=file_get_contents($root.'/admin/transaction_control.php');
 pmAssert(str_contains($mode,'if($current===1 && $requested===0)'),
          'Active TEST orders no longer block switching to LIVE');
+pmAssert(str_contains($mode,'tcLiveCodPreflight($pdo)'), 'No LIVE activation with ambiguous old COD exposure');
+pmAssert(str_contains($mode,'Unresolved COD incidents')&&str_contains($mode,'unresolved TEST/shared COD obligations'),
+         'COD safety must protect legacy TEST cash liabilities without cancelling orders');
+$integrations=file_get_contents($root.'/admin/integrations.php');
+pmAssert(str_contains($integrations,'This integration page cannot bypass payment-mode safety checks'),
+         'Legacy integration mode writes disabled');
+$diagnostic=file_get_contents($root.'/deployment/check-financial-mode-isolation.php');
+pmAssert(str_contains($diagnostic,"PHP_SAPI!=='cli'"),'Read-only mode diagnostic not exposed over HTTP');
+pmAssert(str_contains($diagnostic,"'safe_to_auto_enable'=>false"),'Diagnostics must not automatically enable money movement');
+
 pmAssert(!str_contains($mode,'Finish or cancel $active active transaction(s) before switching mode.'),
          'old destructive-feeling unconditional active guard removed');
 pmAssert(str_contains($mode,"'records_deleted'=>false"),'Audit states preservation');
