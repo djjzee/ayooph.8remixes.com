@@ -144,6 +144,10 @@ jobs:
         run: php tests/smart_pabili_prepaid_approved_adjustment_test.php
       - name: Verify LIVE-first database switch navigation and payment lock safety
         run: php tests/live_first_database_navigation_policy_test.php
+      - name: Test one-button TEST financial reset safety and data preservation
+        run: |
+          php tests/one_button_sandbox_reset_policy_test.php
+          node --check admin/assets/transaction-control.js
       - name: Test Namecheap Admin Switch Database deployment safety
         run: bash tests/cpanel_admin_navigator_deploy_test.sh
       - name: Test prepaid adjustment deployment dependency before Admin and Rider
