@@ -16,8 +16,10 @@ $checks=[
     // Rider cash must not be restricted to a partner/approved store.
     'Personal cash is not gated on merchant approval'=>!str_contains($cash,'SELECT enabled,frozen FROM ayoo_sp_v3_stores')
         && !str_contains($cash,'This store is not approved for Smart Pabili checkout.'),
-    'QR retains approved store and recipient controls'=>str_contains($payments,'ayoo_sp_v3_stores')
-        && str_contains($payments,'unknown_recipient:'),
+    'QR retains store approval, rider confirmation and risk checks'=>str_contains($payments,'ayoo_sp_v3_stores')
+        && str_contains($payments,'merchant_confirmation_required:')
+        && str_contains($payments,'recipient_revoked:')
+        && str_contains($payments,'ayooSpV3Risk('),
     'One cash claim per order'=>str_contains($cash,'UNIQUE KEY uq_cash_advance_order (order_id)'),
     'Idempotent cash request key'=>str_contains($cash,'UNIQUE KEY uq_cash_advance_request (request_key)'),
     'QR attempts inspected before cash'=>str_contains($cash,"status NOT IN('failed','blocked') LIMIT 1 FOR UPDATE"),
