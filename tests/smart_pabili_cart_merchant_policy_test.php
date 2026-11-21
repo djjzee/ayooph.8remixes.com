@@ -30,7 +30,7 @@ policy(str_contains($web,'store.cart_eligible ?? store.is_open') &&
        str_contains($web,'store.checkout_ready === false'),
        'Website cart remains available but warns checkout needs Finance');
 policy(str_contains($checkout,'ayooSpAssertCheckout($pdo') &&
-       str_contains($gate,'ayooSpV3CanCheckout($pdo)') &&
+       str_contains($gate,'function ayooSpV3CanCheckout(PDO $pdo)') &&
        str_contains($gate,'ayooSpV3LiveGate($pdo)'),
        'Verified checkout/provider protections must not be bypassed');
 policy(ayooSpV3MerchantQrKindAllowed('merchant_qr') &&
