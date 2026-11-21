@@ -17,7 +17,8 @@ policy(str_contains($legacy,"'cart_eligible'=>\$cartReady") &&
        'Pabili legacy catalog availability cannot be driven by the Finance preflight');
 policy(str_contains($legacy,"'checkout_ready'=>\$checkoutReady") &&
        str_contains($legacy,"'checkout_message'=>\$checkoutReason") &&
-       str_contains($legacy,"ayooPcPurchasePreflight(\$p"),
+       str_contains($legacy,"ayooPcPurchasePreflight(\$p") &&
+       !str_contains($legacy,"if(!array_filter(\$kinds"),
        'Legacy catalog retains separate checkout readiness');
 policy(str_contains($organizer,"'branch_eligible'=>\$cartEligible") &&
        str_contains($organizer,"'is_open'=>\$model==='smart_pabili'") &&
@@ -49,10 +50,11 @@ policy(str_contains($inspect,'ayooSpV3MerchantQrKindAllowed') &&
        str_contains($inspect,"'payment_sent'=>false"),
        'Scan-only personal QR rejected without money movement');
 $authorize=substr($qr,$authorizeStart);
-policy(str_contains($authorize,'merchant_qr_required: Scan the Finance-verified merchant/business QR Ph') &&
+policy(str_contains($authorize,'merchant_qr_required:') &&
+       str_contains($authorize,'merchant_confirmation_required:') &&
        str_contains($authorize,'ayooSpV3MerchantQrKindAllowed') &&
        str_contains($authorize,'ayooSpV3Risk('),
-       'Authorization rechecks merchant kind, recipient fingerprint and risk control');
+       'Authorization confirms a real merchant P2M at checkout and preserves risk/cap checks');
 policy(!str_contains($admin,'<option value="personal_gcash">') &&
        !str_contains($admin,"v3Start('personal_first_use')"),
        'Personal QR enrollment and first-use action removed from Admin UI');
