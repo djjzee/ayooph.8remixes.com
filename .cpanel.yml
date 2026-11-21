@@ -1,10 +1,11 @@
 ---
-# AYOO cPanel production deployment — scoped, reviewed and rollback-safe.
-# Admin Switch Database must deploy as actual PHP files (it is NOT automatic from Git pull).
-# Cash Advance remains hash-guarded and unchanged.
-# Neither task writes SQL or switches PayMongo provider credentials.
+# AYOO Namecheap cPanel / Git deployment — code-only, audited and backup-first.
+# The historic Rider cash-advance installer remains in the repository for
+# audits/rollback, but is not reusable from current main: four PHP source SHAs
+# were superseded by the independently reviewed merchant-QR release (#42).
+# Keep provider QR outgoing kill switches ON; this deploy cannot send money.
 deployment:
   tasks:
     - /bin/bash deployment/deploy-prepaid-adjustment-dependency.sh
     - /bin/bash deployment/deploy-admin-environment-nav.sh
-    - /bin/bash deployment/deploy-rider-cash-advance.sh
+    - /bin/bash deployment/deploy-pabili-cart-merchant-qr.sh
