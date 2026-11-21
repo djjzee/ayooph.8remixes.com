@@ -128,6 +128,30 @@ jobs:
         run: php tests/rider_cash_advance_guards_test.php
       - name: Test cash-to-cash COD financial split and no double payout
         run: php tests/smart_pabili_cash_cod_net_test.php
+      - name: Verify Smart Pabili cart always selectable and merchant QR only
+        run: |
+          php tests/smart_pabili_cart_merchant_policy_test.php
+          bash -n deployment/deploy-pabili-cart-merchant-qr.sh
+          node --check assets/pabili-catalog.js
+          python3 - <<'PY'
+          import pathlib,re,subprocess
+          s=pathlib.Path('deployment/deploy-pabili-cart-merchant-qr.sh').read_text()
+          files=['api/v1/_pabili_catalog.php',
+                 'api/v1/_store_organizer_storefront.php',
+                 'api/v1/_smart_pabili_qrph.php',
+                 'api/v1/_smart_pabili_v3_payments.php',
+                 'api/v1/_smart_pabili_v3.php',
+                 'admin/smart_pabili_v3.php',
+                 'assets/pabili-catalog.js']
+          for p in files:
+              sha=subprocess.check_output(['git','hash-object',p],text=True).strip()
+              assert f'["{p}"]="{sha}"' in s,'Unreviewed source '+p
+          assert 'declare -A EXPECTED_OLD' in s and 'declare -A EXPECTED_NEW' in s
+          assert 'trap rollback ERR' in s and 'cp -p "$LIVE/$rel" "$BACKUP/$rel"' in s
+          assert 'LIVE="/home/vremetxe/ayooph.8remixes.com"' in s
+          assert 'mysql -' not in s and 'DROP TABLE' not in s and 'ayooPaymentWriteMode(' not in s
+          print('Reviewed 7-file, hash-pinned, backup-first deployment policy.')
+          PY
       - name: Test QR Ph scanner fingerprint, tamper rejection and no-send inspection
         run: php tests/smart_pabili_qrph_inspection_test.php
       - name: Test QR-funded COD net and live outgoing safety
