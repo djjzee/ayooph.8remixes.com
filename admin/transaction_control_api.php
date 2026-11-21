@@ -95,6 +95,48 @@ function tcModeColumn(PDO $pdo, string $table): ?string
     return null;
 }
 
+/**
+ * Shared old COD tables are NOT mode-isolated yet. A live switch is unsafe
+ * while TEST cash liabilities, pending remittances or untagged COD money exist.
+ * This check reads only metadata/aggregates and NEVER deletes/cancels records.
+ */
+function tcLiveCodPreflight(PDO $pdo):void
+{
+    if(tcTableExists($pdo,'ayoo_phase5_cod_obligations')){
+        $n=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_phase5_cod_obligations
+            WHERE state NOT IN('settled','released')")->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Cannot start LIVE with '.$n.' unresolved TEST/shared COD obligations. Preserve them; a reviewed TEST/LIVE COD-ledger migration is required. No orders were cancelled.');
+    }
+    if(tcTableExists($pdo,'ayoo_phase5_cod_remittances')){
+        $n=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_phase5_cod_remittances WHERE status='pending'")->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Pending COD remittances lack reliable TEST/LIVE ownership. A reviewed COD ledger migration is required before LIVE.');
+    }
+    if(tcTableExists($pdo,'rider_cod_remittances')){
+        $n=(int)$pdo->query('SELECT COUNT(*) FROM rider_cod_remittances')->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Legacy COD remittance history needs TEST/LIVE classification before LIVE is enabled. No data deleted.');
+    }
+    if(tcTableExists($pdo,'ayoo_phase5_cod_incidents')){
+        $n=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_phase5_cod_incidents WHERE status IN('open','investigating')")->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Unresolved COD incidents are still shared across environments. Finance must isolate them first.');
+    }
+    foreach(['orders'=>'order','pabili_requests'=>'pabili','pharmacy_requests'=>'pharmacy'] as $table=>$service){
+        if(!tcTableExists($pdo,$table))continue;
+        $hasOb=tcTableExists($pdo,'ayoo_phase5_cod_obligations');
+        $join=$hasOb?"LEFT JOIN ayoo_phase5_cod_obligations b ON b.service='{$service}' AND b.service_id=t.id":'';
+        $missing=$hasOb?'AND b.id IS NULL':'';
+        $n=(int)$pdo->query("SELECT COUNT(*) FROM `{$table}` t {$join}
+            WHERE t.financial_livemode=0 AND t.payment_method='cod'
+              AND t.rider_id IS NOT NULL AND t.status NOT IN('cancelled','rejected')
+              {$missing}")->fetchColumn();
+        if($n>0)throw new RuntimeException(
+            'Unclassified historical TEST COD bookings in '.$table.' could leak into LIVE allocation. Complete COD isolation before switching.');
+    }
+}
+
 
 /** Refuse one-click TEST reset when shared LIVE balances could be touched. */
 function tcSandboxPreflight(PDO $pdo,bool $deferPendingTestTopups=false):void {
@@ -468,6 +510,7 @@ try{
         $busy=(int)$pdo->query("SELECT COUNT(*) FROM ayoo_transaction_reset_jobs WHERE status IN ('queued','running')")->fetchColumn();
         if($busy>0)throw new RuntimeException('Finish or cancel the sandbox reset before switching payment mode.');
         $current=ayooFinancialLivemode();$requested=$mode==='live'?1:0;
+        if($current===0 && $requested===1)tcLiveCodPreflight($pdo);
         // TEST -> LIVE: demo orders may remain active and are never deleted.
         // LIVE -> TEST: prevent in-flight real-money events from becoming
         // irreconcilable in endpoints that still use active-mode provider keys.
