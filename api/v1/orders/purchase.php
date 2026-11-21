@@ -11,7 +11,7 @@ try{
  $action=(string)($in['action']??'status');$data=[];$device=(string)($in['device_hash']??'');
  if($method==='GET'||in_array($action,['status','refresh'],true))$data=ayooSpV3Payload($pdo,$id,'rider');
  elseif($action==='inspect_qr')$data=ayooSpV3InspectQr($pdo,$id,$actor,$device,(string)($in['qr_string']??''));
- elseif($action==='authorize')$data=ayooSpV3Authorize($pdo,$id,$actor,$device,(string)($in['qr_string']??''));
+ elseif($action==='authorize')$data=ayooSpV3Authorize($pdo,$id,$actor,$device,(string)($in['qr_string']??''),!empty($in['merchant_confirmed']));
  elseif($action==='confirm')$data=ayooSpV3Confirm($pdo,$id,$actor,$device,(string)($in['authorization_id']??''),(string)($in['authorization_token']??''));
  elseif($action==='proof_challenge')$data=ayooSpV3ProofChallenge($pdo,$id,$actor,$device,(string)($in['kind']??''));
  elseif($action==='proof_upload')$data=ayooSpV3Upload($pdo,$id,$actor,$device,$in);
