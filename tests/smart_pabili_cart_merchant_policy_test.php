@@ -13,16 +13,19 @@ $web=(string)file_get_contents($root.'/assets/pabili-catalog.js');
 
 policy(str_contains($legacy,"'cart_eligible'=>\$cartReady") &&
        str_contains($legacy,"'branch_eligible'=>\$cartReady") &&
-       str_contains($legacy,"'is_open'=>\$cartReady"),
+       str_contains($legacy,"'is_open'=>\$status['operating_is_open']===true"),
        'Pabili legacy catalog availability cannot be driven by the Finance preflight');
 policy(str_contains($legacy,"'checkout_ready'=>\$checkoutReady") &&
        str_contains($legacy,"'checkout_message'=>\$checkoutReason") &&
        str_contains($legacy,"ayooPcPurchasePreflight(\$p"),
        'Legacy catalog retains separate checkout readiness');
 policy(str_contains($organizer,"'branch_eligible'=>\$cartEligible") &&
-       str_contains($organizer,"'is_open'=>\$cartEligible") &&
+       str_contains($organizer,"'is_open'=>\$model==='smart_pabili'") &&
        str_contains($organizer,"'checkout_ready'=>\$checkoutReady"),
        'Organizer merchant finance preflight cannot block cart selection');
+policy(str_contains($legacy,"\$cartReady=!empty(\$active)") &&
+       str_contains($organizer,"\$cartEligible=\$model==='smart_pabili'?!empty(\$active)"),
+       'Available assisted catalog items remain selectable while store and Finance toggles are off');
 policy(str_contains($web,'store.cart_eligible ?? store.is_open') &&
        str_contains($web,'store.checkout_ready === false'),
        'Website cart remains available but warns checkout needs Finance');
