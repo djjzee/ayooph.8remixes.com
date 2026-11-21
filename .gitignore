@@ -9,6 +9,8 @@
 /vendor/assets/*
 !/vendor/assets/register.js
 *.log
+# cPanel/PHP logs have no extension; ignore at any directory depth.
+error_log
 
 # AYOO production secrets and runtime data
 /.well-known/
