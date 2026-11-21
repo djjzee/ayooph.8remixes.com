@@ -1,6 +1,9 @@
 ---
-# AYOO Model 2 Rider Cash Advance: only reviewed, hash-pinned PHP files.
-# One-time database table installation is a separate Finance-admin action.
+# AYOO cPanel production deployment — scoped, reviewed and rollback-safe.
+# Admin Switch Database must deploy as actual PHP files (it is NOT automatic from Git pull).
+# Cash Advance remains hash-guarded and unchanged.
+# Neither task writes SQL or switches PayMongo provider credentials.
 deployment:
   tasks:
+    - /bin/bash deployment/deploy-admin-environment-nav.sh
     - /bin/bash deployment/deploy-rider-cash-advance.sh
