@@ -103,7 +103,7 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   // for NEW AYOO-funded store payments. Prior personal QR approvals remain
   // in historical audit records but cannot grant new authorizations.
   $merchantRecipient=$recipient!==null &&
-      in_array((string)$recipient['kind'],['merchant_qr','business_gcash'],true);
+      ayooSpV3MerchantQrKindAllowed((string)$recipient['kind']);
   // Fail closed: PayMongo wallet outgoing QR contract remains independently
   // gated, even when the QR and merchant association have been inspected.
   $providerReady=ayooSpV3CanCheckout($pdo);
@@ -150,7 +150,7 @@ function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr
   $pdo->prepare("INSERT INTO ayoo_sp_v3_recipients(vendor_id,kind,fingerprint,label,association_evidence,ownership_evidence,status,proposed_by,verified_at_utc) VALUES(?,'sandbox_fixture',?,'TEST SIMULATION - NO MERCHANT PAYMENT','TEST fixture only; no merchant association asserted','TEST only; no merchant ownership asserted','approved',?,UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE fingerprint=VALUES(fingerprint)")->execute([(int)$o['vendor_id'],$decoded['fingerprint'],$actor]);
  }
  $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_recipients WHERE vendor_id=? AND fingerprint=? AND status='approved' FOR UPDATE");$q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC);if(!$recipient)throw new RuntimeException('unknown_recipient: QR display text does not verify store ownership. Ask Finance to independently verify the branch account.');
- if(!$catalogTest&&!in_array((string)$recipient['kind'],['merchant_qr','business_gcash'],true))
+ if(!$catalogTest&&!ayooSpV3MerchantQrKindAllowed((string)$recipient['kind']))
   throw new RuntimeException('merchant_qr_required: Scan the Finance-verified merchant/business QR Ph registered to this branch. Personal GCash/InstaPay transfer QR is not accepted.');
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$items=$q->fetchAll(PDO::FETCH_ASSOC);$amount=function_exists('ayooSpV2Actual')?ayooSpV2Actual($pdo,$id,$items):ayooSpAssertResolved($items);
  $final=$amount+ayooSpV2CheckoutHandling($o,$o)+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);if($o['purchase_authorized_total_cents']===null||$final>(int)$o['purchase_authorized_total_cents'])throw new RuntimeException('customer_approval_required: Review the final cashier total before requesting store payment.');
