@@ -51,7 +51,7 @@ declare -A EXPECTED_OLD=(
  ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
 )
 declare -A EXPECTED_NEW=(
- ["api/v1/_pabili_catalog.php"]="f14b19d0aa6ce21f4f3f4a4df5248d0525ee8d15"
+ ["api/v1/_pabili_catalog.php"]="d2769dd4a9a01a9a1051de3ee55d772b5ffe560a"
  ["api/v1/_store_organizer_storefront.php"]="9b6235e8ad6ba91dc6b977c357675767317f4c9a"
  ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
  ["api/v1/_smart_pabili_v3_payments.php"]="e5b54415609faf327232035501392294eb8fd9c2"
