@@ -36,14 +36,14 @@ pmAssert(str_contains($record,"['order','pabili','pharmacy']")&&str_contains($re
          'API read visibility is scoped, including with no trash table');
 pmAssert(str_contains($dispatch,'$financialMode=ayooFinancialLivemode()'),
          'Direct dispatch booking cannot cross modes');
-pmAssert(str_contains($dispatch,"AND o.financial_livemode={$"."mode}") &&
+pmAssert(str_contains($dispatch,'AND o.financial_livemode={$mode}') &&
          str_contains($dispatch,'a.state=\'queued\''),
          'Queued rider jobs cannot block riders in other mode');
 pmAssert(str_contains($admin,'adminModeScopedPredicate($pdo,\'financial_adjustments\',\'fa\')'),
          'Admin finance list scoped');
-pmAssert(str_contains($admin,"adminModeScopedPredicate($"."pdo,'vendor_payout_requests','vp')"),
+pmAssert(str_contains($admin,'adminModeScopedPredicate($pdo,\'vendor_payout_requests\',\'vp\')'),
          'Admin vendor payout list scoped');
-pmAssert(str_contains($admin,"adminModeScopedPredicate($"."pdo,'rider_payout_requests','rp')"),
+pmAssert(str_contains($admin,'adminModeScopedPredicate($pdo,\'rider_payout_requests\',\'rp\')'),
          'Admin rider payout list scoped');
 pmAssert(str_contains($frontend,'Switching changes PayMongo payment acceptance'),
          'Explicit non-destructive mode switch information');
