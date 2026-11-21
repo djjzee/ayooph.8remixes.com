@@ -10,7 +10,7 @@ $pdo=adminDb();
 // Production Admin does not expose or accept sandbox/staging credentials.
 $catalog=array_filter(ayooIntegrationCatalog(),
     static fn(array $field,string $key):bool =>
-        preg_match('/(?:TEST|SANDBOX|STAGING)/i',$key)===0,
+        preg_match('/(?:TEST|SANDBOX|STAGING|PAYMENT_MODE|ENVIRONMENT_MODE|PRODUCTION_LOCK|APP_ENV)/i',$key)===0,
     ARRAY_FILTER_USE_BOTH);
 $vault=ayooIntegrationVault();$error='';$notice='';$actor=(int)$admin['id'];
 function integrationCurrentValues(PDO $pdo):array {
