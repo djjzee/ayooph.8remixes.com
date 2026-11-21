@@ -15,10 +15,19 @@ function ayooTrashTableReady(PDO $pdo): bool
 
 function ayooTrashPredicate(PDO $pdo, string $type, string $alias): string
 {
-    if (!ayooTrashTableReady($pdo)) return '1=1';
-    if (!preg_match('/^[a-zA-Z0-9_]+$/', $alias)) throw new RuntimeException('Invalid SQL alias.');
+    if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $alias))
+        throw new RuntimeException('Invalid SQL alias.');
     $safeType = str_replace("'", '', $type);
-    return "NOT EXISTS (SELECT 1 FROM deleted_data ayoo_dd WHERE ayoo_dd.entity_type='{$safeType}' AND ayoo_dd.entity_id={$alias}.id)";
+    $visible=ayooTrashTableReady($pdo)
+        ?"NOT EXISTS (SELECT 1 FROM deleted_data ayoo_dd WHERE ayoo_dd.entity_type='{$safeType}' AND ayoo_dd.entity_id={$alias}.id)"
+        :'1=1';
+    // A shared TEST+LIVE schema uses financial_livemode on every transaction.
+    // This always applies, even when deleted_data has not been installed.
+    if(in_array($safeType,['order','pabili','pharmacy'],true)){
+        require_once __DIR__.'/_financial_mode.php';
+        return '('.$alias.'.financial_livemode='.ayooFinancialLivemode().' AND '.$visible.')';
+    }
+    return $visible;
 }
 
 function ayooRecordIsDeleted(PDO $pdo, string $type, int $id): bool
