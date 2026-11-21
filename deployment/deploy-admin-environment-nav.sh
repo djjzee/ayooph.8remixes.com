@@ -26,7 +26,7 @@ declare -A EXPECTED_NEW=(
   ["admin/transaction_control.php"]="e5164a3ad93bb3e528efce562085edaef26d318b"
   ["admin/transaction_control_api.php"]="1830abd055de3b75923ddd86a5027cc8f6857948"
   ["admin/integrations.php"]="89b57f76c869d2bc7d75df5072701d243eb58c19"
-  ["admin/assets/transaction-control.js"]="34f8ed9068297e99cd04578fb40579beb5b98b62"
+  ["admin/assets/transaction-control.js"]="6e262e5390bf51020a931304dc32b5181630ad2f"
   ["admin/smart_pabili_test.php"]="34b9f8d5aa440dbfac5cb9a63b7947188169e999"
 )
 # Previous reviewed webroot blobs at last confirmed cPanel deployment 3dcf06d6.
