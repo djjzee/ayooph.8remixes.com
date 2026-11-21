@@ -41,20 +41,20 @@ declare -a FILES=(
  "api/v1/orders/purchase.php"
 )
 declare -A EXPECTED_OLD=(
- ["api/v1/_pabili_catalog.php"]="f14b19d0aa6ce21f4f3f4a4df5248d0525ee8d15"
+ ["api/v1/_pabili_catalog.php"]="654ca25d9baae62133030376f02494a1fc2a7461"
  ["api/v1/_store_organizer_storefront.php"]="bf160d0aed9bab3c23718345fef8a94a437c2b63"
- ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
- ["api/v1/_smart_pabili_v3_payments.php"]="e5b54415609faf327232035501392294eb8fd9c2"
+ ["api/v1/_smart_pabili_qrph.php"]="dde6e548e71665d74f85d2806328ac6a82b1438b"
+ ["api/v1/_smart_pabili_v3_payments.php"]="2d87fcfbb520ea47160651f28cb6a8120983519f"
  ["api/v1/_smart_pabili_v3.php"]="12c23d421767b0fafea1c54da3b57e4a0f551672"
  ["admin/smart_pabili_v3.php"]="7d330ad32889679e05708aa7ca3415df7033e1e7"
  ["assets/pabili-catalog.js"]="b4aeab07f7b91d6d2ca99682624f286aae96b657"
  ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
 )
 declare -A EXPECTED_NEW=(
- ["api/v1/_pabili_catalog.php"]="654ca25d9baae62133030376f02494a1fc2a7461"
+ ["api/v1/_pabili_catalog.php"]="f14b19d0aa6ce21f4f3f4a4df5248d0525ee8d15"
  ["api/v1/_store_organizer_storefront.php"]="9b6235e8ad6ba91dc6b977c357675767317f4c9a"
- ["api/v1/_smart_pabili_qrph.php"]="dde6e548e71665d74f85d2806328ac6a82b1438b"
- ["api/v1/_smart_pabili_v3_payments.php"]="2d87fcfbb520ea47160651f28cb6a8120983519f"
+ ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
+ ["api/v1/_smart_pabili_v3_payments.php"]="e5b54415609faf327232035501392294eb8fd9c2"
  ["api/v1/_smart_pabili_v3.php"]="fdc650929d9fdc6c1d07b4b50df0c757c768e2a2"
  ["admin/smart_pabili_v3.php"]="60ac9f31b7d018a8fb33ed1a66301698502523a7"
  ["assets/pabili-catalog.js"]="22fea4759dd707b5ce8e3df3dc9b1bca80f8e6a1"
