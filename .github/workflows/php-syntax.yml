@@ -104,7 +104,8 @@ jobs:
           bash -n deployment/deploy-customer-credit-test-v1.sh
           # Archived Customer Credit script remains checked, but is no longer
           # the active cPanel deployment entry.
-          grep -Fq 'deployment/deploy-rider-cash-advance.sh' .cpanel.yml
+          grep -Fq 'deployment/deploy-pabili-cart-merchant-qr.sh' .cpanel.yml
+          ! grep -Fq 'deployment/deploy-rider-cash-advance.sh' .cpanel.yml
           grep -Fq 'api/v1/_customer_credit.php' deployment/deploy-customer-credit-test-v1.sh
           grep -Fq 'api/v1/customer/credit.php' deployment/deploy-customer-credit-test-v1.sh
           grep -Fq 'api/v1/rider/orders/status.php' deployment/deploy-customer-credit-test-v1.sh
