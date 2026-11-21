@@ -6,8 +6,9 @@ import pathlib,re,subprocess
 script=pathlib.Path('deployment/deploy-admin-environment-nav.sh').read_text()
 cpanel=pathlib.Path('.cpanel.yml').read_text()
 assert '/bin/bash deployment/deploy-admin-environment-nav.sh' in cpanel, 'Admin deploy task missing'
-assert '/bin/bash deployment/deploy-rider-cash-advance.sh' in cpanel, 'Existing Cash Advance task must be kept'
-assert cpanel.index('deploy-admin-environment-nav.sh') < cpanel.index('deploy-rider-cash-advance.sh'), 'Admin deployment must be first'
+assert '/bin/bash deployment/deploy-pabili-cart-merchant-qr.sh' in cpanel, 'Reviewed merchant QR task must be enabled'
+assert cpanel.index('deploy-admin-environment-nav.sh') < cpanel.index('deploy-pabili-cart-merchant-qr.sh'), 'Admin dependencies must deploy before merchant QR changes'
+assert '/bin/bash deployment/deploy-rider-cash-advance.sh' not in cpanel, 'Superseded Rider SHA script cannot run with latest PHP source'
 block=re.search(r'declare -A EXPECTED_NEW=\((.*?)\)\s*# Previous reviewed',script,re.S)
 assert block, 'Missing SHA manifest'
 manifest=dict(re.findall(r'\["([^"]+)"\]="([a-f0-9]{40})"',block.group(1)))
