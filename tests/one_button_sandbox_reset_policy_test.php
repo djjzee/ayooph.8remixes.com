@@ -17,6 +17,8 @@ $must(str_contains($api,'verifyCsrf()'),'CSRF check required.');
 $must(str_contains($api,"AYOO_PRODUCTION_LOCK"),'Production lock required.');
 $must(str_contains($api,"tcBackup(\$pdo,'orders'"),'Data backup must precede deletion.');
 $must(str_contains($api,'tcResetSandboxPurchaseBudget($pdo)'),'The virtual fund must become zero.');
+$must(str_contains($api,'tcResetSandboxPurchaseFloat($pdo)'),'Zero only TEST rider purchase float.');
+$must(str_contains($api,'WHERE livemode=0 AND (balance_cents<>0 OR authorized_limit_cents<>0)'),'Verify TEST purchase float is zero.');
 $must(str_contains($api,'tcVerifyZeroTestMoney($pdo)'),'Verify zero financial records and wallet balances.');
 $must(str_contains($api,"WHERE setting_key='ayoo_sandbox_purchase_fund_cents'"),'Only zero TEST budget setting.');
 $must(str_contains($api,'LIVE or unclassified store transfer records exist'),'Protect real store transfers.');
