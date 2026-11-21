@@ -8,6 +8,17 @@ if(($admin['admin_level']??'')!=='master'){http_response_code(403);exit('Master 
 $pdo=adminDb();
 $csrf=csrfToken();
 $mode=ayooPaymentMode();
+// Read-only counts: switching must never delete or archive either history.
+$historyByMode=['test'=>0,'live'=>0,'unclassified'=>0];
+foreach(['orders','pabili_requests','pharmacy_requests'] as $table){
+    try{
+        $q=$pdo->query("SELECT financial_livemode mode_key,COUNT(*) total FROM `$table` GROUP BY financial_livemode");
+        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $record){
+            $key=$record['mode_key']===null?'unclassified':((int)$record['mode_key']===1?'live':'test');
+            $historyByMode[$key]+=(int)$record['total'];
+        }
+    }catch(Throwable $ignored){$historyByMode['unclassified']++;}
+}
 $fundError='';
 try {$fund=ayooSpTestFundStatus($pdo);}
 catch(Throwable $e){
@@ -54,7 +65,9 @@ header('X-Frame-Options: DENY');
 </button>
 </div>
 <p class="tc-mode-state">Currently active: <strong><?=$mode==='test'?'SANDBOX (TEST)':'LIVE (REAL MONEY)'?></strong></p>
-<p class="muted">Switching changes PayMongo payment acceptance for new transactions. It does not erase past orders or bypass payment verification. Live activation needs valid LIVE credentials and server safety checks.</p>
+<p class="muted">Saved records (never deleted by switching): TEST <strong><?=number_format($historyByMode['test'])?></strong> transaction(s) · LIVE <strong><?=number_format($historyByMode['live'])?></strong> transaction(s).</p>
+<?php if($historyByMode['unclassified']>0):?><p class="muted" role="alert">There are <?=number_format($historyByMode['unclassified'])?> legacy or unreadable financial-mode records. Finance must classify them before they can be shown in either environment.</p><?php endif;?>
+<p class="muted">Switching changes which payment environment is active and which transaction history is visible. The other environment is preserved unchanged. LIVE starts with zero orders when no LIVE orders have ever been created, and returning to LIVE restores previous LIVE records. Switching does not run Reset Sandbox Data or bypass PayMongo verification. Unfinished LIVE money transfers still require reconciliation before returning to TEST.</p>
 </section>
 <section class="panel tc-simple-fund">
 <div class="tc-fund-title"><div><h2>Sandbox Purchase Fund</h2>
