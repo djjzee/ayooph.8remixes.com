@@ -212,3 +212,26 @@ function adminTrashNotDeleted(string $type,string $alias): string
     }
     return $visible;
 }
+
+/**
+ * Explicit payment-mode filter for legacy financial tables.
+ * Older schemas without a mode marker are NEVER silently shown in LIVE.
+ */
+function adminModeScopedPredicate(PDO $pdo,string $table,string $alias):string
+{
+    if(!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D',$table)
+        ||!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D',$alias))
+        throw new InvalidArgumentException('Invalid financial table or alias.');
+    if(!function_exists('ayooFinancialLivemode'))
+        throw new RuntimeException('Financial mode not initialized.');
+    static $modeFields=[];
+    if(!array_key_exists($table,$modeFields)){
+        $q=$pdo->prepare("SELECT COLUMN_NAME FROM information_schema.columns
+            WHERE table_schema=DATABASE() AND table_name=?
+              AND column_name IN ('financial_livemode','livemode')
+            ORDER BY CASE column_name WHEN 'financial_livemode' THEN 0 ELSE 1 END LIMIT 1");
+        $q->execute([$table]);$modeFields[$table]=(string)($q->fetchColumn()?:'');
+    }
+    $field=$modeFields[$table];
+    return $field!==''?$alias.'.'.$field.'='.ayooFinancialLivemode():'0=1';
+}
