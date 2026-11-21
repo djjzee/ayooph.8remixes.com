@@ -25,7 +25,7 @@ declare -A EXPECTED_NEW=(
   ["admin/_sidebar.php"]="a4214f75269d61979c549da6982bf3905becf4dc"
   ["admin/transaction_control.php"]="e5164a3ad93bb3e528efce562085edaef26d318b"
   ["admin/transaction_control_api.php"]="1830abd055de3b75923ddd86a5027cc8f6857948"
-  ["admin/integrations.php"]="89b57f76c869d2bc7d75df5072701d243eb58c19"
+  ["admin/integrations.php"]="b6bdc4625db386d8f42f94a37c49b0d2f6cccf16"
   ["admin/assets/transaction-control.js"]="6e262e5390bf51020a931304dc32b5181630ad2f"
   ["admin/smart_pabili_test.php"]="34b9f8d5aa440dbfac5cb9a63b7947188169e999"
 )
