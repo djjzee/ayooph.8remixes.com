@@ -27,13 +27,10 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
    $app=(string)($_POST['app']??'');$files=ayooIntegrationAndroidFiles($values,$app);$tmp=tempnam(sys_get_temp_dir(),'ayoo-integration-');if($tmp===false)throw new RuntimeException('Temporary export unavailable.');
    try{$zip=new ZipArchive();if($zip->open($tmp,ZipArchive::OVERWRITE)!==true)throw new RuntimeException('ZIP export unavailable.');foreach($files as $name=>$bytes)$zip->addFromString($name,$bytes);$zip->close();adminAudit($pdo,$actor,'integrations.android_export','integration',0,['app'=>$app]);header('Content-Type: application/zip');header('Content-Disposition: attachment; filename="AYOO-'.$app.'-public-build-config.zip"');readfile($tmp);}finally{@unlink($tmp);}exit;
   }elseif($action==='payment_mode'){
-   // All TEST/LIVE transitions must pass the dedicated protected mode workflow.
-   // Never bypass its outstanding payment checks through old integrations posts.
-   throw new RuntimeException('Use Sandbox / Live > Payment Mode. Direct integration mode changes are disabled to protect TEST and LIVE financial history.');
-   if(($admin['admin_level']??'')!=='master')throw new RuntimeException('Only the Master Admin can change TEST/LIVE payment acceptance.');
-   $mode=(string)($_POST['payment_mode']??'');if(!in_array($mode,['test','live'],true)||($_POST['risk_ack']??'')!=='1')throw new RuntimeException('Confirm the selected payment acceptance mode.');
-   if($mode==='live'){foreach(['PAYMONGO_LIVE_PUBLIC_KEY','PAYMONGO_LIVE_SECRET_KEY','PAYMONGO_LIVE_WEBHOOK_SECRET'] as $key)if($values[$key]==='')throw new RuntimeException('Configure all LIVE payment acceptance keys first.');ayooIntegrationValidate(array_intersect_key($values,array_flip(['PAYMONGO_LIVE_PUBLIC_KEY','PAYMONGO_LIVE_SECRET_KEY'])), $values);}
-   ayooPaymentWriteMode($mode,(string)$admin['email']);adminAudit($pdo,$actor,'integrations.payment_mode','integration',0,['mode'=>$mode]);$notice='Payment acceptance mode saved. Model 2 outgoing payment locks are unchanged.';
+   // Old settings POST is intentionally disabled. The dedicated switch
+   // enforces password, signed-in Master Admin, CSRF, unclassified mode audit,
+   // unsettled real-money checks and two persistent histories.
+   throw new RuntimeException('Use Sandbox / Live > Payment Mode. This integration page cannot bypass payment-mode safety checks.');
   }elseif($action==='save'||$action==='import_existing'){
    $updates=[];$revision=(int)($_POST['revision']??-1);$clear=is_array($_POST['clear']??null)?$_POST['clear']:[];$input=is_array($_POST['values']??null)?$_POST['values']:[];
    foreach($catalog as $key=>$f){if(in_array($key,$clear,true))$updates[$key]='';elseif($action==='import_existing'){if($values[$key]!=='')$updates[$key]=$values[$key];}elseif(isset($input[$key])&&is_string($input[$key])&&trim($input[$key])!==''&&trim($input[$key])!==$values[$key])$updates[$key]=trim($input[$key]);}
