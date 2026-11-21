@@ -189,7 +189,30 @@ jobs:
                   raise SystemExit(f'Hash mismatch: {path}: {actual} != {expected}')
           print('Verified', len(items), 'guarded PHP source hashes')
           PY
-      - name: Verify Smart Pabili Admin missing-module fix and one-file deployment
+      - name: Verify Smart Pabili responsive Admin layout and scoped deployment
+        run: |
+          php tests/admin_smart_pabili_layout_test.php
+          bash -n deployment/deploy-smart-pabili-admin-layout.sh
+          python3 - <<'PY'
+          import pathlib,re,subprocess
+          sh=pathlib.Path('deployment/deploy-smart-pabili-admin-layout.sh').read_text()
+          expected={
+            'admin/smart_pabili.php':'a6583b37727bad3ee7da94e6d7f069aa6811ebbd',
+            'admin/assets/smart-pabili-admin.css':'NEW'
+          }
+          for path,previous in expected.items():
+              sha=subprocess.check_output(['git','hash-object',path],text=True).strip()
+              assert f'["{path}"]="{sha}"' in sh,'Unreviewed new source SHA for '+path
+              assert f'["{path}"]="{previous}"' in sh,'Unreviewed old baseline for '+path
+          assert 'trap rollback ERR' in sh, 'Rollback safeguard missing'
+          assert 'cp -p "$LIVE/$rel" "$BACKUP/$rel"' in sh,'Backup missing'
+          assert 'php -l "$src"' in sh,'PHP lint missing'
+          assert 'LIVE="/home/vremetxe/ayooph.8remixes.com"' in sh
+          for denied in ('mysql -','DROP TABLE','TRUNCATE','ayooPaymentWriteMode('):
+              assert denied not in sh,'Deployment may not affect money or SQL'
+          print('Scoped two-file Smart Pabili Admin deployment validated.')
+          PY
+      - name: Verify historic Smart Pabili missing-module hotfix policy
         run: |
           php tests/admin_smart_pabili_missing_module_test.php
           bash -n deployment/deploy-smart-pabili-admin-500-fix.sh
@@ -197,8 +220,9 @@ jobs:
           from pathlib import Path
           import subprocess
           s=Path('deployment/deploy-smart-pabili-admin-500-fix.sh').read_text()
-          expected=subprocess.check_output(['git','hash-object','admin/smart_pabili.php'],text=True).strip()
-          assert f'NEW_SHA="{expected}"' in s, 'Smart Pabili reviewed source SHA mismatch'
+          # This was the approved PR #40 hotfix. PR #41 supersedes the PHP
+          # content with a responsive Admin layout, checked in the step above.
+          assert 'NEW_SHA="a6583b37727bad3ee7da94e6d7f069aa6811ebbd"' in s, 'Historic Smart Pabili hotfix SHA drift'
           assert 'OLD_SHA="249ebdda9fad44ecca5956d10ad2fc2e14e745e9"' in s
           assert 'cp -p "$DST" "$BACKUP/smart_pabili.php"' in s, 'missing backup'
           assert 'LIVE="/home/vremetxe/ayooph.8remixes.com"' in s
