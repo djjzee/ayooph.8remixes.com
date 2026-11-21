@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy ONLY the reviewed AYOO Admin LIVE/STAGING navigator.
+# Deploy ONLY the reviewed AYOO Admin navigator and TEST reset UI/API.
 # Does not access SQL, environment secrets, PayMongo, wallets or COD.
 set -Eeuo pipefail
 umask 077
@@ -16,14 +16,16 @@ FILES=(
   "admin/transaction_control.php"
   "admin/transaction_control_api.php"
   "admin/integrations.php"
+  "admin/assets/transaction-control.js"
 )
 # Git blob SHA-1 verified against the reviewed code on GitHub.
 declare -A EXPECTED_NEW=(
   ["admin/database_switch.php"]="7369f7647a7f154493893382c24d36021f2a576d"
   ["admin/_sidebar.php"]="91b51ed714f4cef031193d68bac5df679ba09555"
-  ["admin/transaction_control.php"]="4a9317619a235ef9e3c70b30156b4bddd605009f"
-  ["admin/transaction_control_api.php"]="ac62be1eacb5a6337c4245dccba000a12f2e3743"
+  ["admin/transaction_control.php"]="6c7b6db436f55f2c79b3e4825af706f583c645a4"
+  ["admin/transaction_control_api.php"]="21ebaf9c7e6a2933e32f35141491e2da2e6f8a73"
   ["admin/integrations.php"]="e51982ea165ffb37f42df211c7b43ea43733f7e7"
+  ["admin/assets/transaction-control.js"]="34f8ed9068297e99cd04578fb40579beb5b98b62"
 )
 # Previous reviewed webroot blobs at last confirmed cPanel deployment 3dcf06d6.
 # Unknown live modifications FAIL CLOSED; never overwrite unexpected manual edits.
@@ -33,6 +35,14 @@ declare -A EXPECTED_OLD=(
   ["admin/transaction_control.php"]="9231fa6c2642d12d171585ef538de0c9a9d03161"
   ["admin/transaction_control_api.php"]="7328d2ffac50819c20be9815103c35bf979c80b9"
   ["admin/integrations.php"]="d506714d1cbdc805a4e57ed81c7d1015f6079d53"
+  ["admin/assets/transaction-control.js"]="e3ddedc0998cefa3a6276423f5854a23e5f3d688"
+)
+# Previously reviewed revisions, including the last partial Admin deployment.
+# The live PHP files may be either the pre-navigator version or the
+# post-navigator version because of the emergency November 21 rollback.
+declare -A APPROVED_PREVIOUS=(
+  ["admin/transaction_control.php"]="4a9317619a235ef9e3c70b30156b4bddd605009f"
+  ["admin/transaction_control_api.php"]="ac62be1eacb5a6337c4245dccba000a12f2e3743"
 )
 declare -A WAS_PRESENT=()
 all_current=true
@@ -41,14 +51,16 @@ for rel in "${FILES[@]}"; do
   src="$SOURCE/$rel"
   dst="$LIVE/$rel"
   [[ -f "$src" && ! -L "$src" && ! -L "$dst" ]] || { echo "ERROR: unsafe source/destination: $rel"; exit 1; }
-  php -l "$src" >/dev/null || { echo "ERROR: PHP syntax invalid: $rel"; exit 1; }
+  if [[ "$rel" == *.php ]]; then
+    php -l "$src" >/dev/null || { echo "ERROR: PHP syntax invalid: $rel"; exit 1; }
+  fi
   sha="$(git hash-object "$src")"
   [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: unreviewed Git source file: $rel"; exit 1; }
   if [[ -e "$dst" ]]; then
     [[ -f "$dst" ]] || { echo "ERROR: unexpected live destination type: $rel"; exit 1; }
     WAS_PRESENT["$rel"]=1
     live_sha="$(git hash-object "$dst")"
-    [[ "$live_sha" == "${EXPECTED_OLD[$rel]}" || "$live_sha" == "${EXPECTED_NEW[$rel]}" ]] || {
+    [[ "$live_sha" == "${EXPECTED_OLD[$rel]}" || "$live_sha" == "${APPROVED_PREVIOUS[$rel]:-}" || "$live_sha" == "${EXPECTED_NEW[$rel]}" ]] || {
       echo "ERROR: live Admin file differs from approved baseline: $rel ($live_sha); no files changed"; exit 1;
     }
     [[ "$live_sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
@@ -88,11 +100,11 @@ for rel in "${FILES[@]}"; do
   tmp="$(mktemp "$dst.deploy.XXXXXXXX")"
   cp "$SOURCE/$rel" "$tmp"
   chmod 0644 "$tmp"
-  php -l "$tmp" >/dev/null
+  if [[ "$rel" == *.php ]]; then php -l "$tmp" >/dev/null; fi
   mv -f "$tmp" "$dst"
   [[ "$(git hash-object "$dst")" == "${EXPECTED_NEW[$rel]}" ]]
 done
 trap - ERR
-echo "SUCCESS: Admin Switch Database deployed (5 reviewed PHP files)."
+echo "SUCCESS: Admin navigation and one-button TEST reset deployed (5 PHP files + 1 reviewed JS)."
 echo "Backup: $BACKUP"
 echo "No database records, PayMongo credentials, money or COD balances were changed."
