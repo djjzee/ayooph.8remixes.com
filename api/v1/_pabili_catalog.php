@@ -72,7 +72,7 @@ function ayooPcPurchasePreflight(PDO $p,int $vendor,int $amount):void {
     $s=ayooSpV3Settings($p);$q=$p->prepare('SELECT enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([$vendor]);$branch=$q->fetch(PDO::FETCH_ASSOC);
     if(!$branch||!$branch['enabled']||$branch['frozen']||!in_array($branch['pilot_area'],array_map('trim',explode(',',(string)$s['pilot_areas'])),true))throw new RuntimeException('Smart Pabili branch purchasing requires Finance pilot approval.');
     $q=$p->prepare("SELECT kind FROM ayoo_sp_v3_recipients WHERE vendor_id=? AND status='approved'");$q->execute([$vendor]);$kinds=$q->fetchAll(PDO::FETCH_COLUMN);
-    if(!array_intersect($kinds,['merchant_qr','business_gcash']))throw new RuntimeException('Smart Pabili merchant payment recipient requires independent verification. Personal-account purchasing requires its separate enhanced review.');
+    if(!array_filter($kinds,static fn($kind)=>ayooSpV3MerchantQrKindAllowed((string)$kind)))throw new RuntimeException('Smart Pabili merchant payment recipient requires independent verification. Personal-account purchasing requires its separate enhanced review.');
     if($amount<1||$amount+(int)$s['fee_reserve']>(int)$s['merchant_cap'])throw new RuntimeException('Smart Pabili estimate exceeds the configured pilot purchase limit.');
     $fund=ayooSpV3Fund($p);if($fund['shortfall_cents']>0||$fund['available_cents']<$amount+(int)$s['fee_reserve'])throw new RuntimeException('Smart Pabili Purchase Fund is temporarily insufficient. No customer payment should start.');
 }
@@ -87,7 +87,7 @@ function ayooPcAssertVendor(PDO $p,int $vendor,?float $lat,?float $lng):void {
     if(!ayooPabiliFlowReady($p))throw new RuntimeException('Pabili finding-rider SQL patch is required.');
 }
 function ayooPcCatalog(PDO $p,?float $lat,?float $lng):array {
-    $stores=[];$groups=[];$hasPoint=ayooBrandPoint($lat,$lng);$routingFailed=false;$provider=ayooPcProviderReady($p);$limits=ayooPcLimits($p);
+    $stores=[];$groups=[];$hasPoint=ayooBrandPoint($lat,$lng);$routingFailed=false;$limits=ayooPcLimits($p);
     require_once __DIR__.'/_store_organizer_catalog.php';
     foreach(ayooPcRows($p) as $r){
         // Store Organizer is the canonical source for migrated branches. Do
@@ -98,11 +98,23 @@ function ayooPcCatalog(PDO $p,?float $lat,?float $lng):array {
         if($hasPoint){$route=ayooPcDiscoveryRoute($p,$r,(float)$lat,(float)$lng);if(!$route)continue;}
         $status=ayooBrandOperatingStatus($p,$r['branch_key']);$items=ayooPcItems($p,$r['branch_key']);$active=array_filter($items,fn($i)=>$i['active']&&(int)$i['estimate_cents']>0&&ayooPcItemListed($i));
         $itemWord=strtolower((string)$r['category'])==='food'?'Menu':'Items';
-        $reason=!$hasPoint?'Choose your delivery address':($status['operating_is_open']!==true?$status['operating_label']:(!$r['pickup_verified']?'Pickup entrance requires Admin verification':(!$active?$itemWord.' not available for this branch':(!$r['vendor_id']||!$r['checkout_enabled']?'Pabili purchasing setup incomplete':(!$provider?'Pabili payment setup requires Finance verification':'')))));
-        if($reason==='')try{ayooPcPurchasePreflight($p,(int)$r['vendor_id'],min(array_map(fn($i)=>(int)$i['estimate_cents'],$active)));}catch(RuntimeException $e){$reason=$e->getMessage();}
-        $ready=$reason==='';$id=$r['vendor_id']?(string)$r['vendor_id']:'catalog:'.$r['branch_key'];$products=[];
+        // Browsing/cart selection is NOT a money movement. A missing PayMongo
+        // outbound entitlement or Purchase Fund must not disable the product '+'.
+        // Keep real stock, store hours, pickup verification and branch setup checks.
+        // Adding to a local shopping list is always available for listed
+        // products in stock, even if the store is closed, a branch setup toggle
+        // is off, or Finance has not activated outgoing QR/Purchase Fund.
+        // None of those conditions can authorize a checkout or money movement.
+        $cartReady=!empty($active);
+        $cartReason=$cartReady?'':$itemWord.' not available for this branch';
+        // Checkout still enforces real opening hours, verified pickup, proper
+        // branch integration, valid address and Finance/payment authorization.
+        $checkoutReason=!$hasPoint?'Choose your delivery address':($status['operating_is_open']!==true?$status['operating_label']:(!$r['pickup_verified']?'Pickup entrance requires Admin verification':(!$active?$itemWord.' not available for this branch':(!$r['vendor_id']||!$r['checkout_enabled']?'Pabili purchasing setup incomplete':''))));
+        if($checkoutReason==='')try{ayooPcPurchasePreflight($p,(int)$r['vendor_id'],min(array_map(fn($i)=>(int)$i['estimate_cents'],$active)));}catch(RuntimeException $e){$checkoutReason=$e->getMessage();}
+        $checkoutReady=$checkoutReason==='';
+        $id=$r['vendor_id']?(string)$r['vendor_id']:'catalog:'.$r['branch_key'];$products=[];
         foreach($items as $i){if(!$i['active'])continue;$products[]=['id'=>$i['product_id']?(string)$i['product_id']:'preview:'.$i['id'],'catalog_item_id'=>(int)$i['id'],'store_id'=>$id,'name'=>$i['name'],'description'=>'Estimated price for assisted purchase. Exact options and counter price are confirmed before buying.','category'=>$i['category'],'price'=>(int)$i['estimate_cents']/100,'regular_price'=>(int)$i['estimate_cents']/100,'is_available'=>ayooPcItemListed($i),'is_popular'=>false,'stock_quantity'=>null,'emoji'=>'🛍️','image_url'=>$i['shared_image']?'/'.ltrim($i['shared_image'],'/'):null,'price_kind'=>$i['source_kind'],'price_source'=>$i['source_url'],'product_type'=>$i['mapped_product_type']?:'simple','requires_configuration'=>!empty($i['mapped_product_type'])&&$i['mapped_product_type']!=='simple','catalog_version'=>(int)($i['mapped_catalog_version']??$i['revision'])];}
-        $store=$status+['id'=>$id,'name'=>$r['display_name'],'brand_slug'=>$r['brand_slug'],'brand_name'=>$r['display_name'],'branch_name'=>$r['branch_name'],'branch_recommended'=>false,'branch_eligible'=>$ready,'branch_message'=>$reason,'branch_route_km'=>$route?$route['distance_meters']/1000:null,'type'=>$r['category'],'address'=>$r['address_text'],'latitude'=>$r['latitude']===null?null:(float)$r['latitude'],'longitude'=>$r['longitude']===null?null:(float)$r['longitude'],'is_open'=>$ready,'opening_time'=>null,'closing_time'=>null,'minimum_order'=>0,'preparation_minutes'=>20,'rating'=>0,'review_count'=>0,'delivery_minutes'=>$route&&$route['duration_seconds']!==null?(string)(int)ceil($route['duration_seconds']/60).' min travel':'Travel estimate at checkout','subtitle'=>$r['branch_name'].' · '.($reason?:'Assisted purchase'),'logo_url'=>$r['logo_path']?'/'.ltrim($r['logo_path'],'/'):null,'image_url'=>$r['logo_path']?'/'.ltrim($r['logo_path'],'/'):null,'poster_url'=>ayooPcMediaUrl($r['poster_path']),'banner_url'=>ayooPcMediaUrl($r['banner_path']),'categories'=>array_values(array_unique(array_column($items,'category'))),'products'=>$products,'fulfillment_mode'=>'smart_pabili','catalog_source'=>'pabili','catalog_branch_key'=>$r['branch_key'],'assisted_purchase_disclosure'=>AYOO_PC_DISCLOSURE];
+        $store=$status+['id'=>$id,'name'=>$r['display_name'],'brand_slug'=>$r['brand_slug'],'brand_name'=>$r['display_name'],'branch_name'=>$r['branch_name'],'branch_recommended'=>false,'branch_eligible'=>$cartReady,'branch_message'=>$cartReason,'cart_eligible'=>$cartReady,'checkout_ready'=>$checkoutReady,'checkout_message'=>$checkoutReason,'branch_route_km'=>$route?$route['distance_meters']/1000:null,'type'=>$r['category'],'address'=>$r['address_text'],'latitude'=>$r['latitude']===null?null:(float)$r['latitude'],'longitude'=>$r['longitude']===null?null:(float)$r['longitude'],'is_open'=>$status['operating_is_open']===true,'opening_time'=>null,'closing_time'=>null,'minimum_order'=>0,'preparation_minutes'=>20,'rating'=>0,'review_count'=>0,'delivery_minutes'=>$route&&$route['duration_seconds']!==null?(string)(int)ceil($route['duration_seconds']/60).' min travel':'Travel estimate at checkout','subtitle'=>$r['branch_name'].' · '.($cartReason?:'Assisted purchase'),'logo_url'=>$r['logo_path']?'/'.ltrim($r['logo_path'],'/'):null,'image_url'=>$r['logo_path']?'/'.ltrim($r['logo_path'],'/'):null,'poster_url'=>ayooPcMediaUrl($r['poster_path']),'banner_url'=>ayooPcMediaUrl($r['banner_path']),'categories'=>array_values(array_unique(array_column($items,'category'))),'products'=>$products,'fulfillment_mode'=>'smart_pabili','catalog_source'=>'pabili','catalog_branch_key'=>$r['branch_key'],'assisted_purchase_disclosure'=>AYOO_PC_DISCLOSURE];
         $groups[$r['brand_slug']][]=count($stores);$stores[]=$store;
     }
     foreach($groups as $indices){usort($indices,fn($a,$b)=>((int)$stores[$b]['branch_eligible']<=>(int)$stores[$a]['branch_eligible'])?:(($stores[$a]['branch_route_km']??INF)<=>($stores[$b]['branch_route_km']??INF))?:((int)($stores[$b]['operating_is_open']===true)<=>(int)($stores[$a]['operating_is_open']===true)));$stores[$indices[0]]['branch_recommended']=true;}

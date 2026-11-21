@@ -53,14 +53,15 @@ foreach(['ayooPaymongoApi(', 'ayooSpV3Reserve(', 'ayooSpV3ProviderExecute(', 'IN
 }
 verifyQr(str_contains($inspect,'partner_registered_qr_only'),'Partner QR mismatch fails closed');
 verifyQr(str_contains($inspect,'recipient_finance_review_required'),'Unknown Pabili QR requires Finance verification');
-verifyQr(str_contains($inspect,'personal_qr_order_approval_required'),'Personal recipient requires order-specific review');
+verifyQr(str_contains($inspect,'merchant_qr_required_personal_qr_rejected'),'Personal or non-merchant QR must be rejected in scan-only response');
 verifyQr(str_contains($inspect,'ayooSpV3CanCheckout'),'Outbound payment still requires account-specific live authorization');
 verifyQr(str_contains($backend,'unknown_recipient:')&&str_contains($backend,'recipient_mismatch:'),'Final authorize still independently revalidates approved recipient and store association');
 
 $financeReview=(string)file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3.php');
-verifyQr(str_contains($financeReview,'personal_first_use'),'Personal first-use exception has a real Finance validation branch');
-verifyQr(str_contains($financeReview,"verified_pabili_partner")&&str_contains($financeReview,"recipient_vendor_id"),'Personal exception requires matching enrolled partner and recipient');
-verifyQr(str_contains($financeReview,'ayooSpCashClaimed($pdo,$orderId)'),'Personal exception cannot override an existing cash payment claim');
-verifyQr(str_contains($financeReview,"rider_assigned"),'Personal first-use requires an assigned active order');
+verifyQr(!str_contains($financeReview,"'device','personal_first_use','receiptless'"),'Personal QR approvals are no longer offered as new payment exceptions');
+verifyQr(str_contains($financeReview,'ayooSpV3MerchantQrKindAllowed($type)'),'Recipient enrollment requires merchant/business QR kind');
+verifyQr(ayooSpV3MerchantQrKindAllowed('merchant_qr')&&ayooSpV3MerchantQrKindAllowed('business_gcash'),'Finance-verified merchant QR and GCash Business QR eligible');
+verifyQr(!ayooSpV3MerchantQrKindAllowed('personal_gcash')&&!ayooSpV3MerchantQrKindAllowed('sandbox_fixture')&&!ayooSpV3MerchantQrKindAllowed('instapay_p2p'),'Personal, sandbox and P2P QR ineligible for live merchant payments');
 
+verifyQr(str_contains($backend,'merchant_qr_required: Scan the Finance-verified merchant/business QR Ph'),'Final authorization explicitly blocks non-merchant recipients');
 echo "Secure scan-only QR Ph inspection regression checks passed.\n";

@@ -178,8 +178,11 @@
         esc(branch.branch_name + (branch.branch_route_km !== null ? ' · ' + Number(branch.branch_route_km).toFixed(1) + ' km road' : '')) +
         '</option>').join('') + '</select></label><p>' + esc(store.address) + '</p>' +
       (store.branch_error_title ? '<p class="pc-branch-error">' + esc(store.branch_error_title) + '</p>' : '') +
-      '<p class="pc-status">' + esc(store.operating_label) + ' · ' + esc(store.branch_message || 'Pabili available') +
-      '</p></div>' +
+      '<p class="pc-status">' + esc(store.operating_label) + ' · ' + esc(store.branch_message || 'Shopping list available') +
+      '</p>' +
+      (store.checkout_ready === false && (store.cart_eligible ?? store.is_open)
+        ? '<p class="pc-cart-hint">Add available products now. Checkout and payment require final Finance/provider verification.</p>'
+        : '') + '</div>' +
       layout(categoryOptions(categories, productCategory, 'data-pc-product-category-button'),
         '<div class="pc-products-head"><h2 data-pc-products-title>All products</h2>' +
         '<input class="pc-search" data-pc-search type="search" value="' + esc(search) +
