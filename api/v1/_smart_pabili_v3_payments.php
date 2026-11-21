@@ -83,7 +83,7 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   $merchantQr=(bool)$decoded['merchant_p2m_candidate'];
   $q=$pdo->prepare("SELECT r.id,r.kind,r.label,r.status,r.vendor_id
        FROM ayoo_sp_v3_recipients r
-       WHERE r.vendor_id=? AND r.fingerprint=? AND r.status='approved' LIMIT 1");
+       WHERE r.vendor_id=? AND r.fingerprint=? LIMIT 1");
   $q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);
   $recipient=$q->fetch(PDO::FETCH_ASSOC)?:null;
   $q=$pdo->prepare("SELECT classification,enabled,frozen,pilot_area
@@ -103,7 +103,8 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   // A physical merchant P2M QR does not require prior enrollment. Existing
   // recipients that were REVOKED cannot be silently reactivated. The rider
   // will explicitly confirm the cashier/merchant before any authorization.
-  $merchantRecipient=$merchantQr &&
+  $recipientRevoked=$recipient!==null && $recipient['status']!=='approved';
+  $merchantRecipient=$merchantQr&&!$recipientRevoked &&
       ($recipient===null || ayooSpV3MerchantQrKindAllowed((string)$recipient['kind']));
   // Fail closed: PayMongo wallet outgoing QR contract remains independently
   // gated, even when the QR and merchant association have been inspected.
@@ -112,6 +113,7 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   $ready=$merchantRecipient&&$storeReady&&$amountMatches&&!$paymentLocked
       &&$providerReady;
   $reason=match(true){
+    $recipientRevoked=>'recipient_revoked',
     !$merchantQr||!$merchantRecipient=>'merchant_qr_required_personal_qr_rejected',
     !$storeReady=>'store_approval_required',
     !$amountMatches=>'cashier_or_dynamic_amount_mismatch',
@@ -124,8 +126,8 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
     'qr_mode'=>$decoded['dynamic']?'dynamic':'static',
     'qr_amount_cents'=>$qrAmount,
     'cashier_amount_cents'=>$amount,
-    'recipient_approved'=>$recipient!==null,
-    'merchant_recipient_verified'=>$recipient!==null && $merchantRecipient,
+    'recipient_approved'=>$recipient!==null&&!$recipientRevoked,
+    'merchant_recipient_verified'=>$recipient!==null && $merchantRecipient&&!$recipientRevoked,
     'merchant_qr_detected'=>$merchantQr,
     'merchant_label_unverified'=>$recipient===null,
     // QR labels are untrusted until the assigned rider checks the shop
