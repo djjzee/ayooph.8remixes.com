@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/_stage2.php';require_once __DIR__.'/_sidebar.php';require_once __DIR__.'/_pabili_catalog.php';
+// Used by the legacy-branch redirect and Admin catalog actions on every GET.
+// This shared organizer module has no database write or request side effects.
+require_once dirname(__DIR__).'/api/v1/_store_organizer.php';
 header('Content-Type: text/html; charset=utf-8');
 $admin=requireAdminPermission('vendors.manage');$pdo=adminDb();$error='';$ready=ayooPcReady($pdo);
 if(($_SERVER['REQUEST_METHOD']??'GET')==='GET'&&ayooSoReady($pdo)&&($managed=ayooSoBranch($pdo,(string)($_GET['branch']??'')))){header('Location: store_organizer.php?'.http_build_query(['brand'=>$managed['brand_slug'],'tab'=>'branches','branch'=>$managed['branch_key']]));exit;}

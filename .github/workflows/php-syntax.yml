@@ -148,6 +148,23 @@ jobs:
         run: |
           php tests/one_button_sandbox_reset_policy_test.php
           node --check admin/assets/transaction-control.js
+      - name: Verify Pabili Stores missing Organizer include fix
+        run: |
+          php tests/admin_pabili_stores_include_test.php
+          bash -n deployment/deploy-pabili-stores-include-fix.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          b=Path('deployment/deploy-pabili-stores-include-fix.sh').read_text()
+          s=subprocess.check_output(['git','hash-object','admin/pabili_stores.php'],text=True).strip()
+          assert f'NEW_SHA="{s}"' in b, 'Pabili Stores deploy SHA mismatch'
+          assert 'OLD_SHA="a47d650818b72bcdb8eea8fd447602a0085d3526"' in b, 'Unexpected baseline'
+          assert 'cp -p "$DST" "$BACKUP/pabili_stores.php"' in b, 'Missing backup'
+          assert 'LIVE="/home/vremetxe/ayooph.8remixes.com"' in b, 'Unexpected production root'
+          for forbidden in ('mysql -','DELETE FROM','TRUNCATE','ayooPaymentWriteMode('):
+              assert forbidden not in b, 'Deploy may not change database or payment mode'
+          print('Verified scoped PHP code-only, backup-first deploy.')
+          PY
       - name: Verify hash-pinned LIVE-only production Admin deployment
         run: bash tests/cpanel_admin_navigator_deploy_test.sh
       - name: Test prepaid adjustment deployment dependency before Admin and Rider
