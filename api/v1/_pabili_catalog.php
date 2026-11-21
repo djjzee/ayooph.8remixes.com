@@ -68,7 +68,7 @@ function ayooPcProviderReady(PDO $p):bool {return ayooSpReady($p)&&ayooSpV3Ready
 function ayooPcPurchasePreflight(PDO $p,int $vendor,int $amount):void {
     if(ayooSpCatalogTestCheckout($p,$vendor)){$q=$p->prepare('SELECT purchase_cap_cents FROM ayoo_sp_catalog_test_branches WHERE vendor_id=? AND enabled=1');$q->execute([$vendor]);if($amount<1||$amount>(int)$q->fetchColumn())throw new RuntimeException('This estimate exceeds the TEST purchase limit.');return;}
     if(!ayooPcVendor($p,$vendor))return;
-    if(!ayooPcProviderReady($p))throw new RuntimeException('Smart Pabili purchasing is unavailable until Finance verifies the provider and Purchase Fund. Live outgoing QR remains disabled.');
+    if(!ayooPcProviderReady($p))throw new RuntimeException('Merchant payment is temporarily unavailable. Please try checkout again later.');
     $s=ayooSpV3Settings($p);$q=$p->prepare('SELECT enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([$vendor]);$branch=$q->fetch(PDO::FETCH_ASSOC);
     if(!$branch||!$branch['enabled']||$branch['frozen']||!in_array($branch['pilot_area'],array_map('trim',explode(',',(string)$s['pilot_areas'])),true))throw new RuntimeException('Smart Pabili branch purchasing requires Finance pilot approval.');
     // Do not require each merchant's QR to be registered before checkout.
