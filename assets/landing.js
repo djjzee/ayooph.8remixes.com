@@ -534,19 +534,22 @@
     let walletBalance=null;
     if(authToken())try{const wallet=await jsonGet('/api/v1/wallet/index.php',true);walletBalance=Math.max(0,Number(wallet?.data?.balance_cents||0)/100);}catch(_error){walletBalance=0;}
     const walletInsufficient=walletBalance!==null&&walletBalance+.001<Number(q?.total||0);
-    if(state.cart.some(i=>i.catalog_source==='pabili')&&!sandboxShopping){codAvailable=false;paymentPolicyMessage='Pabili catalog orders require verified prepaid payment.';}
-    if(!codAvailable&&state.selectedPayment==='cod')state.selectedPayment='wallet';
-    if(secureShopping&&state.selectedPayment==='cod'&&!sandboxShopping)state.selectedPayment='wallet';
-    const methods=shopping?(secureShopping?(sandboxShopping?['wallet','cod','qrph','gcash','maya','shopeepay','card','bpi','ubp']:['wallet','qrph','gcash','maya','shopeepay','card','bpi','ubp']):['wallet','cod']):['wallet','cod','qrph','gcash','maya','shopeepay','card','bpi','ubp'];
-    if(!methods.includes(state.selectedPayment)||(state.selectedPayment==='wallet'&&walletInsufficient)||(state.selectedPayment==='cod'&&!codAvailable))state.selectedPayment=methods.find(method=>(method!=='wallet'||!walletInsufficient)&&(method!=='cod'||codAvailable))||'';
+    // Display all customer payment choices; do not bypass server-side eligibility.
+    const shoppingCodUnavailable=!sandboxShopping&&(secureShopping||state.cart.some(i=>i.catalog_source==='pabili'));
+    if(shoppingCodUnavailable){codAvailable=false;paymentPolicyMessage='COD is temporarily unavailable for this Smart Pabili store. Choose an online payment method.';}
+    const legacyOnlineUnavailable=shopping&&!secureShopping;
+    const methods=['wallet','cod','qrph','gcash','maya','shopeepay','card','bpi','ubp'];
+    const canSelect=method=>method==='wallet'?!walletInsufficient:method==='cod'?codAvailable:!legacyOnlineUnavailable;
+    if(!methods.includes(state.selectedPayment)||!canSelect(state.selectedPayment))state.selectedPayment=methods.find(canSelect)||'';
     const options=methods.map(method=>{
       const meta=paymentMeta[method],checked=state.selectedPayment===method,locked=method==='cod'&&!codAvailable;
       if(method==='wallet'&&walletInsufficient)return '<div class="payment-option locked" role="img" aria-label="AYOO Pay: insufficient balance" title="AYOO Pay: insufficient balance">'+paymentIconHtml(method)+'</div>';
-      if(locked)return '<button type="button" class="payment-option locked" data-cod-locked="1" aria-label="Cash on Delivery locked. Open account verification." title="Cash on Delivery: '+esc(paymentPolicyMessage)+'">'+paymentIconHtml(method)+'</button>';
+      if(locked)return '<button type="button" class="payment-option locked" data-cod-locked="1" aria-label="Cash on Delivery unavailable: '+esc(paymentPolicyMessage)+'" title="Cash on Delivery: '+esc(paymentPolicyMessage)+'">'+paymentIconHtml(method)+'</button>';
+      if(legacyOnlineUnavailable&&method!=='wallet'&&method!=='cod')return '<div class="payment-option locked" aria-disabled="true" title="'+esc(meta.label)+' temporarily unavailable for this Smart Pabili store">'+paymentIconHtml(method)+'</div>';
       return '<label class="payment-option '+(checked?'selected ':'')+'" title="'+esc(meta.label)+'"><input type="radio" name="payment" aria-label="'+esc(meta.label)+'" value="'+method+'" '+(checked?'checked':'')+'>'+paymentIconHtml(method)+'<em aria-hidden="true">'+(checked?'✓':'')+'</em></label>';
     }).join('');
     const testOrder=(q?.stores||[]).some(store=>store.catalog_test||store.sandbox);
-    $('#checkoutContent').innerHTML='<div class="checkout-head"><span>CHECKOUT</span><div class="checkout-title-row"><h2 id="checkoutTitle">Payment</h2>'+spCheckoutHtml()+(testOrder?'<span class="checkout-test-badge" title="Test order — no live merchant payment">TEST MODE</span>':'')+'</div></div>'+multiStoreNotice(q?.store_count||cartStoreCount())+checkoutSummaryHtml()+'<div class="payment-options payment-grid" aria-label="Select payment method">'+options+'</div><button class="checkout-primary" id="checkoutNext" type="button">Continue</button>';
+    $('#checkoutContent').innerHTML='<div class="checkout-head"><span>CHECKOUT</span><div class="checkout-title-row"><h2 id="checkoutTitle">Payment</h2>'+spCheckoutHtml()+(testOrder?'<span class="checkout-test-badge" title="Test order — no live merchant payment">TEST MODE</span>':'')+'</div></div>'+multiStoreNotice(q?.store_count||cartStoreCount())+checkoutSummaryHtml()+'<div class="payment-options payment-grid" aria-label="Select payment method">'+options+'</div>'+(!codAvailable?'<p class="payment-security-note">'+esc(paymentPolicyMessage)+'</p>':'')+(legacyOnlineUnavailable?'<p class="payment-security-note">Direct e-wallet payment is temporarily unavailable for this store. You can top up AYOO Pay using GCash or Maya.</p>':'')+'<button class="checkout-primary" id="checkoutNext" type="button">Continue</button>';
     $$('input[name="payment"]',$('#checkoutContent')).forEach(input=>input.onchange=()=>{
       if(state.selectedPayment!==input.value)state.phase3CheckoutKey=ayooCheckoutUuid();
       state.selectedPayment=input.value;
@@ -554,6 +557,7 @@
     });
     const lockedCod=$('[data-cod-locked="1"]',$('#checkoutContent'));
     if(lockedCod)lockedCod.onclick=async()=>{
+      if(shoppingCodUnavailable){alert(paymentPolicyMessage);return;}
       if(state.fulfillmentMethod!=='delivery'){
         state.fulfillmentMethod='delivery';localStorage.setItem('ayoo_fulfillment_method','delivery');quoteRevision++;state.cartQuote=null;updateFulfillmentUI();closeCheckout();
         if(state.lat===null||state.lng===null){openLocation();return;}
