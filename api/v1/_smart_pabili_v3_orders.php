@@ -68,6 +68,7 @@ function ayooSpV3Initialize(PDO $pdo,array $o,array $verifiedPayment=[]):void {
    $pdo->prepare("UPDATE ayoo_sp_orders SET execution_mode='secure_v3',secure_state=?,prepaid_provider_reference=?,prepaid_verified_at_utc=NULL,collected_cents=0,developer_share_bp=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$sandboxCod?'TEST_COD_AUTHORIZED':($cashCod?'LIVE_COD_CASH_READY':'LIVE_COD_PILOT_RESERVED'),$reference,(int)($contract['developer_share_bp']??0),$id]);
  else $pdo->prepare("UPDATE ayoo_sp_orders SET execution_mode='secure_v3',secure_state='CUSTOMER_FUNDED',prepaid_provider_reference=?,prepaid_verified_at_utc=UTC_TIMESTAMP(6),collected_cents=?,developer_share_bp=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$reference,ayooSpCents($o['total']),(int)($contract['developer_share_bp']??0),$id]);
  if($cashRoute){
+   $pdo->prepare("UPDATE ayoo_sp_orders SET financial_state='awaiting_purchase' WHERE order_id=?")->execute([$id]);
    // No outgoing money is reserved or claimed. The rider may declare a real
    // cash purchase, with existing receipt/photo and reimbursement controls.
    $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET state='awaiting_advance' WHERE order_id=?")->execute([$id]);
