@@ -6,6 +6,7 @@ require_once dirname(__DIR__,2).'/_smart_dispatch.php';
 if(ayooCodCreditMode(ayooDb())){require_once dirname(__DIR__,2).'/_rider_jobs_board.php';ayooRiderBoardResponse(ayooDb(),'order');}
 if(($_SERVER['REQUEST_METHOD']??'')!=='GET')ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);$pdo=ayooDb();$ctx=ayooRiderContext($pdo);ayooRiderAssertJobArea($pdo,$ctx['rider']);$riderId=(int)$ctx['rider']['rider_id'];$rLat=$ctx['rider']['current_latitude']!==null?(float)$ctx['rider']['current_latitude']:null;$rLng=$ctx['rider']['current_longitude']!==null?(float)$ctx['rider']['current_longitude']:null;
 $smart=ayooSmartDispatchReady($pdo)&&ayooSmartDispatchSettings($pdo)['enabled'];$offeredId=null;if($smart){ayooSmartDispatchTick($pdo);$state=ayooSmartDispatchRiderState($pdo,$riderId);if(($state['offer']['service']??null)==='order')$offeredId=(int)$state['offer']['service_id'];}
+if(ayooIsBicycleRider($ctx['rider'])&&!$smart)ayooJson(['success'=>true,'data'=>['orders'=>[]]]);
 $sql=ayooRiderOrderBaseQuery()." WHERE o.status='ready_for_pickup' AND o.rider_id IS NULL AND o.delivery_parent_order_id IS NULL AND ".ayooTrashPredicate($pdo,'order','o')." AND ".ayooRiderDispatchSql().($smart?' AND o.id=?':'')." AND NOT EXISTS(SELECT 1 FROM rider_job_events rje WHERE rje.rider_id=? AND rje.order_id=o.id AND rje.event_type='declined') ORDER BY o.created_at ASC,o.id ASC LIMIT 50";
 $stmt=$pdo->prepare($sql);
 $stmt->execute($smart?[$offeredId??0,$riderId]:[$riderId]);

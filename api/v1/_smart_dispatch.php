@@ -25,6 +25,7 @@ function ayooSmartDispatchSettings(PDO $pdo): array {
         'enabled'=>true,'back_to_back_enabled'=>true,'max_pickup_eta_minutes'=>20,
         'max_pickup_radius_km'=>15.0,'manual_offer_timeout_seconds'=>15,
         'back_to_back_trigger_minutes'=>3,'max_queued_bookings'=>1,
+        'bicycle_pickup_km'=>1.0,'bicycle_delivery_km'=>3.0,'bicycle_total_km'=>4.0,
         'cross_service_enabled'=>true,'weight_eta'=>40.0,'weight_rating'=>20.0,
         'weight_auto_accept'=>15.0,'weight_performance'=>15.0,'weight_fairness'=>10.0,
     ];
@@ -36,6 +37,7 @@ function ayooSmartDispatchSettings(PDO $pdo): array {
     $s=$defaults;
     foreach(['enabled','back_to_back_enabled','cross_service_enabled'] as $k)$s[$k]=$bool($k,$defaults[$k]);
     foreach(['max_pickup_eta_minutes','max_pickup_radius_km','manual_offer_timeout_seconds','back_to_back_trigger_minutes','max_queued_bookings','weight_eta','weight_rating','weight_auto_accept','weight_performance','weight_fairness'] as $k)$s[$k]=$num($k,$defaults[$k]);
+    foreach(['bicycle_pickup_km','bicycle_delivery_km','bicycle_total_km'] as $key)$s[$key]=max(0.1,min(20.0,$num($key,$defaults[$key])));
     $s['manual_offer_timeout_seconds']=(int)max(5,min(120,$s['manual_offer_timeout_seconds']));
     $s['back_to_back_trigger_minutes']=(int)max(1,min(15,$s['back_to_back_trigger_minutes']));
     $s['max_queued_bookings']=(int)max(0,min(1,$s['max_queued_bookings']));
@@ -142,6 +144,27 @@ function ayooSmartDispatchRating(PDO $pdo,int $riderId):float {
 
 require_once __DIR__.'/_smart_dispatch_reconciliation.php';
 
+function ayooIsBicycleRider(array $rider):bool {return strtolower(trim((string)($rider['vehicle_type']??'')))==='bicycle';}
+function ayooBicycleDistanceAllowed(array $s,int $pickup,int $delivery):bool {
+    return $pickup>=0&&$delivery>=0&&$pickup<=1000*($s['bicycle_pickup_km']??1.0)&&$delivery<=1000*($s['bicycle_delivery_km']??3.0)&&$pickup+$delivery<=1000*($s['bicycle_total_km']??4.0);
+}
+/** Bicycle-only routing shares the existing quota/cache, never motorcycle routes. */
+function ayooBicycleRouteCheck(array $booking,array $rider,array $s):?array {
+    if(!ayooIsBicycleRider($rider))return null;
+    if(!in_array($booking['service']??'',['order','pabili','pharmacy'],true))throw new RuntimeException('Bicycle delivery service is not supported.');
+    foreach(['pickup_latitude','pickup_longitude','delivery_latitude','delivery_longitude'] as $key)if(!isset($booking[$key])||!is_numeric($booking[$key]))throw new RuntimeException('Bicycle route unavailable.');
+    $a=(float)$rider['current_latitude'];$b=(float)$rider['current_longitude'];$x=(float)$booking['pickup_latitude'];$y=(float)$booking['pickup_longitude'];$z=(float)$booking['delivery_latitude'];$t=(float)$booking['delivery_longitude'];
+    if(!ayooBicycleDistanceAllowed($s,(int)floor(1000*ayooSmartDispatchHaversine($a,$b,$x,$y)),(int)floor(1000*ayooSmartDispatchHaversine($x,$y,$z,$t))))throw new RuntimeException('Delivery exceeds bicycle distance limits.');
+    require_once __DIR__.'/_free_routing.php';
+    // Warm the stable store-to-customer route first. The shared rate limiter
+    // may defer the moving rider pickup route until the next dispatch tick.
+    $drop=($x===$z&&$y===$t)?['distance_meters'=>0,'duration_seconds'=>0,'source'=>'same_dropoff_point']:ayooFreeRoadRoute($x,$y,$z,$t,false,'bicycle');
+    if($drop['distance_meters']>1000*($s['bicycle_delivery_km']??3.0))throw new RuntimeException('Delivery exceeds bicycle distance limit.');
+    $pickup=($a===$x&&$b===$y)?['distance_meters'=>0,'duration_seconds'=>0,'source'=>'same_pickup_point']:ayooFreeRoadRoute($a,$b,$x,$y,false,'bicycle');
+    if($pickup['distance_meters']>1000*($s['bicycle_pickup_km']??1.0))throw new RuntimeException('Pickup exceeds bicycle distance limit.');
+    if(!ayooBicycleDistanceAllowed($s,(int)$pickup['distance_meters'],(int)$drop['distance_meters']))throw new RuntimeException('Delivery exceeds bicycle distance limits.');
+    return $pickup;
+}
 function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $s,?array $branchPreflight=null):array {
     require_once __DIR__.'/_pabili_catalog.php';
     require_once __DIR__.'/_store_organizer_dispatch.php';
@@ -164,6 +187,7 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
     if(trim((string)($rider['vehicle_type']??''))==='')throw new RuntimeException('vehicle_not_verified');
     if(!ayooPhase2Coords((float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']))throw new RuntimeException('pickup_coordinates_invalid');
     $active=ayooSmartDispatchActiveJob($pdo,$rid);$target='active';$originLat=(float)$rider['current_latitude'];$originLng=(float)$rider['current_longitude'];$remaining=0;
+    if(ayooIsBicycleRider($rider)&&($active||ayooSmartDispatchHasQueue($pdo,$rid)))throw new RuntimeException('Bicycle riders can accept one delivery at a time.');
     $sharedPlan=null;
     if(ayooSharedReady($pdo)&&ayooSharedWorkCount($pdo,$rid,$booking)>=2)throw new RuntimeException('Maximum two bookings, including queued, merged or offered work.');
     if($active&&ayooSharedReady($pdo)){
@@ -189,7 +213,7 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
             ayooPhase2CodCheck($pdo,array_merge(['rider_cod_limit'=>'2000','require_verified_rider_cod'=>'1','block_over_limit_cod'=>'1','block_overdue_cod'=>'1','remittance_deadline_hours'=>'24'],$raw),$rider,$booking);
         }
     }
-    $route=ayooPhase2Route($originLat,$originLng,(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
+    $route=ayooIsBicycleRider($rider)?ayooBicycleRouteCheck($booking,$rider,$s):ayooPhase2Route($originLat,$originLng,(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
     $shoppingPickup=($branchPreflight['model']??'')==='smart_pabili'||($booking['service']==='order'&&(int)$booking['id']>0&&ayooSpIsOrder($pdo,(int)$booking['id']));
     if($shoppingPickup&&(int)$route['distance_meters']>3000)throw new RuntimeException('Pabili pickup is outside the 3 km road-distance radius.');
     if($sharedPlan){$route['distance_meters']=$sharedPlan['pickup_meters'];$route['duration_seconds']=$sharedPlan['pickup_seconds'];}

@@ -33,9 +33,13 @@ superseded = {
     "api/v1/orders/purchase.php": "86e82694537899b0ab91733e369f2c1236a82cb7",
 }
 modern = Path("deployment/deploy-pabili-cart-merchant-qr.sh").read_text()
+bicycle = Path("deployment/deploy-bicycle-riders.sh").read_text()
 for path, sha in new.items():
     actual = subprocess.check_output(["git", "hash-object", path], text=True).strip()
-    if path in superseded:
+    if path == "admin/actions.php":
+        assert actual == "5648a11b0c4ef45295b578c02d8440105ed27d43"
+        assert f'["{path}"]="{sha}"' in bicycle and f'["{path}"]="{actual}"' in bicycle
+    elif path in superseded:
         assert actual == superseded[path], f"Unreviewed superseding merchant QR version for {path}: {actual}"
         assert f'["{path}"]="{sha}"' in modern, f"Historic baseline not accepted by newer scoped installer: {path}"
         assert f'["{path}"]="{actual}"' in modern, f"New rollout source not SHA-pinned: {path}"

@@ -163,10 +163,13 @@ $activeBusiness = $businessGroups[$activeSettingsTab] ?? null;
               ['smart_dispatch_cross_service_enabled','Cross-service matching','boolean','1','Allow Food, Mart, Pharmacy and Pabili combinations.'],
               ['smart_dispatch_max_pickup_eta_minutes','Maximum pickup ETA (minutes)','number','20','Reject candidates beyond this routed ETA.'],
               ['smart_dispatch_max_pickup_radius_km','Maximum pickup radius (km)','number','15','Shortlist and routed pickup boundary.'],
+              ['smart_dispatch_bicycle_pickup_km','Bicycle: maximum pickup distance (km)','number','1','Road distance from rider to store.'],
+              ['smart_dispatch_bicycle_delivery_km','Bicycle: maximum delivery distance (km)','number','3','Road distance from store to customer.'],
+              ['smart_dispatch_bicycle_total_km','Bicycle: maximum total distance (km)','number','4','Pickup plus delivery; one booking at a time.'],
               ['smart_dispatch_manual_offer_timeout_seconds','Manual offer timeout (seconds)','number','15','Backend-authoritative acceptance countdown.'],
               ['smart_dispatch_back_to_back_trigger_minutes','Back-to-back trigger (minutes)','number','3','Reliable remaining delivery ETA required before queueing.'],
             ] as [$key,$label,$type,$default,$help]):$value=$settings[$key]['setting_value']??$default;?>
-              <div class="settings-field"><label for="set_<?=e($key)?>"><?=e($label)?></label><?php if($type==='boolean'):?><select id="set_<?=e($key)?>" name="<?=e($key)?>"><option value="1" <?=$value==='1'?'selected':''?>>Enabled</option><option value="0" <?=$value!=='1'?'selected':''?>>Disabled</option></select><?php else:?><input class="input" id="set_<?=e($key)?>" name="<?=e($key)?>" type="number" min="1" step="<?=$key==='smart_dispatch_max_pickup_radius_km'?'0.1':'1'?>" value="<?=e($value)?>"><?php endif;?><small><?=e($help)?></small></div>
+              <div class="settings-field"><label for="set_<?=e($key)?>"><?=e($label)?></label><?php if($type==='boolean'):?><select id="set_<?=e($key)?>" name="<?=e($key)?>"><option value="1" <?=$value==='1'?'selected':''?>>Enabled</option><option value="0" <?=$value!=='1'?'selected':''?>>Disabled</option></select><?php else:?><input class="input" id="set_<?=e($key)?>" name="<?=e($key)?>" type="number" min="1" step="<?=($key==='smart_dispatch_max_pickup_radius_km'||str_starts_with($key,'smart_dispatch_bicycle_'))?'0.1':'1'?>" value="<?=e($value)?>"><?php endif;?><small><?=e($help)?></small></div>
             <?php endforeach;?>
             <div class="settings-field"><label>Maximum queued bookings</label><input class="input" name="smart_dispatch_max_queued_bookings" type="number" value="1" readonly><small>V1 safety maximum is one and cannot be increased.</small></div>
           </div>

@@ -46,6 +46,20 @@ jobs:
         with:
           php-version: "8.3"
           extensions: pdo_sqlite, sqlite3
+      - name: Test bicycle rider registration and distance policy
+        run: |
+          php tests/bicycle_rider_policy_test.php
+          bash -n deployment/deploy-bicycle-riders.sh
+          python3 - <<'PY'
+          import pathlib,re,subprocess
+          s=pathlib.Path('deployment/deploy-bicycle-riders.sh').read_text()
+          matches=re.findall(r'\["([^"]+)"\]="([a-f0-9]{40})"',s.split('declare -A EXPECTED_NEW=(')[1].split(')')[0])
+          assert len(matches)==14
+          for p,h in matches:
+              assert subprocess.check_output(['git','hash-object',p],text=True).strip()==h,p
+              subprocess.run(['php','-l',p],check=True)
+          assert 'trap rollback ERR' in s
+          PY
       - name: Run isolated rider dispatch COD regression tests
         run: php tests/rider_dispatch_reconciliation_test.php
       - name: Check deployment script syntax and allowlist
@@ -233,9 +247,13 @@ jobs:
             'api/v1/orders/purchase.php':'86e82694537899b0ab91733e369f2c1236a82cb7',
           }
           modern=pathlib.Path('deployment/deploy-pabili-cart-merchant-qr.sh').read_text()
+          bicycle=pathlib.Path('deployment/deploy-bicycle-riders.sh').read_text()
           for path, expected in items:
               actual = subprocess.check_output(['git','hash-object',path], text=True).strip()
-              if path in superseded:
+              if path == 'admin/actions.php':
+                  assert actual == '5648a11b0c4ef45295b578c02d8440105ed27d43'
+                  assert f'["{path}"]="{expected}"' in bicycle and f'["{path}"]="{actual}"' in bicycle
+              elif path in superseded:
                   if actual != superseded[path] or f'["{path}"]="{expected}"' not in modern or f'["{path}"]="{actual}"' not in modern:
                       raise SystemExit(f'Superseded source lacks exact independent rollout pin: {path}: {actual}')
               elif actual != expected:

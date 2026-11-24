@@ -18,6 +18,7 @@ $userId = (int)$ctx['user']['id'];
 $in = ayooInput();
 $orderId = (int)($in['order_id'] ?? 0);
 if(ayooCodCreditMode($pdo)){require_once dirname(__DIR__,2).'/_rider_jobs_board.php';ayooRiderBoardAcceptResponse($pdo,$ctx,'order',$orderId);}
+if(ayooIsBicycleRider($ctx['rider']))ayooJson(['success'=>false,'message'=>'Bicycle deliveries require an eligible Smart Dispatch offer.'],409);
 ayooRiderAssertJobArea($pdo, $ctx['rider']);
 if(ayooSpIsOrder($pdo,$orderId))ayooJson(['success'=>false,'message'=>'Shop & Deliver requires a funded Smart Dispatch offer.'],409);
 if ($orderId <= 0) {

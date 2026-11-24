@@ -6,6 +6,7 @@ require_once dirname(__DIR__,2).'/_smart_dispatch.php';
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);
 $pdo=ayooDb();$ctx=ayooRiderContext($pdo);ayooRiderAssertJobArea($pdo,$ctx['rider']);$rid=(int)$ctx['rider']['rider_id'];$uid=(int)$ctx['user']['id'];$id=(int)(ayooInput()['id']??0);
 if(ayooCodCreditMode($pdo)){require_once dirname(__DIR__,2).'/_rider_jobs_board.php';ayooRiderBoardAcceptResponse($pdo,$ctx,'pabili',$id);}
+if(ayooIsBicycleRider($ctx['rider']))ayooJson(['success'=>false,'message'=>'Bicycle deliveries require an eligible Smart Dispatch offer.'],409);
 if(ayooSmartDispatchReady($pdo) && ayooSmartDispatchSettings($pdo)['enabled'])ayooJson(['success'=>false,'message'=>'Use the active Smart Dispatch offer to accept this delivery.'],409);
 if((string)$ctx['rider']['online_status']!=='online')ayooJson(['success'=>false,'message'=>'Go online before accepting a Pabili job.'],409);
 try{
