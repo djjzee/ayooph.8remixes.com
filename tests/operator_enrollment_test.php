@@ -14,6 +14,15 @@ opReject(fn()=>ayooOperatorApplication(array_replace($in,['meeting_date'=>'2000-
 opReject(fn()=>ayooOperatorApplication(array_replace($in,['meeting_time'=>'03:00'])),'Reject outside meeting slots');
 opAssert(ayooOperatorCode('ayo-0123456789abcdef')==='AYO-0123456789ABCDEF','Normalized operator code');
 opReject(fn()=>ayooOperatorCode('test'),'Reject malformed operator code');
+opAssert(ayooOperatorCode('ayo123abc')==='AYO123ABC','Short recruitment code normalized');
+opReject(fn()=>ayooOperatorCode('AYO123AB'),'Reject incomplete short code');
+opReject(fn()=>ayooOperatorCode('AYOABC123'),'Reject wrong short-code format');
+for($i=0;$i<100;$i++){
+    $code=ayooOperatorGenerateCode();
+    if(!preg_match('/^AYO[0-9]{3}[A-Z]{3}$/D',$code)||ayooOperatorCode($code)!==$code)throw new RuntimeException('Bad generated operator code');
+}
+opAssert(true,'Generated codes have nine uppercase characters');
+
 opAssert(ayooOperatorShareBps('3.00')===300,'3% configured as basis points');
 opReject(fn()=>ayooOperatorShareBps('11'),'Operator rate bounded by proposed 10% platform share');
 $reg=file_get_contents(dirname(__DIR__).'/api/v1/rider/auth/register.php');

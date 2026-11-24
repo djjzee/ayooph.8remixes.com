@@ -24,8 +24,27 @@ function ayooOperatorInstall(PDO $pdo):void {
 }
 function ayooOperatorCode(string $code):string {
     $code=strtoupper(trim($code));
-    if(!preg_match('/^AYO-[A-F0-9]{16}$/D',$code))throw new RuntimeException('Enter a valid AYOO Operator code.');
+    if(!preg_match('/^AYO(?:[0-9]{3}[A-Z]{3}|-[A-F0-9]{16})$/D',$code))throw new RuntimeException('Enter a valid AYOO Operator code.');
     return $code;
+}
+/** Short recruitment identifier, not an authentication secret. */
+function ayooOperatorGenerateCode():string {
+    $letters='';
+    for($i=0;$i<3;$i++)$letters.=chr(random_int(65,90));
+    return 'AYO'.str_pad((string)random_int(0,999),3,'0',STR_PAD_LEFT).$letters;
+}
+/** The UNIQUE database index is authoritative; retry only a confirmed code collision. */
+function ayooOperatorWithNewCode(PDO $pdo,callable $write):string {
+    for($i=0;$i<10;$i++){
+        $code=ayooOperatorGenerateCode();
+        try{$write($code);return $code;}
+        catch(PDOException $e){
+            if((int)($e->errorInfo[1]??0)!==1062)throw $e;
+            $q=$pdo->prepare('SELECT id FROM ayoo_operators WHERE referral_code=? FOR UPDATE');
+            $q->execute([$code]);if(!$q->fetchColumn())throw $e;
+        }
+    }
+    throw new RuntimeException('Unable to allocate a unique operator code. Please try again.');
 }
 function ayooOperatorFind(PDO $pdo,string $code,bool $lock=false):array {
     $code=ayooOperatorCode($code);
