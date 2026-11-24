@@ -66,6 +66,9 @@ try {
 $pdo->commit();
 }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();ayooJson(['success'=>false,'message'=>$e instanceof RuntimeException&&!$e instanceof PDOException?$e->getMessage():'Unable to change rider availability.'],(int)$e->getCode()===401?401:409);}
 
+// Optional fleet attendance, outside the committed rider operation.
+try { $operatorActivity=dirname(__DIR__,2).'/_operator_portal.php'; if(is_file($operatorActivity)){require_once $operatorActivity;opPortalObserve($pdo,$riderId,true);} } catch(Throwable $ignored) {}
+
 ayooJson([
     'success' => true,
     'message' => $status === 'online' ? 'You are now online.' : 'You are now offline. Your active delivery remains open.',
