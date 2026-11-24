@@ -8,7 +8,7 @@ LIVE="/home/vremetxe/ayooph.8remixes.com"
 BACKUPS="/home/vremetxe/ayoo-deploy-backups"
 REL="admin/pabili_stores.php"
 OLD_SHA="a47d650818b72bcdb8eea8fd447602a0085d3526"
-NEW_SHA="4f71c7fb622698081697b3b1ae257d7cf465bc92"
+NEW_SHA="d6febd530edfaf2846f957ca1339ee3bd247be9e"
 SRC="$SOURCE/$REL"
 DST="$LIVE/$REL"
 
@@ -26,7 +26,7 @@ if [[ "$CURRENT" == "$NEW_SHA" ]]; then
   echo "SUCCESS: reviewed Pabili Stores fix is already installed."
   exit 0
 fi
-[[ "$CURRENT" == "$OLD_SHA" ]] || {
+[[ "$CURRENT" == "$OLD_SHA" || "$CURRENT" == "4f71c7fb622698081697b3b1ae257d7cf465bc92" ]] || {
   echo "ERROR: live Pabili Stores differs from approved baseline; no changes. SHA=$CURRENT"
   exit 1
 }
@@ -47,6 +47,6 @@ if [[ "$(git hash-object "$DST")" != "$NEW_SHA" ]]; then
   echo "ERROR: verification failed; previous file restored"
   exit 1
 fi
-echo "SUCCESS: fixed missing Store Organizer include in live Admin Pabili Stores."
+echo "SUCCESS: redirected legacy Pabili Stores to Store Organizer and isolated managed edits."
 echo "Backup: $BACKUP/pabili_stores.php"
 echo "No database or financial data was changed."
