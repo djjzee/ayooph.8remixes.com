@@ -39,6 +39,16 @@ $documents = [
     'license_back' => ["Driver's License — Back",'Back side of license', 'license_back_image'],
     'license_selfie' => ['Selfie + License','Rider holding the driver license', 'license_selfie_image'],
 ];
+$bicycle = strtolower(trim((string)$rider['vehicle_type'])) === 'bicycle';
+if($bicycle){
+    unset($documents['or'],$documents['cr']);
+    $documents['motor_front']=['Front Bicycle','Front view of bicycle','motor_front_image'];
+    $documents['motor_back']=['Back Bicycle','Back view of bicycle','motor_back_image'];
+    $documents['motor_side']=['Side Bicycle','Side view of bicycle','motor_side_image'];
+    $documents['license_front']=['Valid ID — Front','Government-issued valid ID','license_front_image'];
+    $documents['license_back']=['Valid ID — Back','Back of same ID','license_back_image'];
+    $documents['license_selfie']=['Selfie + Valid ID','Rider holding the same valid ID','license_selfie_image'];
+}
 $facePoses = [
     'up' => ['Up pose', 'Enrollment liveness photo', 'enrollment_up_image'],
     'down' => ['Down pose', 'Enrollment liveness photo', 'enrollment_down_image'],
@@ -60,7 +70,7 @@ $facePoses = [
 <?php endforeach; ?>
 </div>
 <?php if(!empty($rider['application_note'])):?><p class="notice"><?=e((string)$rider['application_note'])?></p><?php endif;?>
-<?php if(in_array((string)($rider['application_status']??''),['pending','changes_requested'],true)&&(int)($rider['application_id']??0)>0&&adminHasPermission('riders.manage',$admin)):?><section class="panel review-panel"><span class="verify-kicker">APPLICATION DECISION</span><h2>Review rider application</h2><p>Approve only after checking the motorcycle, OR/CR, license and face-enrollment images. Request Changes for correctable documents.</p><form method="post" action="actions.php" class="review-form"><input type="hidden" name="csrf" value="<?=e($csrf)?>"><input type="hidden" name="action" value="partner_application"><input type="hidden" name="application_id" value="<?=(int)$rider['application_id']?>"><input type="hidden" name="return_to" value="rider_verification.php?user_id=<?=$userId?>"><input name="review_note" maxlength="500" placeholder="Required reason for Request Changes or Reject"><button class="btn primary" name="decision" value="approve">Approve · COD disabled</button><button class="btn ghost" name="decision" value="request_changes">Request Changes</button><button class="btn danger" name="decision" value="reject">Reject</button></form></section><?php endif;?>
+<?php if(in_array((string)($rider['application_status']??''),['pending','changes_requested'],true)&&(int)($rider['application_id']??0)>0&&adminHasPermission('riders.manage',$admin)):?><section class="panel review-panel"><span class="verify-kicker">APPLICATION DECISION</span><h2>Review rider application</h2><p><?=$bicycle?'Approve only after checking the bicycle, valid ID and identity images.':'Approve only after checking the motorcycle, OR/CR, license and face-enrollment images.'?> Request Changes for correctable documents.</p><form method="post" action="actions.php" class="review-form"><input type="hidden" name="csrf" value="<?=e($csrf)?>"><input type="hidden" name="action" value="partner_application"><input type="hidden" name="application_id" value="<?=(int)$rider['application_id']?>"><input type="hidden" name="return_to" value="rider_verification.php?user_id=<?=$userId?>"><input name="review_note" maxlength="500" placeholder="Required reason for Request Changes or Reject"><button class="btn primary" name="decision" value="approve">Approve · COD disabled</button><button class="btn ghost" name="decision" value="request_changes">Request Changes</button><button class="btn danger" name="decision" value="reject">Reject</button></form></section><?php endif;?>
 <?php if((string)($rider['application_status']??'')==='approved'&&adminHasPermission('riders.manage',$admin)):?><section class="panel review-panel"><span class="verify-kicker">ACCOUNT CONTROL</span><h2><?=$rider['account_status']==='suspended'?'Restore rider account':'Suspend rider account'?></h2><form method="post" action="actions.php" class="review-form"><input type="hidden" name="csrf" value="<?=e($csrf)?>"><input type="hidden" name="action" value="user_status"><input type="hidden" name="user_id" value="<?=$userId?>"><input type="hidden" name="status" value="<?=$rider['account_status']==='suspended'?'active':'suspended'?>"><input type="hidden" name="return_to" value="rider_verification.php?user_id=<?=$userId?>"><button class="btn <?=$rider['account_status']==='suspended'?'primary':'danger'?>"><?=$rider['account_status']==='suspended'?'Restore Account':'Suspend Account'?></button></form></section><?php endif;?>
 <p class="verify-private">Verification and face-enrollment images are private and are served only after an AYOO Admin login.</p>
 </main><script src="assets/admin.js?v=7"></script></body></html>
