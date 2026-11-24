@@ -24,4 +24,6 @@ cashRouteCheck(str_contains($gate,'AYOO_MODEL2_OUTBOUND_KILL_SWITCH'),'Outgoing 
 cashRouteCheck(str_contains($read('api/v1/browser/checkout.php'),'ayooAssertCustomerPayment')&&str_contains($read('api/v1/orders/create.php'),'ayooAssertCustomerPayment'),'Customer payment/COD identity policy still called');
 cashRouteCheck(str_contains($orders,"['server_verified']")&&str_contains($orders,'ayooSpV3WalletCoverage'),'Online and wallet payment verification retained');
 cashRouteCheck(str_contains($web,"const methods=['wallet','cod','qrph','gcash','maya'")&&!str_contains($web,'Pabili catalog orders require verified prepaid payment.'),'Website no longer hides live COD by store model');
+$shopping=$read('api/v1/_smart_pabili_shopping.php');
+cashRouteCheck(str_contains($shopping,"'awaiting_advance'")&&str_contains($shopping,'ayooSpV3CashCheckoutReady($pdo,(int)$o[\'vendor_id\'],$actual)'),'Cashier preparation preserves cash route without reserving company funds');
 echo "Source guards and pure marker test passed; production DB and payment integration are not exercised.\n";
