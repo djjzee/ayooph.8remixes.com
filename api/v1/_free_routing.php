@@ -46,7 +46,8 @@ function ayooFreeRouteReserveCredit(string $base):void {
 /** Returns [distance_meters, duration_seconds, source, encoded_polyline, route_token].
  * $geometry=true is for rider navigation; pure fee and dispatch distance uses false.
  */
-function ayooFreeRoadRoute(float $aLat,float $aLng,float $bLat,float $bLng,bool $geometry=false):array {
+function ayooFreeRoadRoute(float $aLat,float $aLng,float $bLat,float $bLng,bool $geometry=false,string $mode='motorcycle'):array {
+    if(!in_array($mode,['motorcycle','bicycle'],true))throw new InvalidArgumentException('Unsupported routing vehicle.');
     if(!ayooFreeRoutePoint($aLat,$aLng)||!ayooFreeRoutePoint($bLat,$bLng))
         throw new RuntimeException('Pickup or delivery map pin is invalid.');
     // Do not send inter-island/nationwide queries to the paid metered provider.
@@ -58,7 +59,7 @@ function ayooFreeRoadRoute(float $aLat,float $aLng,float $bLat,float $bLng,bool 
     $base=dirname(__DIR__,2).'/storage/runtime';
     if(!is_dir($base)&&!@mkdir($base,0770,true)&&!is_dir($base))
         throw new RuntimeException('Free route cache is unavailable.');
-    $keyData=['motorcycle',round($aLat,5),round($aLng,5),round($bLat,5),round($bLng,5),$geometry];
+    $keyData=[$mode,round($aLat,5),round($aLng,5),round($bLat,5),round($bLng,5),$geometry];
     $hash=hash('sha256',json_encode($keyData,JSON_THROW_ON_ERROR));
     $dir=$base.'/free-road-routes';
     if(!is_dir($dir)&&!@mkdir($dir,0770,true)&&!is_dir($dir))
@@ -75,7 +76,7 @@ function ayooFreeRoadRoute(float $aLat,float $aLng,float $bLat,float $bLng,bool 
     if(!function_exists('curl_init'))throw new RuntimeException('Routing transport unavailable.');
     ayooFreeRouteReserveCredit($base);
     $params=['waypoints'=>sprintf('%.6f,%.6f|%.6f,%.6f',$aLat,$aLng,$bLat,$bLng),
-        'mode'=>'motorcycle','format'=>'json','units'=>'metric','apiKey'=>$apiKey];
+        'mode'=>$mode,'format'=>'json','units'=>'metric','apiKey'=>$apiKey];
     if($geometry)$params['details']='polyline5';
     $url='https://api.geoapify.com/v1/routing?'.http_build_query($params,'','&',PHP_QUERY_RFC3986);
     $ch=curl_init($url);
@@ -85,7 +86,7 @@ function ayooFreeRoadRoute(float $aLat,float $aLng,float $bLat,float $bLng,bool 
         curl_setopt($ch,CURLOPT_SSL_OPTIONS,CURLSSLOPT_NATIVE_CA);
     $body=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);
     if(!is_string($body)||$status!==200)
-        throw new RuntimeException('Motorcycle road route temporarily unavailable. No estimated delivery charge was made.');
+        throw new RuntimeException('Road route temporarily unavailable. No estimated delivery charge was made.');
     $decoded=json_decode($body,true);
     $route=$decoded['results'][0]??null;
     $meters=is_array($route)?($route['distance']??null):null;
@@ -107,7 +108,7 @@ function ayooFreeRoadRoute(float $aLat,float $aLng,float $bLat,float $bLng,bool 
     }
     $out=['distance_meters'=>(int)round((float)$meters),
         'duration_seconds'=>(int)ceil((float)$seconds),
-        'source'=>'geoapify_motorcycle_road',
+        'source'=>'geoapify_'.$mode.'_road',
         'encoded_polyline'=>$geometry?(string)($route['polyline5']??''):'',
         'route_token'=>'','instructions'=>$steps];
     if($geometry&&$out['encoded_polyline']==='')throw new RuntimeException('Road route geometry unavailable.');
