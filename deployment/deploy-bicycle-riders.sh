@@ -44,8 +44,8 @@ declare -A EXPECTED_OLD=(
  ["api/v1/_free_routing.php"]="38977872e630ee8d42a4077abcdbdc221dac3c3f"
 )
 declare -A EXPECTED_NEW=(
- ["api/v1/rider/auth/register.php"]="d7a46989bac92e3048c4083c2832875aaa1cafd8"
- ["admin/rider_verification.php"]="f39e91deaf5a0d6bfbd31693519f567f2dc6986c"
+ ["api/v1/rider/auth/register.php"]="b3def6a83644d9107494152c2b37500acdb4bef1"
+ ["admin/rider_verification.php"]="4c0ce0d36df8fc3576a4b6b230c1cd118af855fa"
  ["api/v1/_smart_dispatch.php"]="f4f7809722265c6bf10683c8b30504cac982f861"
  ["api/v1/_rider_jobs_board.php"]="eb0fdee9d9b962caba994b996c5ccfab2a0e6cbe"
  ["admin/_settings_panel.php"]="38e1c6f1294dd40e4b8067f61cd7d6c863ba810c"
@@ -70,7 +70,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$src")" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: source not reviewed: $rel"; exit 1; }
  if [[ "$rel" == *.php ]]; then php -l "$src" >/dev/null; fi
  sha="$(git hash-object "$dst")"
- [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "api/v1/rider/orders/available.php" && "$sha" == "d45fce5039b43bcd2eaf1574d572b069ff51b5a9" ) ]] || {
+ [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "api/v1/rider/auth/register.php" && "$sha" == "d7a46989bac92e3048c4083c2832875aaa1cafd8" ) || ( "$rel" == "admin/rider_verification.php" && "$sha" == "f39e91deaf5a0d6bfbd31693519f567f2dc6986c" ) || ( "$rel" == "api/v1/rider/orders/available.php" && "$sha" == "d45fce5039b43bcd2eaf1574d572b069ff51b5a9" ) ]] || {
   echo "ERROR: unknown production version for $rel ($sha); nothing changed"; exit 1;
  }
  [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
