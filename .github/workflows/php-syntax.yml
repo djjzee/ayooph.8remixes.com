@@ -139,7 +139,8 @@ jobs:
           python3 - <<'PY'
           import pathlib,re,subprocess
           s=pathlib.Path('deployment/deploy-pabili-cart-merchant-qr.sh').read_text()
-          files=['api/v1/_smart_pabili.php',
+          files=['api/v1/_smart_pabili_shopping.php',
+                 'api/v1/_smart_pabili.php',
                  'api/v1/_smart_pabili_v2.php',
                  'api/v1/_smart_pabili_v3_orders.php',
                  'api/v1/_smart_pabili_v3_proofs.php',
@@ -161,7 +162,7 @@ jobs:
           assert 'trap rollback ERR' in s and 'cp -p "$LIVE/$rel" "$BACKUP/$rel"' in s
           assert 'LIVE="/home/vremetxe/ayooph.8remixes.com"' in s
           assert 'mysql -' not in s and 'DROP TABLE' not in s and 'ayooPaymentWriteMode(' not in s
-          print('Reviewed 15-file, hash-pinned, backup-first deployment policy.')
+          print('Reviewed 16-file, hash-pinned, backup-first deployment policy.')
           PY
       - name: Test QR Ph scanner fingerprint, tamper rejection and no-send inspection
         run: php tests/smart_pabili_qrph_inspection_test.php
