@@ -148,14 +148,19 @@ function ayooIsBicycleRider(array $rider):bool {return strtolower(trim((string)(
 function ayooBicycleDistanceAllowed(array $s,int $pickup,int $delivery):bool {
     return $pickup>=0&&$delivery>=0&&$pickup<=1000*($s['bicycle_pickup_km']??1.0)&&$delivery<=1000*($s['bicycle_delivery_km']??3.0)&&$pickup+$delivery<=1000*($s['bicycle_total_km']??4.0);
 }
-/** Existing road routing is used conservatively; no passenger or stacked jobs. */
-function ayooBicycleRouteCheck(array $booking,array $rider,array $s,?array $pickup=null):void {
-    if(!ayooIsBicycleRider($rider))return;
+/** Bicycle-only routing shares the existing quota/cache, never motorcycle routes. */
+function ayooBicycleRouteCheck(array $booking,array $rider,array $s):?array {
+    if(!ayooIsBicycleRider($rider))return null;
     if(!in_array($booking['service']??'',['order','pabili','pharmacy'],true))throw new RuntimeException('Bicycle delivery service is not supported.');
     foreach(['pickup_latitude','pickup_longitude','delivery_latitude','delivery_longitude'] as $key)if(!isset($booking[$key])||!is_numeric($booking[$key]))throw new RuntimeException('Bicycle route unavailable.');
-    if(!$pickup)$pickup=ayooPhase2Route((float)$rider['current_latitude'],(float)$rider['current_longitude'],(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
-    $drop=ayooPhase2Route((float)$booking['pickup_latitude'],(float)$booking['pickup_longitude'],(float)$booking['delivery_latitude'],(float)$booking['delivery_longitude']);
+    $a=(float)$rider['current_latitude'];$b=(float)$rider['current_longitude'];$x=(float)$booking['pickup_latitude'];$y=(float)$booking['pickup_longitude'];$z=(float)$booking['delivery_latitude'];$t=(float)$booking['delivery_longitude'];
+    if(!ayooBicycleDistanceAllowed($s,(int)floor(1000*ayooSmartDispatchHaversine($a,$b,$x,$y)),(int)floor(1000*ayooSmartDispatchHaversine($x,$y,$z,$t))))throw new RuntimeException('Delivery exceeds bicycle distance limits.');
+    require_once __DIR__.'/_free_routing.php';
+    $pickup=($a===$x&&$b===$y)?['distance_meters'=>0,'duration_seconds'=>0,'source'=>'same_pickup_point']:ayooFreeRoadRoute($a,$b,$x,$y,false,'bicycle');
+    if($pickup['distance_meters']>1000*($s['bicycle_pickup_km']??1.0))throw new RuntimeException('Pickup exceeds bicycle distance limit.');
+    $drop=ayooFreeRoadRoute($x,$y,$z,$t,false,'bicycle');
     if(!ayooBicycleDistanceAllowed($s,(int)$pickup['distance_meters'],(int)$drop['distance_meters']))throw new RuntimeException('Delivery exceeds bicycle distance limits.');
+    return $pickup;
 }
 function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $s,?array $branchPreflight=null):array {
     require_once __DIR__.'/_pabili_catalog.php';
@@ -205,12 +210,10 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
             ayooPhase2CodCheck($pdo,array_merge(['rider_cod_limit'=>'2000','require_verified_rider_cod'=>'1','block_over_limit_cod'=>'1','block_overdue_cod'=>'1','remittance_deadline_hours'=>'24'],$raw),$rider,$booking);
         }
     }
-    $route=ayooPhase2Route($originLat,$originLng,(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
+    $route=ayooIsBicycleRider($rider)?ayooBicycleRouteCheck($booking,$rider,$s):ayooPhase2Route($originLat,$originLng,(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
     $shoppingPickup=($branchPreflight['model']??'')==='smart_pabili'||($booking['service']==='order'&&(int)$booking['id']>0&&ayooSpIsOrder($pdo,(int)$booking['id']));
     if($shoppingPickup&&(int)$route['distance_meters']>3000)throw new RuntimeException('Pabili pickup is outside the 3 km road-distance radius.');
     if($sharedPlan){$route['distance_meters']=$sharedPlan['pickup_meters'];$route['duration_seconds']=$sharedPlan['pickup_seconds'];}
-    ayooBicycleRouteCheck($booking,$rider,$s,$route);
-    if(ayooIsBicycleRider($rider))$route['duration_seconds']=max((int)($route['duration_seconds']??0),(int)ceil($route['distance_meters']/3.333333)); // conservative 12 km/h estimate
     ayooPcDispatchLimit($pdo,$booking,$rider,$route);
     ayooSoDispatchLimit($pdo,$booking,$route,$branchPreflight);
     $eta=$remaining+(int)($route['duration_seconds']??PHP_INT_MAX);
