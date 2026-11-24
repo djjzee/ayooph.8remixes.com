@@ -46,6 +46,24 @@ jobs:
         with:
           php-version: "8.3"
           extensions: pdo_sqlite, sqlite3
+      - name: Test operator portal isolation and deployment
+        run: |
+          php tests/operator_portal_test.php
+          bash -n deployment/deploy-operator-portal.sh
+          node --check operator/map.js
+          python3 - <<'PY'
+          import pathlib,re,subprocess
+          s=pathlib.Path('deployment/deploy-operator-portal.sh').read_text()
+          items=re.findall(r'\["([^"]+)"\]="([a-f0-9]{40})"',s.split('declare -A EXPECTED_NEW=(')[1].split(')')[0])
+          assert len(items)==9,items
+          for p,h in items:
+              assert subprocess.check_output(['git','hash-object',p],text=True).strip()==h,p
+              if p.endswith('.php'):
+                  subprocess.run(['php','-l',p],check=True)
+          assert 'trap rollback ERR' in s
+          c=pathlib.Path('.cpanel.yml').read_text()
+          assert c.index('deploy-operator-portal.sh')<c.index('deploy-operator-enrollment.sh')
+          PY
       - name: Test operator enrollment and guarded deployment
         run: |
           php tests/operator_enrollment_test.php

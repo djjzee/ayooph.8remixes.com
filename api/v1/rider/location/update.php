@@ -108,6 +108,9 @@ try {
     ayooJson(['success' => false, 'message' => (int)$e->getCode()===401?$e->getMessage():'Unable to save rider location.'], (int)$e->getCode()===401?401:500);
 }
 
+// Optional fleet attendance, outside the committed rider operation.
+try { $operatorActivity=dirname(__DIR__,2).'/_operator_portal.php'; if(is_file($operatorActivity)){require_once $operatorActivity;opPortalObserve($pdo,$riderId,false);} } catch(Throwable $ignored) {}
+
 ayooJson([
     'success' => true,
     'message' => 'Rider location updated.',
