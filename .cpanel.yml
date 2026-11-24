@@ -8,4 +8,5 @@ deployment:
   tasks:
     - /bin/bash deployment/deploy-prepaid-adjustment-dependency.sh
     - /bin/bash deployment/deploy-admin-environment-nav.sh
+    - /bin/bash deployment/deploy-pabili-stores-include-fix.sh
     - /bin/bash deployment/deploy-pabili-cart-merchant-qr.sh

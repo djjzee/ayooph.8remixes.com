@@ -11,6 +11,8 @@ if(!str_contains($organizer,'function ayooSoReady(')||!str_contains($organizer,'
     throw new RuntimeException('Expected shared Organizer function definitions are absent.');
 if(!str_contains($entry,"require_once __DIR__.'/_pabili_catalog.php'"))
     throw new RuntimeException('Pabili catalog dependency was accidentally removed.');
+if(!str_contains($entry,"header('Location: store_organizer.php');exit;")||!str_contains($entry,'$legacyMaintenance'))throw new RuntimeException('Default old URL must redirect to Organizer.');
+if(!str_contains($entry,'ayooSoBranch($pdo,$target)')||!str_contains($entry,'ayooSoBrand($pdo,$brandTarget)')||!str_contains($entry,"\$action==='new_store'"))throw new RuntimeException('Legacy writes must not edit managed branches or shared branding or create new branches.');
 require_once $root.'/api/v1/_store_organizer.php';
 if(!function_exists('ayooSoReady')||!function_exists('ayooSoBranch'))
     throw new RuntimeException('Organizer helper did not define its functions when loaded.');
