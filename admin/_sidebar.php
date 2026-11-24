@@ -88,9 +88,10 @@ function adminSidebar(array $admin,string $section,array $counts,bool $rbacReady
     adminHasPermission('vendors.manage',$admin)?adminNavItem('storeorganizer','Store Organizer','SO','store_organizer.php',$section==='storeorganizer'):'',
     navLinkIf($admin,'vendors.view','vendors','Vendors','VN',$section,$counts['pending_vendor_applications']),
     navLinkIf($admin,'riders.view','riders','Riders','RD',$section,$counts['pending_rider_applications']),
+    in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('operators','Operators Management','OP','operators.php',$section==='operators'):'',
     navLinkIf($admin,'customers.view','customers','Customers','CU',$section,$counts['pending_customer_reviews']),
     navLinkIf($admin,'products.view','products','Products','PR',$section),
-],in_array($section,['vendors','riders','customers','products','brandbranches','pabilistores','storeorganizer'],true))?>
+],in_array($section,['vendors','riders','customers','products','brandbranches','pabilistores','storeorganizer','operators'],true))?>
 <?php
 $financeNavVisible = adminHasPermission('finance.view',$admin)||adminHasPermission('finance.manage',$admin)||adminHasPermission('payouts.view',$admin)||adminHasPermission('reports.view',$admin);
 $financeNavActive = in_array($section,['money','finance','wallet','payouts','reports'],true);
