@@ -46,6 +46,20 @@ jobs:
         with:
           php-version: "8.3"
           extensions: pdo_sqlite, sqlite3
+      - name: Test bicycle rider registration and distance policy
+        run: |
+          php tests/bicycle_rider_policy_test.php
+          bash -n deployment/deploy-bicycle-riders.sh
+          python3 - <<'PY'
+          import pathlib,re,subprocess
+          s=pathlib.Path('deployment/deploy-bicycle-riders.sh').read_text()
+          matches=re.findall(r'\["([^"]+)"\]="([a-f0-9]{40})"',s.split('declare -A EXPECTED_NEW=(')[1].split(')')[0])
+          assert len(matches)==14
+          for p,h in matches:
+              assert subprocess.check_output(['git','hash-object',p],text=True).strip()==h,p
+              subprocess.run(['php','-l',p],check=True)
+          assert 'trap rollback ERR' in s
+          PY
       - name: Run isolated rider dispatch COD regression tests
         run: php tests/rider_dispatch_reconciliation_test.php
       - name: Check deployment script syntax and allowlist
