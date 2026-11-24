@@ -8,6 +8,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') ayooJson(['success'=>false,'me
 $pdo=ayooDb();$ctx=ayooRiderContext($pdo);ayooRiderAssertJobArea($pdo,$ctx['rider']);
 $rid=(int)$ctx['rider']['rider_id'];
 $smart=ayooSmartDispatchReady($pdo)&&ayooSmartDispatchSettings($pdo)['enabled'];$offeredId=null;if($smart){ayooSmartDispatchTick($pdo);$state=ayooSmartDispatchRiderState($pdo,$rid);if(($state['offer']['service']??null)==='pabili')$offeredId=(int)$state['offer']['service_id'];}
+if(ayooIsBicycleRider($ctx['rider'])&&!$smart)ayooJson(['success'=>true,'data'=>['requests'=>[]]]);
 $st=$pdo->prepare(ayooRiderPabiliBaseQuery()." WHERE p.status='pending' AND p.rider_id IS NULL AND ".ayooTrashPredicate($pdo,'pabili','p')."
  ".($smart?' AND p.id=?':'')."
  AND NOT EXISTS (SELECT 1 FROM rider_pabili_job_events e WHERE e.pabili_id=p.id AND e.rider_id=? AND e.event_type='declined')
