@@ -101,7 +101,7 @@ function opPortalJobsUnion(PDO $pdo,int $op):array {
     $sql=[];$args=[];
     foreach([['orders','order','order_no','updated_at'],['pabili_requests','pabili','request_no','delivered_at'],['pharmacy_requests','pharmacy','request_no','delivered_at']] as [$table,$service,$reference,$date]){
         $trash=opPortalTrash($pdo,$service,'j');$riderTrash=opPortalTrash($pdo,'rider','r');$mode=ayooFinancialModePredicate('j');
-        $sql[]="SELECT j.id,j.rider_id,r.user_id,u.name rider_name,'$service' service,j.$reference reference_no,j.status,j.payment_status,j.delivery_fee,j.rider_earning,j.$date delivered_at,j.updated_at FROM $table j JOIN ayoo_operator_riders ar ON ar.rider_id=j.rider_id JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id WHERE ar.operator_id=? AND j.updated_at>=ar.linked_at AND (j.status<>'delivered' OR j.$date>=ar.linked_at) AND $mode AND $trash AND $riderTrash";
+        $sql[]="SELECT j.id,j.rider_id,r.user_id,u.name rider_name,'$service' service,j.$reference reference_no,j.status,j.payment_status,j.delivery_fee,j.rider_earning,j.$date delivered_at,j.updated_at FROM $table j JOIN ayoo_operator_riders ar ON ar.rider_id=j.rider_id JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id WHERE ar.operator_id=? AND j.created_at>ar.linked_at AND j.updated_at>=ar.linked_at AND (j.status<>'delivered' OR j.$date>=ar.linked_at) AND $mode AND $trash AND $riderTrash";
         $args[]=$op;
     }
     return [implode(' UNION ALL ',$sql),$args];
@@ -122,7 +122,7 @@ function opPortalPeriod(string $raw):array {
     return [$from->format('Y-m-d H:i:s'),$today->modify('+1 day')->format('Y-m-d H:i:s')];
 }
 function opPortalAttendance(PDO $pdo,int $op,string $from,string $to):array {
-    return opPortalRows($pdo,'SELECT rider_id,SUM(online_seconds) seconds,MIN(first_seen_utc) first_seen,MAX(last_seen_utc) last_seen FROM ayoo_operator_attendance WHERE operator_id=? AND local_day>=? AND local_day<? GROUP BY rider_id',[$op,substr($from,0,10),substr($to,0,10)]);
+    return opPortalRows($pdo,'SELECT a.rider_id,SUM(a.online_seconds) seconds,MIN(a.first_seen_utc) first_seen,MAX(a.last_seen_utc) last_seen FROM ayoo_operator_attendance a JOIN ayoo_operator_riders ar ON ar.rider_id=a.rider_id AND ar.operator_id=a.operator_id WHERE a.operator_id=? AND a.local_day>=? AND a.local_day<? AND TIMESTAMPDIFF(SECOND,\'1970-01-01 00:00:00\',a.first_seen_utc)>=UNIX_TIMESTAMP(ar.linked_at) GROUP BY a.rider_id',[$op,substr($from,0,10),substr($to,0,10)]);
 }
 function opPortalEquipment(PDO $pdo,int $op,int $rid,int $bags,int $uniforms):void {
     if($bags<0||$bags>1||$uniforms<0||$uniforms>2||!opPortalRider($pdo,$op,$rid))throw new RuntimeException('Invalid equipment update.');
