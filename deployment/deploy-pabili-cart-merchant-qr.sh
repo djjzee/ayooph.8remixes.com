@@ -31,6 +31,7 @@ for rel in "${REQUIRED_LIVE[@]}"; do
  }
 done
 declare -a FILES=(
+ "api/v1/_smart_pabili_shopping.php"
  "api/v1/_smart_pabili.php"
  "api/v1/_smart_pabili_v2.php"
  "api/v1/_smart_pabili_v3_orders.php"
@@ -48,6 +49,7 @@ declare -a FILES=(
  "api/v1/orders/purchase.php"
 )
 declare -A EXPECTED_OLD=(
+ ["api/v1/_smart_pabili_shopping.php"]="f7901fe700879f063e2a23433fcc5054b4dc0851"
  ["api/v1/_smart_pabili.php"]="c0390d30777640df36bf5c91018d8ff2009efaba"
  ["api/v1/_smart_pabili_v2.php"]="ceb782ee640322da1ee8f17c3f57b0c0cabdb6f2"
  ["api/v1/_smart_pabili_v3_orders.php"]="ad41b7bcd16d133f49109ff26dc0a54f49efd40b"
@@ -65,6 +67,7 @@ declare -A EXPECTED_OLD=(
  ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
 )
 declare -A EXPECTED_NEW=(
+ ["api/v1/_smart_pabili_shopping.php"]="5d65b976bc5daf889a639d1618e602d4590cbb3b"
  ["api/v1/_smart_pabili.php"]="039e31df394a3668d2e38878215b1bc87c08567f"
  ["api/v1/_smart_pabili_v2.php"]="0d703956d6d78ff9dbed5849afe06da6ed1fe7c5"
  ["api/v1/_smart_pabili_v3_orders.php"]="b9252354fdf3cc9e4961adb894fb44d99c611472"
