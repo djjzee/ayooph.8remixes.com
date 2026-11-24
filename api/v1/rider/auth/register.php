@@ -130,6 +130,7 @@ $riderColumns = $schemaColumns($pdo, 'riders');
 $applicationColumns = $schemaColumns($pdo, 'partner_applications');
 $googleIdentityColumns = $schemaColumns($pdo, 'google_role_identities');
 $requiredVerificationColumns = ['user_id','application_id','or_image','cr_image','motor_back_image','motor_front_image','motor_side_image','license_front_image','license_back_image','license_selfie_image'];
+if($bicycle)$requiredVerificationColumns[]='profile_image';
 foreach ($requiredVerificationColumns as $requiredColumn) {
     if (!isset($verificationColumns[$requiredColumn])) {
         ayooJson(['success'=>false,'message'=>'Rider applications are temporarily unavailable while the server is being updated. Please try again shortly.'],503);
