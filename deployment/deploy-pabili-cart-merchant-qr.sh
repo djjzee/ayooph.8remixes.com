@@ -87,6 +87,8 @@ declare -A EXPECTED_NEW=(
 # Previously reviewed PRE-PR42 blobs that may still exist on Namecheap
 # after an unsuccessful automatic cPanel deployment. No wildcards allowed.
 declare -A APPROVED_PREVIOUS=(
+ # Reviewed older shopping implementation without prepaid-adjustment helper.
+ ["api/v1/_smart_pabili_shopping.php"]="c2bf7b072157d8b5cc59ac5259d1e05401790382"
  ["api/v1/_pabili_catalog.php"]="59c23d270902ce911e68429319ae69bd583fd547"
  ["api/v1/_smart_pabili_qrph.php"]="0172952e445dc53421e3b9064738517fdaf61672"
  ["api/v1/_smart_pabili_v3_payments.php"]="3c9d714e831fad800570f3512169da4ca015efe7"
