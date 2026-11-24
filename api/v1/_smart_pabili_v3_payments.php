@@ -24,7 +24,7 @@ function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo
  if(!$r||$r['account_status']!=='active'||!in_array($r['online_status'],['online','busy'],true))throw new RuntimeException('rider_not_eligible: Assigned active online rider required.');
  if(ayooSpSandboxOrder($pdo,$order))ayooSpSandboxScope($pdo,$o,(int)$o['rider_id']);
  $sandboxCod=ayooSpSandboxCodOrder($pdo,$order);
- if(!$sandboxCod&&!ayooSpV3LiveCodPilot($pdo,$o)
+ if(!$sandboxCod&&!ayooSpV3LiveCodPilot($pdo,$o)&&!ayooSpV3LiveCashCodOrder($o)
     &&(!$o['prepaid_verified_at_utc']||($o['payment_status']!=='paid'&&!ayooSpV3VerifiedPrepaidWithAdjustment($o))))
     throw new RuntimeException('prepaid_required: Verified prepayment or separately authorized single-store live COD pilot is required.');
  if(ayooSpCatalogTestOrder($pdo,$order))ayooSpCatalogTestDevice($pdo,$o,$device);
@@ -111,13 +111,14 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   $providerReady=ayooSpV3CanCheckout($pdo);
   $sandboxTest=ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id);
   $ready=$merchantRecipient&&$storeReady&&$amountMatches&&!$paymentLocked
-      &&$providerReady;
+      &&$providerReady&&!ayooSpV3LiveCashCodOrder($o);
   $reason=match(true){
     $recipientRevoked=>'recipient_revoked',
     !$merchantQr||!$merchantRecipient=>'merchant_qr_required_personal_qr_rejected',
     !$storeReady=>'store_approval_required',
     !$amountMatches=>'cashier_or_dynamic_amount_mismatch',
     $paymentLocked=>'payment_already_attempted_hold',
+    ayooSpV3LiveCashCodOrder($o)=>'rider_cash_purchase_required',
     !$providerReady=>'outgoing_provider_not_authorized',
     default=>'merchant_qr_ready_for_rider_confirmation'
   };
