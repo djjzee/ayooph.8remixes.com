@@ -530,19 +530,18 @@
     }catch(e){paymentPolicyMessage=e.message||paymentPolicyMessage;}
     const shopping=(state.cartQuote?.stores||[]).some(store=>store.fulfillment_mode==='smart_pabili');
     const secureShopping=(state.cartQuote?.stores||[]).some(store=>store.secure_model2);
-    const sandboxShopping=(state.cartQuote?.stores||[]).some(store=>store.sandbox===true);
     let walletBalance=null;
     if(authToken())try{const wallet=await jsonGet('/api/v1/wallet/index.php',true);walletBalance=Math.max(0,Number(wallet?.data?.balance_cents||0)/100);}catch(_error){walletBalance=0;}
     const walletInsufficient=walletBalance!==null&&walletBalance+.001<Number(q?.total||0);
-    if(state.cart.some(i=>i.catalog_source==='pabili')&&!sandboxShopping){codAvailable=false;paymentPolicyMessage='Pabili catalog orders require verified prepaid payment.';}
-    if(!codAvailable&&state.selectedPayment==='cod')state.selectedPayment='wallet';
-    if(secureShopping&&state.selectedPayment==='cod'&&!sandboxShopping)state.selectedPayment='wallet';
-    const methods=shopping?(secureShopping?(sandboxShopping?['wallet','cod','qrph','gcash','maya','shopeepay','card','bpi','ubp']:['wallet','qrph','gcash','maya','shopeepay','card','bpi','ubp']):['wallet','cod']):['wallet','cod','qrph','gcash','maya','shopeepay','card','bpi','ubp'];
-    if(!methods.includes(state.selectedPayment)||(state.selectedPayment==='wallet'&&walletInsufficient)||(state.selectedPayment==='cod'&&!codAvailable))state.selectedPayment=methods.find(method=>(method!=='wallet'||!walletInsufficient)&&(method!=='cod'||codAvailable))||'';
+    const legacyOnlineUnavailable=shopping&&!secureShopping;
+    const methods=['wallet','cod','qrph','gcash','maya','shopeepay','card','bpi','ubp'];
+    const canSelect=method=>method==='wallet'?!walletInsufficient:method==='cod'?codAvailable:!legacyOnlineUnavailable;
+    if(!methods.includes(state.selectedPayment)||!canSelect(state.selectedPayment))state.selectedPayment=methods.find(canSelect)||'';
     const options=methods.map(method=>{
       const meta=paymentMeta[method],checked=state.selectedPayment===method,locked=method==='cod'&&!codAvailable;
       if(method==='wallet'&&walletInsufficient)return '<div class="payment-option locked" role="img" aria-label="AYOO Pay: insufficient balance" title="AYOO Pay: insufficient balance">'+paymentIconHtml(method)+'</div>';
-      if(locked)return '<button type="button" class="payment-option locked" data-cod-locked="1" aria-label="Cash on Delivery locked. Open account verification." title="Cash on Delivery: '+esc(paymentPolicyMessage)+'">'+paymentIconHtml(method)+'</button>';
+      if(locked)return '<button type="button" class="payment-option locked" data-cod-locked="1" aria-label="Cash on Delivery locked. Open account verification." title="Cash on Delivery: '+esc(paymentPolicyMessage)+'">'+paymentIconHtml(method)+'<small>COD · Locked</small></button>';
+      if(legacyOnlineUnavailable&&method!=='wallet'&&method!=='cod')return '<div class="payment-option locked" aria-disabled="true" title="'+esc(meta.label)+' temporarily unavailable">'+paymentIconHtml(method)+'</div>';
       return '<label class="payment-option '+(checked?'selected ':'')+'" title="'+esc(meta.label)+'"><input type="radio" name="payment" aria-label="'+esc(meta.label)+'" value="'+method+'" '+(checked?'checked':'')+'>'+paymentIconHtml(method)+'<em aria-hidden="true">'+(checked?'✓':'')+'</em></label>';
     }).join('');
     const testOrder=(q?.stores||[]).some(store=>store.catalog_test||store.sandbox);
