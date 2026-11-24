@@ -9,7 +9,7 @@ function opPortalInstall(PDO $pdo):void {
     if(!ayooOperatorReady($pdo)||$pdo->inTransaction())throw new RuntimeException('Install operator enrollment tables first.');
     $sql=[
     "CREATE TABLE IF NOT EXISTS ayoo_operator_portal_accounts (operator_id BIGINT UNSIGNED PRIMARY KEY,password_hash VARCHAR(255) NOT NULL,enabled TINYINT NOT NULL DEFAULT 1,must_change TINYINT NOT NULL DEFAULT 1,auth_version BIGINT UNSIGNED NOT NULL DEFAULT 1,updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,FOREIGN KEY(operator_id) REFERENCES ayoo_operators(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-    "CREATE TABLE IF NOT EXISTS ayoo_operator_portal_riders (operator_id BIGINT UNSIGNED NOT NULL,rider_id BIGINT UNSIGNED NOT NULL,bag_count TINYINT UNSIGNED NOT NULL DEFAULT 0,uniform_count TINYINT UNSIGNED NOT NULL DEFAULT 0,contact_granted TINYINT NOT NULL DEFAULT 0,grant_note VARCHAR(500) NOT NULL DEFAULT '',updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,PRIMARY KEY(operator_id,rider_id),FOREIGN KEY(operator_id) REFERENCES ayoo_operators(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+    "CREATE TABLE IF NOT EXISTS ayoo_operator_portal_riders (operator_id BIGINT UNSIGNED NOT NULL,rider_id BIGINT UNSIGNED NOT NULL,bag_count TINYINT UNSIGNED NOT NULL DEFAULT 0,uniform_count TINYINT UNSIGNED NOT NULL DEFAULT 0,contact_granted TINYINT NOT NULL DEFAULT 0,grant_note VARCHAR(500) NOT NULL DEFAULT '',documents_granted TINYINT NOT NULL DEFAULT 0,documents_grant_note VARCHAR(500) NOT NULL DEFAULT '',updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,PRIMARY KEY(operator_id,rider_id),FOREIGN KEY(operator_id) REFERENCES ayoo_operators(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     "CREATE TABLE IF NOT EXISTS ayoo_operator_portal_audit (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,operator_id BIGINT UNSIGNED NOT NULL,rider_id BIGINT UNSIGNED NULL,actor_type VARCHAR(20) NOT NULL,actor_id BIGINT UNSIGNED NOT NULL,action VARCHAR(50) NOT NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,INDEX(operator_id,created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     "CREATE TABLE IF NOT EXISTS ayoo_operator_attendance (operator_id BIGINT UNSIGNED NOT NULL,rider_id BIGINT UNSIGNED NOT NULL,local_day DATE NOT NULL,online_seconds INT UNSIGNED NOT NULL DEFAULT 0,first_seen_utc DATETIME NOT NULL,last_seen_utc DATETIME NOT NULL,PRIMARY KEY(operator_id,rider_id,local_day),INDEX(operator_id,local_day)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     "CREATE TABLE IF NOT EXISTS ayoo_operator_activity_cursor (rider_id BIGINT UNSIGNED PRIMARY KEY,operator_id BIGINT UNSIGNED NOT NULL,last_seen_epoch BIGINT UNSIGNED NOT NULL,on_duty TINYINT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -63,7 +63,7 @@ function opPortalCurrent(PDO $pdo):?array {
 }
 function opPortalRider(PDO $pdo,int $op,int $rid):?array {
     $trash=opPortalTrash($pdo,'rider','r');
-    $q=$pdo->prepare("SELECT r.id,r.user_id,r.vehicle_type,r.vehicle_plate,r.online_status,u.name,u.status account_status,pa.status application_status,ar.linked_at,COALESCE(pr.bag_count,0) bag_count,COALESCE(pr.uniform_count,0) uniform_count,COALESCE(pr.contact_granted,0) contact_granted,rvd.or_image,rvd.cr_image,rvd.license_front_image,rvd.license_back_image,rvd.license_selfie_image,rvd.motor_front_image,rvd.motor_back_image,rvd.motor_side_image FROM ayoo_operator_riders ar JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id JOIN partner_applications pa ON pa.id=ar.application_id LEFT JOIN ayoo_operator_portal_riders pr ON pr.operator_id=ar.operator_id AND pr.rider_id=r.id LEFT JOIN rider_verification_documents rvd ON rvd.id=(SELECT MAX(d.id) FROM rider_verification_documents d WHERE d.application_id=ar.application_id) WHERE ar.operator_id=? AND r.id=? AND $trash");
+    $q=$pdo->prepare("SELECT r.id,r.user_id,r.vehicle_type,r.vehicle_plate,r.online_status,u.name,u.status account_status,pa.status application_status,ar.linked_at,COALESCE(pr.bag_count,0) bag_count,COALESCE(pr.uniform_count,0) uniform_count,COALESCE(pr.contact_granted,0) contact_granted,COALESCE(pr.documents_granted,0) documents_granted,rvd.or_image,rvd.cr_image,rvd.license_front_image,rvd.license_back_image,rvd.license_selfie_image,rvd.motor_front_image,rvd.motor_back_image,rvd.motor_side_image FROM ayoo_operator_riders ar JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id JOIN partner_applications pa ON pa.id=ar.application_id LEFT JOIN ayoo_operator_portal_riders pr ON pr.operator_id=ar.operator_id AND pr.rider_id=r.id LEFT JOIN rider_verification_documents rvd ON rvd.id=(SELECT MAX(d.id) FROM rider_verification_documents d WHERE d.application_id=ar.application_id) WHERE ar.operator_id=? AND r.id=? AND $trash");
     $q->execute([$op,$rid]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
 }
 function opPortalContact(PDO $pdo,int $op,int $rid,bool $admin,int $actor):?array {
@@ -71,6 +71,16 @@ function opPortalContact(PDO $pdo,int $op,int $rid,bool $admin,int $actor):?arra
     $q=$pdo->prepare("SELECT u.phone,u.email,rvd.address FROM ayoo_operator_riders ar JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id LEFT JOIN ayoo_operator_portal_riders pr ON pr.operator_id=ar.operator_id AND pr.rider_id=r.id LEFT JOIN rider_verification_documents rvd ON rvd.id=(SELECT MAX(d.id) FROM rider_verification_documents d WHERE d.application_id=ar.application_id) WHERE ar.operator_id=? AND r.id=? AND $trash".($admin?'':' AND pr.contact_granted=1'));
     $q->execute([$op,$rid]);$v=$q->fetch(PDO::FETCH_ASSOC);
     if($v){opPortalAudit($pdo,$op,$rid,$admin?'admin':'operator',$actor,'contact_view');return $v;}return null;
+}
+function opPortalDocumentPath(PDO $pdo,int $op,int $rid,string $type):?string {
+    if(!in_array($type,['or','cr'],true))return null;
+    $r=opPortalRider($pdo,$op,$rid);
+    if(!$r||!(int)$r['documents_granted']||$r['application_status']!=='approved'||$r['account_status']!=='active'||strtolower((string)$r['vehicle_type'])!=='motorcycle')return null;
+    $relative=trim((string)($r[$type.'_image']??''));
+    if(!str_starts_with($relative,'uploads/private_rider_verification/'))return null;
+    $root=dirname(__DIR__,2);$private=realpath($root.'/uploads/private_rider_verification');$file=realpath($root.'/'.$relative);
+    if(!$private||!$file||!str_starts_with($file,$private.DIRECTORY_SEPARATOR)||!is_file($file))return null;
+    return $file;
 }
 function opPortalTrash(PDO $pdo,string $type,string $alias):string {
     $q=$pdo->query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='deleted_data'");
