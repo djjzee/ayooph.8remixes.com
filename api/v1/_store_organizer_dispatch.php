@@ -58,7 +58,7 @@ function ayooSoRiderPolicy(PDO $p,array $branch,array $booking,int $rider,bool $
     $identity=ayooRiderIdentityState($p,$rider);if($identity['enabled']&&(!$identity['enrolled']||!$identity['verified_today']))throw new RuntimeException('rider_daily_identity_required');
     if(!$preflight||$branch['model']!=='smart_pabili')return;
     $catalogTest=ayooSpCatalogTestCheckout($p,(int)$branch['vendor_id']);
-    if(!ayooSpV3Ready($p)||(!$catalogTest&&!ayooPcProviderReady($p)))throw new RuntimeException('verified_purchase_setup_required');
+    if(!ayooSpV3Ready($p)||(!$catalogTest&&!ayooPcProviderReady($p)&&!ayooSpV3CashCheckoutReady($p,(int)$branch['vendor_id'])))throw new RuntimeException('verified_purchase_setup_required');
     if(ayooSmartDispatchActiveJob($p,$rider)||ayooSmartDispatchHasQueue($p,$rider))throw new RuntimeException('shopping_requires_idle_rider');
     if($catalogTest)ayooSpCatalogTestRiderSession($p,$rider);
     else{$q=$p->prepare("SELECT 1 FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([$rider]);if(!$q->fetchColumn())throw new RuntimeException('approved_purchase_device_required');}
