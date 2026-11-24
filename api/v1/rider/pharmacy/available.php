@@ -7,6 +7,7 @@ if(ayooCodCreditMode(ayooDb())){require_once dirname(__DIR__,2).'/_rider_jobs_bo
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') ayooJson(['success'=>false,'message'=>'Method not allowed.'],405);
 $pdo=ayooDb();$ctx=ayooRiderContext($pdo);ayooRiderAssertJobArea($pdo,$ctx['rider']);$rid=(int)$ctx['rider']['rider_id'];
 $smart=ayooSmartDispatchReady($pdo)&&ayooSmartDispatchSettings($pdo)['enabled'];$offeredId=null;if($smart){ayooSmartDispatchTick($pdo);$state=ayooSmartDispatchRiderState($pdo,$rid);if(($state['offer']['service']??null)==='pharmacy')$offeredId=(int)$state['offer']['service_id'];}
+if(ayooIsBicycleRider($ctx['rider'])&&!$smart)ayooJson(['success'=>true,'data'=>['requests'=>[]]]);
 $st=$pdo->prepare(ayooPharmacyBaseQuery()." WHERE pr.status='ready_for_rider' AND pr.rider_id IS NULL AND ".ayooTrashPredicate($pdo,'pharmacy','pr')."
  ".($smart?' AND pr.id=?':'')."
  AND NOT EXISTS (SELECT 1 FROM rider_pharmacy_job_events e WHERE e.pharmacy_request_id=pr.id AND e.rider_id=? AND e.event_type='declined')
