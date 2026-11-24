@@ -87,7 +87,6 @@ function adminSidebar(array $admin,string $section,array $counts,bool $rbacReady
 <?=adminNavGroup('partners','PARTNERS & CUSTOMERS',[
     adminHasPermission('vendors.manage',$admin)?adminNavItem('storeorganizer','Store Organizer','SO','store_organizer.php',$section==='storeorganizer'):'',
     navLinkIf($admin,'vendors.view','vendors','Vendors','VN',$section,$counts['pending_vendor_applications']),
-    adminHasPermission('vendors.manage',$admin)?adminNavItem('pabilistores','Pabili Stores','PS','pabili_stores.php',$section==='pabilistores'):'',
     navLinkIf($admin,'riders.view','riders','Riders','RD',$section,$counts['pending_rider_applications']),
     navLinkIf($admin,'customers.view','customers','Customers','CU',$section,$counts['pending_customer_reviews']),
     navLinkIf($admin,'products.view','products','Products','PR',$section),

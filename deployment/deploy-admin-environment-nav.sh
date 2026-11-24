@@ -22,7 +22,7 @@ FILES=(
 # Git blob SHA-1 verified against the reviewed code on GitHub.
 declare -A EXPECTED_NEW=(
   ["admin/database_switch.php"]="6b04336148e47073dc6b9bed004162253b226ddd"
-  ["admin/_sidebar.php"]="a4214f75269d61979c549da6982bf3905becf4dc"
+  ["admin/_sidebar.php"]="e7c693a05386c58905b4f88b0f3e1c09d5e1a83b"
   ["admin/transaction_control.php"]="e5164a3ad93bb3e528efce562085edaef26d318b"
   ["admin/transaction_control_api.php"]="1830abd055de3b75923ddd86a5027cc8f6857948"
   ["admin/integrations.php"]="b6bdc4625db386d8f42f94a37c49b0d2f6cccf16"
@@ -65,7 +65,7 @@ for rel in "${FILES[@]}"; do
     [[ -f "$dst" ]] || { echo "ERROR: unexpected live destination type: $rel"; exit 1; }
     WAS_PRESENT["$rel"]=1
     live_sha="$(git hash-object "$dst")"
-    [[ "$live_sha" == "${EXPECTED_OLD[$rel]}" || "$live_sha" == "${APPROVED_PREVIOUS[$rel]:-}" || "$live_sha" == "${EXPECTED_NEW[$rel]}" ]] || {
+    [[ "$live_sha" == "${EXPECTED_OLD[$rel]}" || "$live_sha" == "${APPROVED_PREVIOUS[$rel]:-}" || "$live_sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "admin/_sidebar.php" && "$live_sha" == "a4214f75269d61979c549da6982bf3905becf4dc" ) ]] || {
       echo "ERROR: live Admin file differs from approved baseline: $rel ($live_sha); no files changed"; exit 1;
     }
     [[ "$live_sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
