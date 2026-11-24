@@ -76,6 +76,10 @@ function ayooSpV2StorePaid(PDO $pdo,int $order):bool {
      || ($claim!==null && $claim['status']!=='rejected');
 }
 function ayooSpV2UseFloat(PDO $pdo,array $order,int $actor,string $requestKey):array {
+ if(($order['payment_method']??'')==='cod'&&ayooFinancialLivemode()===1){
+   $q=$pdo->prepare('SELECT prepaid_provider_reference FROM ayoo_sp_orders WHERE order_id=?');$q->execute([(int)$order['id']]);
+   if($q->fetchColumn()==='live-cod-rider-cash:no-customer-prepayment')throw new RuntimeException('This COD order requires rider cash, not company Purchase Float.');
+ }
  if(!ayooSpV2Ready($pdo))throw new RuntimeException('Purchase Float is not installed.');$cfg=ayooSpV2Settings($pdo,true);
  if(empty($cfg['purchase_float_enabled']))throw new RuntimeException('Purchase Float is unavailable.');
  $id=(int)$order['id'];if(function_exists('ayooSpCashClaimed')&&ayooSpCashClaimed($pdo,$id))throw new RuntimeException('Cash advance already declared for this store. Purchase Float is locked.');$q=$pdo->prepare('SELECT * FROM ayoo_sp_v2_cashier_totals WHERE order_id=? FOR UPDATE');$q->execute([$id]);$cash=$q->fetch(PDO::FETCH_ASSOC);if(!$cash)throw new RuntimeException('Confirm the cashier total first.');$amount=(int)$cash['amount_cents'];
