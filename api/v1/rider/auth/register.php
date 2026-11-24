@@ -46,6 +46,16 @@ $vehiclePlate = strtoupper(preg_replace('/[\s-]+/', '', trim((string)($in['vehic
 if ($bicycle) $vehiclePlate = '';
 if (!$bicycle && !preg_match('/^[A-Z0-9]{1,6}$/', $vehiclePlate)) ayooJson(['success'=>false,'message'=>'Plate number must contain 1 to 6 letters or numbers.'],422);
 $verification = is_array($in['verification'] ?? null) ? $in['verification'] : [];
+$affiliation=$in['affiliation']??'direct';
+$operatorCode=$in['operator_code']??'';
+if(!is_string($affiliation)||!in_array($affiliation,['direct','operator'],true)||!is_string($operatorCode)||($affiliation==='direct'&&trim($operatorCode)!==''))ayooJson(['success'=>false,'message'=>'Choose Direct AYOO or an authorized operator.'],422);
+$operator=null;
+if($affiliation==='operator'){
+    require_once dirname(__DIR__,2).'/_operators.php';
+    try{$operator=ayooOperatorFind(ayooDb(),$operatorCode);}
+    catch(Throwable $e){ayooJson(['success'=>false,'message'=>$e instanceof RuntimeException&&!$e instanceof PDOException?$e->getMessage():'Operator verification is temporarily unavailable.'],422);}
+}
+
 
 $address = trim((string)($in['address'] ?? ''));
 $latitude = filter_var($in['service_latitude'] ?? null, FILTER_VALIDATE_FLOAT);
@@ -159,6 +169,7 @@ if (!is_writable($storageRoot)) {
 $savedFiles = [];
 try {
     $pdo->beginTransaction();
+    if($operator!==null)$operator=ayooOperatorFind($pdo,$operatorCode,true);
     if($googleProof!==''){
         $lockedProfile=ayooGoogleRiderEnrollment($pdo,$googleProof,true);
         if($lockedProfile['email']!==$email||$lockedProfile['subject']!==$googleProfile['subject'])throw new RuntimeException('Google registration identity changed. Continue with Google again.');
@@ -196,13 +207,15 @@ try {
         $pdo->prepare("INSERT INTO `$table` ($columns) VALUES ($placeholders)")->execute(array_values($values));
         return (int)$pdo->lastInsertId();
     };
-    $insertCompatible($pdo, 'riders', [
+    $riderId = $insertCompatible($pdo, 'riders', [
         'user_id'=>$userId,'vehicle_type'=>$vehicleType,'vehicle_plate'=>$vehiclePlate,'online_status'=>'offline'
     ], $riderColumns);
 
     $applicationId = $insertCompatible($pdo, 'partner_applications', [
         'user_id'=>$userId,'partner_type'=>'rider','status'=>'pending','vehicle_type'=>$vehicleType,'vehicle_plate'=>$vehiclePlate
     ], $applicationColumns);
+
+    if($operator!==null)$pdo->prepare('INSERT INTO ayoo_operator_riders (rider_id,operator_id,application_id) VALUES(?,?,?)')->execute([$riderId,(int)$operator['id'],$applicationId]);
 
     $relativePaths = [];
     foreach ($decodedDocuments as $key => $binary) {
