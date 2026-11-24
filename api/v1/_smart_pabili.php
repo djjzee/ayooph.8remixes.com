@@ -42,11 +42,16 @@ function ayooSpAssertCheckout(PDO $pdo,int $vendorId,string $method='cod',string
     if($fulfillment!=='delivery'||!in_array($method,['cod','wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp'],true))throw new RuntimeException('Choose a supported delivery payment method.');
     return $mode;
    }
-   if(!ayooSpV3CanCheckout($pdo))throw new RuntimeException('Smart Pabili V3 is paused for secure Purchase Fund setup and provider verification. Live outgoing QR is disabled by default.');
+   $cashReady=ayooSpV3CashCheckoutReady($pdo,$vendorId);
+   if(!$cashReady&&!ayooSpV3CanCheckout($pdo))throw new RuntimeException('Smart Pabili purchase service is temporarily unavailable. Please try again later.');
    if(ayooSpSandboxEnabled($pdo)&&(int)ayooSpSandboxConfig($pdo)['vendor_id']!==$vendorId)throw new RuntimeException('Only the dedicated TEST Smart Pabili store is available in the online sandbox.');
    $sandboxCod=$method==='cod'&&ayooSpSandboxCodCheckout($pdo,$vendorId);
-   if(($method==='cod'&&!$sandboxCod)||$fulfillment!=='delivery')throw new RuntimeException('Smart Pabili V3 is prepaid-only outside the isolated TEST workflow.');
-    if(!$sandboxCod&&!in_array($method,['wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp'],true))throw new RuntimeException('Verified prepaid payment required.');return $mode;
+   if($fulfillment!=='delivery'||!in_array($method,['cod','wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp'],true))throw new RuntimeException('Choose a supported delivery payment method.');
+   if($method==='cod'&&!$sandboxCod){
+     require_once __DIR__.'/_phase5_cod.php';
+     if(!$cashReady||!ayooP5Enabled())throw new RuntimeException('Cash on delivery is temporarily unavailable for this store.');
+   }
+   return $mode;
   }
   if(!ayooSpPurchasingEnabled($pdo))throw new RuntimeException('Smart Pabili is unavailable until AYOO Finance configures purchase advances and reconciliation in Shopping Operations.');
   if(!in_array($method,ayooSpTestEnabled($pdo)?['cod']:['cod','wallet'],true)||$fulfillment!=='delivery')throw new RuntimeException('Smart Pabili supports immediate delivery with COD or AYOO Pay. For GCash or other online methods, top up AYOO Pay through the existing PayMongo payment screen.');
@@ -195,7 +200,12 @@ function ayooSpDispatchEligible(PDO $pdo,array $booking,int $riderId):void {
  if(ayooSpV3Order($pdo,(int)$booking['id'])){
    if(ayooSpSandboxOrder($pdo,(int)$booking['id'])&&(!ayooSpSandboxEnabled($pdo)||(int)ayooSpSandboxConfig($pdo)['rider_id']!==$riderId))throw new RuntimeException('Online TEST shopping is reserved for its configured QA rider.');
   $sandboxCod=ayooSpSandboxCodOrder($pdo,(int)$booking['id']);
-  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_reservations r JOIN ayoo_sp_orders s ON s.order_id=r.order_id WHERE r.order_id=? AND r.state='held' AND (s.prepaid_verified_at_utc IS NOT NULL OR ?=1)");$q->execute([(int)$booking['id'],$sandboxCod?1:0]);if(!$q->fetchColumn())throw new RuntimeException('verified_customer_payment_or_test_cod_and_purchase_fund_required');
+  $q=$pdo->prepare("SELECT o.payment_method,o.payment_status,o.financial_livemode,o.vendor_id,o.subtotal,s.prepaid_provider_reference,s.prepaid_verified_at_utc,f.state funding_state FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id JOIN ayoo_sp_purchase_funding f ON f.order_id=o.id WHERE o.id=?");$q->execute([(int)$booking['id']]);$cashOrder=$q->fetch(PDO::FETCH_ASSOC)?:[];
+  $cashDispatch=($cashOrder['funding_state']??'')==='awaiting_advance' && ayooSpV3CashCheckoutReady($pdo,(int)($cashOrder['vendor_id']??0),ayooSpCents($cashOrder['subtotal']??'0'))
+    && (ayooSpV3LiveCashCodOrder($cashOrder) || (($cashOrder['payment_method']??'')!=='cod' && ($cashOrder['payment_status']??'')==='paid' && !empty($cashOrder['prepaid_verified_at_utc'])));
+  if(!$cashDispatch){
+   $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_reservations r JOIN ayoo_sp_orders s ON s.order_id=r.order_id WHERE r.order_id=? AND r.state='held' AND (s.prepaid_verified_at_utc IS NOT NULL OR ?=1)");$q->execute([(int)$booking['id'],$sandboxCod?1:0]);if(!$q->fetchColumn())throw new RuntimeException('verified_customer_payment_or_test_cod_and_purchase_fund_required');
+  }
   if(ayooSmartDispatchActiveJob($pdo,$riderId)||ayooSmartDispatchHasQueue($pdo,$riderId))throw new RuntimeException('shopping_requires_idle_rider');
   if(ayooSpCatalogTestOrder($pdo,(int)$booking['id']))ayooSpCatalogTestRiderSession($pdo,$riderId);
   else{$q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([$riderId]);if(!$q->fetchColumn())throw new RuntimeException('approved_purchase_device_required');}return;

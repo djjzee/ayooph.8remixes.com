@@ -25,7 +25,10 @@ assert len(new) == 15 and set(new) == set(old), "Source deployment scope must re
 superseded = {
     "api/v1/_smart_pabili_qrph.php": "f4d4e5cba4e052e02e43f5e03c90313337f4fd57",
     "api/v1/_smart_pabili_v3.php": "fdc650929d9fdc6c1d07b4b50df0c757c768e2a2",
-    "api/v1/_smart_pabili_v3_payments.php": "e5b54415609faf327232035501392294eb8fd9c2",
+    "api/v1/_smart_pabili_v2.php": "0d703956d6d78ff9dbed5849afe06da6ed1fe7c5",
+    "api/v1/_smart_pabili_v3_orders.php": "b9252354fdf3cc9e4961adb894fb44d99c611472",
+    "api/v1/_smart_pabili_v3_proofs.php": "0e2b040dcae806f14d4ad9745cdd545732eef187",
+    "api/v1/_smart_pabili_v3_payments.php": "aa03999fb7d1bf09f5108350ab8b1bef843b1c3b",
     "admin/smart_pabili_v3.php": "60ac9f31b7d018a8fb33ed1a66301698502523a7",
     "api/v1/orders/purchase.php": "86e82694537899b0ab91733e369f2c1236a82cb7",
 }
