@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AYOO LIVE: backup-first eight-file rollup for Smart Pabili carts and
+# AYOO LIVE: backup-first guarded checkout rollup for Smart Pabili carts and
 # scan-any-genuine-merchant QR Ph. NEVER enables real outgoing money or SQL.
 set -Eeuo pipefail
 umask 077
@@ -31,6 +31,13 @@ for rel in "${REQUIRED_LIVE[@]}"; do
  }
 done
 declare -a FILES=(
+ "api/v1/_smart_pabili.php"
+ "api/v1/_smart_pabili_v2.php"
+ "api/v1/_smart_pabili_v3_orders.php"
+ "api/v1/_smart_pabili_v3_proofs.php"
+ "api/v1/_store_organizer_dispatch.php"
+ "assets/landing.js"
+ "index.php"
  "api/v1/_pabili_catalog.php"
  "api/v1/_store_organizer_storefront.php"
  "api/v1/_smart_pabili_qrph.php"
@@ -41,6 +48,13 @@ declare -a FILES=(
  "api/v1/orders/purchase.php"
 )
 declare -A EXPECTED_OLD=(
+ ["api/v1/_smart_pabili.php"]="c0390d30777640df36bf5c91018d8ff2009efaba"
+ ["api/v1/_smart_pabili_v2.php"]="ceb782ee640322da1ee8f17c3f57b0c0cabdb6f2"
+ ["api/v1/_smart_pabili_v3_orders.php"]="ad41b7bcd16d133f49109ff26dc0a54f49efd40b"
+ ["api/v1/_smart_pabili_v3_proofs.php"]="89ce8f5fa488f04a79a67ff735ca5ac2017797ba"
+ ["api/v1/_store_organizer_dispatch.php"]="910c11ad8833d933056380f717c3bb9bb8cefb48"
+ ["assets/landing.js"]="01829ebf4dd07861fae23e598a1937dd8a056f72"
+ ["index.php"]="7da7868e46143f77c74961f452cd89df452aa6fc"
  ["api/v1/_pabili_catalog.php"]="654ca25d9baae62133030376f02494a1fc2a7461"
  ["api/v1/_store_organizer_storefront.php"]="bf160d0aed9bab3c23718345fef8a94a437c2b63"
  ["api/v1/_smart_pabili_qrph.php"]="dde6e548e71665d74f85d2806328ac6a82b1438b"
@@ -51,10 +65,17 @@ declare -A EXPECTED_OLD=(
  ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
 )
 declare -A EXPECTED_NEW=(
- ["api/v1/_pabili_catalog.php"]="d2769dd4a9a01a9a1051de3ee55d772b5ffe560a"
+ ["api/v1/_smart_pabili.php"]="039e31df394a3668d2e38878215b1bc87c08567f"
+ ["api/v1/_smart_pabili_v2.php"]="0d703956d6d78ff9dbed5849afe06da6ed1fe7c5"
+ ["api/v1/_smart_pabili_v3_orders.php"]="b9252354fdf3cc9e4961adb894fb44d99c611472"
+ ["api/v1/_smart_pabili_v3_proofs.php"]="0e2b040dcae806f14d4ad9745cdd545732eef187"
+ ["api/v1/_store_organizer_dispatch.php"]="490b407499f996e0b7db9c860dd487db1a7d3632"
+ ["assets/landing.js"]="ce1e39066ad95269a2c69916ad4b0690ff04c444"
+ ["index.php"]="e466458a4d0c1ff8a1c6daf549ba2bd4b5e3583f"
+ ["api/v1/_pabili_catalog.php"]="bec1dfd9ec5bd6f49c04254b313a41ac1a91a6a4"
  ["api/v1/_store_organizer_storefront.php"]="9b6235e8ad6ba91dc6b977c357675767317f4c9a"
  ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
- ["api/v1/_smart_pabili_v3_payments.php"]="e5b54415609faf327232035501392294eb8fd9c2"
+ ["api/v1/_smart_pabili_v3_payments.php"]="aa03999fb7d1bf09f5108350ab8b1bef843b1c3b"
  ["api/v1/_smart_pabili_v3.php"]="fdc650929d9fdc6c1d07b4b50df0c757c768e2a2"
  ["admin/smart_pabili_v3.php"]="60ac9f31b7d018a8fb33ed1a66301698502523a7"
  ["assets/pabili-catalog.js"]="22fea4759dd707b5ce8e3df3dc9b1bca80f8e6a1"
@@ -76,7 +97,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$src")" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: source not reviewed: $rel"; exit 1; }
  if [[ "$rel" == *.php ]]; then php -l "$src" >/dev/null; fi
  sha="$(git hash-object "$dst")"
- [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${APPROVED_PREVIOUS[$rel]:-}" ]] || {
+ [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${APPROVED_PREVIOUS[$rel]:-}" || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "d2769dd4a9a01a9a1051de3ee55d772b5ffe560a" ) || ( "$rel" == "api/v1/_smart_pabili_v3_payments.php" && "$sha" == "e5b54415609faf327232035501392294eb8fd9c2" ) ]] || {
   echo "ERROR: unknown production version for $rel ($sha); nothing changed"; exit 1;
  }
  [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
@@ -92,7 +113,7 @@ for rel in "${FILES[@]}"; do
  cp -p "$LIVE/$rel" "$BACKUP/$rel"
 done
 rollback() {
- echo "ERROR: partial update failed. Restoring all eight original files."
+ echo "ERROR: partial update failed. Restoring original files."
  for rel in "${FILES[@]}"; do cp -p "$BACKUP/$rel" "$LIVE/$rel" || true; done
 }
 trap rollback ERR
@@ -107,7 +128,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$dst")" == "${EXPECTED_NEW[$rel]}" ]]
 done
 trap - ERR
-echo "SUCCESS: Smart Pabili now recognizes QR Ph P2M and no longer requires per-merchant Finance QR registration."
-echo "LIVE checkout/provider/payment kill switches unchanged."
+echo "SUCCESS: Customer checkout and rider-cash source files deployed."
+echo "Outgoing provider/payment kill switches unchanged."
 echo "No database, COD, wallet, orders or payments changed."
 echo "Backup: $BACKUP"
