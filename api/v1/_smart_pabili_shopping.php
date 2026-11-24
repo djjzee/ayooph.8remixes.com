@@ -182,7 +182,13 @@ function ayooSpAction(PDO $pdo,array $o,array $user,array $in,bool $secureCommon
    $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_requests WHERE order_id=? AND status='pending'");$q->execute([$id]);if($q->fetchColumn())throw new RuntimeException('Customer decisions are still pending.');
    $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$items=$q->fetchAll(PDO::FETCH_ASSOC);$actual=function_exists('ayooSpV2Actual')?ayooSpV2Actual($pdo,$id,$items):ayooSpAssertResolved($items);
    $q=$pdo->prepare('SELECT authorized_cents,state FROM ayoo_sp_purchase_funding WHERE order_id=? FOR UPDATE');$q->execute([$id]);$fund=$q->fetch(PDO::FETCH_ASSOC);
-   if($secure)ayooSpV3Reserve($pdo,$id,$actual);
+   if($secure){
+    if(($fund['state']??'')==='awaiting_advance' && (int)($o['financial_livemode']??-1)===1){
+     if(!ayooSpV3CashCheckoutReady($pdo,(int)$o['vendor_id'],$actual))throw new RuntimeException('Rider-funded purchase is unavailable for this actual cashier amount.');
+     // Rider-funded retail: do not reserve company cash just to prepare the
+     // authorized cashier total. QR authorization still reserves real funds.
+    }else ayooSpV3Reserve($pdo,$id,$actual);
+   }
    elseif($fund['state']!=='funds_received'||$actual>(int)$fund['authorized_cents'])throw new RuntimeException('Receive and confirm enough AYOO purchase funds before paying the cashier.');
    $pricing=function_exists('ayooSpV2Pricing')?ayooSpV2Pricing($pdo,$o,$s,$actual):null;$final=$pricing?$pricing['customer_total_cents']:$actual+(int)$s['handling_cents']+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);
    if($s['receipt_path']&&($s['purchase_authorized_total_cents']===null||$final>(int)$s['purchase_authorized_total_cents']))throw new RuntimeException('A receipted purchase above the approved total requires AYOO financial investigation.');
