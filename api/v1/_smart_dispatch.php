@@ -156,9 +156,12 @@ function ayooBicycleRouteCheck(array $booking,array $rider,array $s):?array {
     $a=(float)$rider['current_latitude'];$b=(float)$rider['current_longitude'];$x=(float)$booking['pickup_latitude'];$y=(float)$booking['pickup_longitude'];$z=(float)$booking['delivery_latitude'];$t=(float)$booking['delivery_longitude'];
     if(!ayooBicycleDistanceAllowed($s,(int)floor(1000*ayooSmartDispatchHaversine($a,$b,$x,$y)),(int)floor(1000*ayooSmartDispatchHaversine($x,$y,$z,$t))))throw new RuntimeException('Delivery exceeds bicycle distance limits.');
     require_once __DIR__.'/_free_routing.php';
+    // Warm the stable store-to-customer route first. The shared rate limiter
+    // may defer the moving rider pickup route until the next dispatch tick.
+    $drop=($x===$z&&$y===$t)?['distance_meters'=>0,'duration_seconds'=>0,'source'=>'same_dropoff_point']:ayooFreeRoadRoute($x,$y,$z,$t,false,'bicycle');
+    if($drop['distance_meters']>1000*($s['bicycle_delivery_km']??3.0))throw new RuntimeException('Delivery exceeds bicycle distance limit.');
     $pickup=($a===$x&&$b===$y)?['distance_meters'=>0,'duration_seconds'=>0,'source'=>'same_pickup_point']:ayooFreeRoadRoute($a,$b,$x,$y,false,'bicycle');
     if($pickup['distance_meters']>1000*($s['bicycle_pickup_km']??1.0))throw new RuntimeException('Pickup exceeds bicycle distance limit.');
-    $drop=ayooFreeRoadRoute($x,$y,$z,$t,false,'bicycle');
     if(!ayooBicycleDistanceAllowed($s,(int)$pickup['distance_meters'],(int)$drop['distance_meters']))throw new RuntimeException('Delivery exceeds bicycle distance limits.');
     return $pickup;
 }
