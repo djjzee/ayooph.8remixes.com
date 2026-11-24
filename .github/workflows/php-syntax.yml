@@ -67,12 +67,13 @@ jobs:
       - name: Test operator enrollment and guarded deployment
         run: |
           php tests/operator_enrollment_test.php
+          php tests/operator_transfer_test.php
           bash -n deployment/deploy-operator-enrollment.sh
           python3 - <<'PY'
           import pathlib,re,subprocess
           s=pathlib.Path('deployment/deploy-operator-enrollment.sh').read_text()
           items=re.findall(r'\["([^"]+)"\]="([a-f0-9]{40})"',s.split('declare -A EXPECTED_NEW=(')[1].split(')')[0])
-          assert len(items)==5
+          assert len(items)==7
           for p,h in items:
               assert subprocess.check_output(['git','hash-object',p],text=True).strip()==h,p
               subprocess.run(['php','-l',p],check=True)

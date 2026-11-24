@@ -18,7 +18,7 @@ declare -a FILES=(
  "api/v1/rider/location/update.php"
 )
 declare -A EXPECTED_NEW=(
- ["api/v1/_operator_portal.php"]="752ea828cd2a2fc06adc4cc0fb9162e1e8ace1d8"
+ ["api/v1/_operator_portal.php"]="8198d25ca48e428a445d290810f484f612898372"
  ["operator/index.php"]="41bb9b65c0bc433be2ea505c522bac3f01ca53c0"
  ["operator/document.php"]="26f6b8a6fdc5afaf19f9e3a7b9bff69d2d46cacb"
  ["operator/_dashboard.php"]="2ad87181b28c178a0ef2dc897ec3ecd5e557d2c4"
@@ -43,7 +43,7 @@ for rel in "${FILES[@]}";do
  if [[ -e "$dst" ]];then
   [[ -f "$dst" ]] || exit 1
   sha="$(git hash-object "$dst")"
-  [[ "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${EXPECTED_OLD[$rel]:-}" ]] || { echo "ERROR: unknown production version for $rel ($sha); nothing changed";exit 1; }
+  [[ "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${EXPECTED_OLD[$rel]:-}" || ( "$rel" == "api/v1/_operator_portal.php" && "$sha" == "752ea828cd2a2fc06adc4cc0fb9162e1e8ace1d8" ) ]] || { echo "ERROR: unknown production version for $rel ($sha); nothing changed";exit 1; }
   [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
  else
   [[ -z "${EXPECTED_OLD[$rel]:-}" ]] || { echo "ERROR: missing existing rider endpoint $rel";exit 1; }
