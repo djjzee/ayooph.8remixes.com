@@ -37,6 +37,7 @@ function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo
  return $o;
 }
 function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):void {
+ if(ayooSpV3LiveCashCodOrder($o))throw new RuntimeException('rider_cash_purchase_required: This COD order uses rider cash, not an AYOO-funded transfer.');
  if(ayooSpCatalogTestOrder($pdo,(int)$o['id'])){
   if(!ayooSpCatalogTestCheckout($pdo,(int)$o['vendor_id'])||(int)$o['financial_livemode']!==0||$recipient['kind']!=='sandbox_fixture'||$recipient['status']!=='approved'||(int)$recipient['vendor_id']!==(int)$o['vendor_id'])throw new RuntimeException('Active TEST catalog and TEST QR required.');
   if($o['status']!=='rider_assigned'||($o['payment_method']!=='cod'&&(!$o['prepaid_verified_at_utc']||$o['payment_status']!=='paid')))throw new RuntimeException('Assigned order and completed customer payment required.');
