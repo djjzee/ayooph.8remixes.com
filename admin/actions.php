@@ -456,6 +456,10 @@ try {
         $pdo->beginTransaction();$stmt=$pdo->prepare("SELECT pa.id,pa.user_id,pa.partner_type,pa.status,u.name FROM partner_applications pa JOIN users u ON u.id=pa.user_id WHERE pa.id=? FOR UPDATE");$stmt->execute([$applicationId]);$application=$stmt->fetch();if(!$application)throw new RuntimeException('Partner application not found.');
         $departmentPermission=$application['partner_type']==='vendor'?'vendors.manage':'riders.manage';
         if(!adminHasPermission($departmentPermission,$admin))throw new RuntimeException('Your office account cannot review this department.');
+        if($decision==='approve'&&$application['partner_type']==='rider'){
+            $verify=$pdo->prepare('SELECT r.vehicle_type,d.profile_image,d.license_front_image,d.license_back_image,d.license_selfie_image,d.motor_front_image,d.motor_back_image,d.motor_side_image FROM riders r LEFT JOIN rider_verification_documents d ON d.user_id=r.user_id WHERE r.user_id=? LIMIT 1');$verify->execute([(int)$application['user_id']]);$docs=$verify->fetch(PDO::FETCH_ASSOC);
+            if($docs&&strtolower((string)$docs['vehicle_type'])==='bicycle')foreach(['profile_image','license_front_image','license_back_image','license_selfie_image','motor_front_image','motor_back_image','motor_side_image'] as $key)if(empty($docs[$key]))throw new RuntimeException('Complete bicycle ID and vehicle photo review before approval.');
+        }
         $appStatus=match($decision){'approve'=>'approved','request_changes'=>'changes_requested',default=>'rejected'};$userStatus=$decision==='approve'?'active':'pending';
         $pdo->prepare('UPDATE partner_applications SET status=?,review_note=?,reviewed_at=NOW(),reviewed_by=? WHERE id=?')->execute([$appStatus,$reviewNote!==''?$reviewNote:null,$adminId,$applicationId]);
         $pdo->prepare("UPDATE users SET status=? WHERE id=? AND role IN ('vendor','rider')")->execute([$userStatus,(int)$application['user_id']]);
