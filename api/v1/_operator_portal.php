@@ -62,11 +62,13 @@ function opPortalCurrent(PDO $pdo):?array {
     $_SESSION['op_seen']=time();return $op;
 }
 function opPortalRider(PDO $pdo,int $op,int $rid):?array {
-    $q=$pdo->prepare("SELECT r.id,r.user_id,r.vehicle_type,r.vehicle_plate,r.online_status,u.name,u.status account_status,pa.status application_status,ar.linked_at,COALESCE(pr.bag_count,0) bag_count,COALESCE(pr.uniform_count,0) uniform_count,COALESCE(pr.contact_granted,0) contact_granted,rvd.or_image,rvd.cr_image,rvd.license_front_image,rvd.license_back_image,rvd.license_selfie_image,rvd.motor_front_image,rvd.motor_back_image,rvd.motor_side_image FROM ayoo_operator_riders ar JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id JOIN partner_applications pa ON pa.id=ar.application_id LEFT JOIN ayoo_operator_portal_riders pr ON pr.operator_id=ar.operator_id AND pr.rider_id=r.id LEFT JOIN rider_verification_documents rvd ON rvd.id=(SELECT MAX(d.id) FROM rider_verification_documents d WHERE d.application_id=ar.application_id) WHERE ar.operator_id=? AND r.id=?");
+    $trash=opPortalTrash($pdo,'rider','r');
+    $q=$pdo->prepare("SELECT r.id,r.user_id,r.vehicle_type,r.vehicle_plate,r.online_status,u.name,u.status account_status,pa.status application_status,ar.linked_at,COALESCE(pr.bag_count,0) bag_count,COALESCE(pr.uniform_count,0) uniform_count,COALESCE(pr.contact_granted,0) contact_granted,rvd.or_image,rvd.cr_image,rvd.license_front_image,rvd.license_back_image,rvd.license_selfie_image,rvd.motor_front_image,rvd.motor_back_image,rvd.motor_side_image FROM ayoo_operator_riders ar JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id JOIN partner_applications pa ON pa.id=ar.application_id LEFT JOIN ayoo_operator_portal_riders pr ON pr.operator_id=ar.operator_id AND pr.rider_id=r.id LEFT JOIN rider_verification_documents rvd ON rvd.id=(SELECT MAX(d.id) FROM rider_verification_documents d WHERE d.application_id=ar.application_id) WHERE ar.operator_id=? AND r.id=? AND $trash");
     $q->execute([$op,$rid]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
 }
 function opPortalContact(PDO $pdo,int $op,int $rid,bool $admin,int $actor):?array {
-    $q=$pdo->prepare("SELECT u.phone,u.email,rvd.address FROM ayoo_operator_riders ar JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id LEFT JOIN ayoo_operator_portal_riders pr ON pr.operator_id=ar.operator_id AND pr.rider_id=r.id LEFT JOIN rider_verification_documents rvd ON rvd.id=(SELECT MAX(d.id) FROM rider_verification_documents d WHERE d.application_id=ar.application_id) WHERE ar.operator_id=? AND r.id=?".($admin?'':' AND pr.contact_granted=1'));
+    $trash=opPortalTrash($pdo,'rider','r');
+    $q=$pdo->prepare("SELECT u.phone,u.email,rvd.address FROM ayoo_operator_riders ar JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id LEFT JOIN ayoo_operator_portal_riders pr ON pr.operator_id=ar.operator_id AND pr.rider_id=r.id LEFT JOIN rider_verification_documents rvd ON rvd.id=(SELECT MAX(d.id) FROM rider_verification_documents d WHERE d.application_id=ar.application_id) WHERE ar.operator_id=? AND r.id=? AND $trash".($admin?'':' AND pr.contact_granted=1'));
     $q->execute([$op,$rid]);$v=$q->fetch(PDO::FETCH_ASSOC);
     if($v){opPortalAudit($pdo,$op,$rid,$admin?'admin':'operator',$actor,'contact_view');return $v;}return null;
 }
@@ -88,8 +90,8 @@ function opPortalStatus(array $r):string {
 function opPortalJobsUnion(PDO $pdo,int $op):array {
     $sql=[];$args=[];
     foreach([['orders','order','order_no','updated_at'],['pabili_requests','pabili','request_no','delivered_at'],['pharmacy_requests','pharmacy','request_no','delivered_at']] as [$table,$service,$reference,$date]){
-        $trash=opPortalTrash($pdo,$service,'j');$mode=ayooFinancialModePredicate('j');
-        $sql[]="SELECT j.id,j.rider_id,r.user_id,u.name rider_name,'$service' service,j.$reference reference_no,j.status,j.payment_status,j.delivery_fee,j.rider_earning,j.$date delivered_at,j.updated_at FROM $table j JOIN ayoo_operator_riders ar ON ar.rider_id=j.rider_id JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id WHERE ar.operator_id=? AND j.updated_at>=ar.linked_at AND $mode AND $trash";
+        $trash=opPortalTrash($pdo,$service,'j');$riderTrash=opPortalTrash($pdo,'rider','r');$mode=ayooFinancialModePredicate('j');
+        $sql[]="SELECT j.id,j.rider_id,r.user_id,u.name rider_name,'$service' service,j.$reference reference_no,j.status,j.payment_status,j.delivery_fee,j.rider_earning,j.$date delivered_at,j.updated_at FROM $table j JOIN ayoo_operator_riders ar ON ar.rider_id=j.rider_id JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id WHERE ar.operator_id=? AND j.updated_at>=ar.linked_at AND (j.status<>'delivered' OR j.$date>=ar.linked_at) AND $mode AND $trash AND $riderTrash";
         $args[]=$op;
     }
     return [implode(' UNION ALL ',$sql),$args];
@@ -126,15 +128,18 @@ function opPortalActivitySegments(int $start,int $end):array {
 /** Optional observed attendance. Never changes rider dispatch, payment or GPS records. */
 function opPortalObserve(PDO $pdo,int $rid,bool $explicitToggle=false):void {
     try{
-        if($pdo->inTransaction()||!opPortalReady($pdo))return;
+        if($pdo->inTransaction())return;
+        // One inexpensive indexed probe for non-affiliated riders. Missing schema is optional.
+        $q=$pdo->prepare('SELECT operator_id FROM ayoo_operator_riders WHERE rider_id=?');$q->execute([$rid]);if(!$q->fetchColumn())return;
+        $q=$pdo->query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ayoo_operator_activity_cursor'");if(!$q->fetchColumn())return;
         $pdo->beginTransaction();
         $q=$pdo->prepare("SELECT ar.operator_id,r.online_status,u.status account_status,pa.status application_status,TIMESTAMPDIFF(SECOND,r.last_location_at,NOW()) gps_age FROM ayoo_operator_riders ar JOIN ayoo_operators o ON o.id=ar.operator_id AND o.status='active' JOIN riders r ON r.id=ar.rider_id JOIN users u ON u.id=r.user_id JOIN partner_applications pa ON pa.id=ar.application_id WHERE ar.rider_id=? FOR UPDATE");$q->execute([$rid]);$r=$q->fetch(PDO::FETCH_ASSOC);if(!$r){$pdo->commit();return;}
         $op=(int)$r['operator_id'];$now=time();$on=in_array($r['online_status'],['online','busy'],true)&&$r['account_status']==='active'&&$r['application_status']==='approved'&&$r['gps_age']!==null&&(int)$r['gps_age']>=0&&(int)$r['gps_age']<=120;
         $q=$pdo->prepare('SELECT * FROM ayoo_operator_activity_cursor WHERE rider_id=? FOR UPDATE');$q->execute([$rid]);$old=$q->fetch(PDO::FETCH_ASSOC);
-        if($old&&(int)$old['operator_id']===$op&&(int)$old['on_duty']===1&&($on||$explicitToggle)){
+        if($old&&(int)$old['operator_id']===$op&&(int)$old['on_duty']===1&&($on||($explicitToggle&&$r['online_status']==='offline'&&$r['account_status']==='active'&&$r['application_status']==='approved'))){
             foreach(opPortalActivitySegments((int)$old['last_seen_epoch'],$now) as $s)$pdo->prepare('INSERT INTO ayoo_operator_attendance(operator_id,rider_id,local_day,online_seconds,first_seen_utc,last_seen_utc) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE online_seconds=LEAST(86400,online_seconds+VALUES(online_seconds)),first_seen_utc=LEAST(first_seen_utc,VALUES(first_seen_utc)),last_seen_utc=GREATEST(last_seen_utc,VALUES(last_seen_utc))')->execute([$op,$rid,$s['day'],$s['seconds'],$s['first'],$s['last']]);
         }
         $pdo->prepare('INSERT INTO ayoo_operator_activity_cursor(rider_id,operator_id,last_seen_epoch,on_duty) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE operator_id=VALUES(operator_id),last_seen_epoch=VALUES(last_seen_epoch),on_duty=VALUES(on_duty)')->execute([$rid,$op,$now,(int)$on]);
         $pdo->commit();
-    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();error_log('[AYOO operator attendance] '.get_class($e));}
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();if(!($e instanceof PDOException&&($e->errorInfo[1]??0)==1146))error_log('[AYOO operator attendance] '.get_class($e));}
 }
