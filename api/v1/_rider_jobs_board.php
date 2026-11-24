@@ -20,13 +20,16 @@ function ayooRiderBoardRows(PDO $pdo,string $service,array $rider):array {
  $distance=ayooRiderBoardDistanceSql($lat,$lng,$rider);
  // Filter BEFORE any presentation work. No nearest-50 cap can hide nearby jobs.
  $radius=$service==='order'&&ayooSpReady($pdo)?"IF(o.fulfillment_mode='smart_pabili',3.000000001,5.000000001)":'5.000000001';
+ if(ayooIsBicycleRider($rider))$radius='LEAST('.$radius.','.sprintf('%.6F',ayooSmartDispatchSettings($pdo)['bicycle_pickup_km']).')';
  $q=$pdo->query($base." WHERE {$where} AND {$lat} IS NOT NULL AND {$lng} IS NOT NULL AND {$distance}<={$radius} ORDER BY {$created} DESC");$rows=$q->fetchAll(PDO::FETCH_ASSOC);
  if($service==='order')$rows=array_values(array_filter($rows,function($row)use($pdo,$rider){if(!ayooSpIsOrder($pdo,(int)$row['id']))return true;try{$b=ayooSmartDispatchBooking($pdo,'order',(int)$row['id']);if(!$b)return false;$route=ayooPhase2Route((float)$rider['current_latitude'],(float)$rider['current_longitude'],(float)$b['pickup_latitude'],(float)$b['pickup_longitude']);return $route['distance_meters']<=3000;}catch(RuntimeException $e){if($e instanceof PDOException)throw $e;return false;}}));
+ if(ayooIsBicycleRider($rider)){$s=ayooSmartDispatchSettings($pdo);$rows=array_values(array_filter($rows,function($row)use($pdo,$service,$rider,$s){try{$b=ayooSmartDispatchBooking($pdo,$service,(int)$row['id']);if(!$b)return false;ayooBicycleRouteCheck($b,$rider,$s);return true;}catch(RuntimeException $e){if($e instanceof PDOException)throw $e;return false;}}));}
  return $rows;
 }
 function ayooRiderBoardEligibility(PDO $pdo,string $service,array $row,array $rider,array $settings,array $summary,mixed $required):array {
  $notice=null;$requiredC=ayooP5Money($required);$reason=$requiredC>0?ayooP5OfferBlockReason($settings,$summary,$requiredC):null;
  if($reason===null&&($row['payment_method']??'cod')!=='cod'&&($row['payment_status']??'')!=='paid')$reason='Payment has not been verified yet.';
+ if($reason===null&&ayooIsBicycleRider($rider))try{if(($rider['online_status']??'')==='busy')throw new RuntimeException('Finish your current bicycle delivery first.');$b=ayooSmartDispatchBooking($pdo,$service,(int)$row['id']);if(!$b)throw new RuntimeException('Delivery unavailable.');ayooBicycleRouteCheck($b,$rider,ayooSmartDispatchSettings($pdo));}catch(RuntimeException $e){if($e instanceof PDOException)throw $e;$reason=$e->getMessage();}
  if($reason===null&&($rider['online_status']??'')==='busy')try{
   $r=$rider;$r['account_status']=$r['account_status']??'active';$r['application_status']=$r['application_status']??'approved';
   $active=ayooSmartDispatchActiveJob($pdo,(int)$r['rider_id']);
