@@ -9,6 +9,7 @@ BACKUPS="/home/vremetxe/ayoo-deploy-backups"
 declare -a FILES=(
  "api/v1/_operator_portal.php"
  "operator/index.php"
+ "operator/document.php"
  "operator/_dashboard.php"
  "operator/portal.css"
  "operator/map.js"
@@ -17,12 +18,13 @@ declare -a FILES=(
  "api/v1/rider/location/update.php"
 )
 declare -A EXPECTED_NEW=(
- ["api/v1/_operator_portal.php"]="76ff3778bf4be0113c08ff0a41fd82a0ab460112"
+ ["api/v1/_operator_portal.php"]="752ea828cd2a2fc06adc4cc0fb9162e1e8ace1d8"
  ["operator/index.php"]="41bb9b65c0bc433be2ea505c522bac3f01ca53c0"
- ["operator/_dashboard.php"]="854f5f83862f5d815d5041c31be0d3701b1c638f"
+ ["operator/document.php"]="26f6b8a6fdc5afaf19f9e3a7b9bff69d2d46cacb"
+ ["operator/_dashboard.php"]="2ad87181b28c178a0ef2dc897ec3ecd5e557d2c4"
  ["operator/portal.css"]="3fa7268b6aca4eb13f6c849e89eb9adc0bdd7416"
  ["operator/map.js"]="efa7937cd1e5881698bc102408fb24b9cc977121"
- ["admin/operator_portal.php"]="6932a3ad3cf53b102c3a6cfaea8ec3f7b8c4d2b2"
+ ["admin/operator_portal.php"]="5a2f35b104b3ed391914ad2d21237cd89cc70c49"
  ["api/v1/rider/status/toggle.php"]="ecd7badf4e5a3c03657769a188bfd8ea786b36ba"
  ["api/v1/rider/location/update.php"]="518954f652f4c9af088252de35f124df65fdac7f"
 )
