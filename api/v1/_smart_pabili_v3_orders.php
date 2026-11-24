@@ -48,7 +48,10 @@ function ayooSpV3Initialize(PDO $pdo,array $o,array $verifiedPayment=[]):void {
  $id=(int)$o['id'];if(ayooSpSandboxEnabled($pdo)){ayooSpSandboxScope($pdo,$o);if(ayooSpCents($o['subtotal'])!==2500)throw new RuntimeException('The published PayMongo sandbox QR is exactly PHP25. Order one TEST item only.');$pdo->prepare('UPDATE ayoo_sp_orders SET sandbox=1 WHERE order_id=?')->execute([$id]);}
  $sandboxCod=$o['payment_method']==='cod'&&ayooSpSandboxCodCheckout($pdo,(int)$o['vendor_id'])&&(int)$o['financial_livemode']===0;
  $livePilotCod=ayooSpV3LiveCodPilot($pdo,$o);
- $cashRoute=!$sandboxCod&&!$livePilotCod && ayooSpV3CashCheckoutReady($pdo,(int)$o['vendor_id'],ayooSpCents($o['subtotal']));
+ // Customer checkout records incoming funds independently of store funding.
+ // Only the separately configured COD pilot retains its explicit reservation.
+ // All other live orders wait for an eligible purchase route at dispatch.
+ $cashRoute=!$sandboxCod&&!$livePilotCod && (int)$o['financial_livemode']===1 && ayooFinancialLivemode()===1;
  $cashCod=$cashRoute && $o['payment_method']==='cod';
  if($cashCod){require_once __DIR__.'/_phase5_cod.php';if(!ayooP5Enabled())throw new RuntimeException('COD collection is currently unavailable.');}
  if(!$sandboxCod&&!$livePilotCod&&!$cashCod&&($o['payment_method']==='cod'||$o['payment_status']!=='paid'))
@@ -61,16 +64,18 @@ function ayooSpV3Initialize(PDO $pdo,array $o,array $verifiedPayment=[]):void {
   if(empty($verifiedPayment['server_verified'])||(int)($verifiedPayment['livemode']??-1)!==ayooFinancialLivemode()||trim((string)($verifiedPayment['reference']??''))==='')throw new RuntimeException('provider_payment_unverified: Server-verified payment acceptance required.');
   $reference=$verifiedPayment['reference'];ayooWalletPost($pdo,'sp:v3:prepaid:'.$id,['system:sp_customer_provider_pending'=>-ayooSpCents($o['total']),'system:escrow'=>ayooSpCents($o['total'])],'Verified prepaid acceptance, not cleared Purchase Fund cash');
  }
- $s=ayooSpV3Settings($pdo,true);$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC);$areas=array_filter(array_map('trim',explode(',',$s['pilot_areas'])));
- if(!$cashRoute&&(!$store||!$store['enabled']||$store['frozen']||!in_array($store['pilot_area'],$areas,true)))throw new RuntimeException('pilot_branch_unavailable: Branch setup and independently approved recipient required before checkout.');
+ if(!$cashRoute){
+  $s=ayooSpV3Settings($pdo,true);$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC);$areas=array_filter(array_map('trim',explode(',',(string)($s['pilot_areas']??''))));
+  if(!$store||!$store['enabled']||$store['frozen']||!in_array($store['pilot_area'],$areas,true))throw new RuntimeException('pilot_branch_unavailable: Branch setup and independently approved recipient required before checkout.');
+ }
  $contract=ayooSpOperationalSettings($pdo);
  if($sandboxCod||$livePilotCod||$cashCod)
    $pdo->prepare("UPDATE ayoo_sp_orders SET execution_mode='secure_v3',secure_state=?,prepaid_provider_reference=?,prepaid_verified_at_utc=NULL,collected_cents=0,developer_share_bp=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$sandboxCod?'TEST_COD_AUTHORIZED':($cashCod?'LIVE_COD_CASH_READY':'LIVE_COD_PILOT_RESERVED'),$reference,(int)($contract['developer_share_bp']??0),$id]);
  else $pdo->prepare("UPDATE ayoo_sp_orders SET execution_mode='secure_v3',secure_state='CUSTOMER_FUNDED',prepaid_provider_reference=?,prepaid_verified_at_utc=UTC_TIMESTAMP(6),collected_cents=?,developer_share_bp=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$reference,ayooSpCents($o['total']),(int)($contract['developer_share_bp']??0),$id]);
  if($cashRoute){
    $pdo->prepare("UPDATE ayoo_sp_orders SET financial_state='awaiting_purchase' WHERE order_id=?")->execute([$id]);
-   // No outgoing money is reserved or claimed. The rider may declare a real
-   // cash purchase, with existing receipt/photo and reimbursement controls.
+   // No outgoing money is reserved or claimed. Dispatch checks whether a
+   // funded purchase route is available; unassigned orders can cancel/refund.
    $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET state='awaiting_advance' WHERE order_id=?")->execute([$id]);
  }else{
    ayooSpV3Reserve($pdo,$id,ayooSpCents($o['subtotal']));$pdo->prepare("UPDATE ayoo_sp_purchase_funding SET state='company_fund_reserved' WHERE order_id=?")->execute([$id]);
