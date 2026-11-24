@@ -42,6 +42,14 @@ function ayooSpAssertCheckout(PDO $pdo,int $vendorId,string $method='cod',string
     if($fulfillment!=='delivery'||!in_array($method,['cod','wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp'],true))throw new RuntimeException('Choose a supported delivery payment method.');
     return $mode;
    }
+   // LIVE customer acceptance is independent of merchant funding and rider
+   // availability. Require durable order cancellation/recovery infrastructure.
+   if(ayooFinancialLivemode()===1){
+    if($fulfillment!=='delivery'||!in_array($method,['cod','wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp'],true))throw new RuntimeException('Choose a supported delivery payment method.');
+    if(!ayooPabiliFlowReady($pdo))throw new RuntimeException('Order recovery is temporarily unavailable. Please try again later.');
+    if($method==='cod'){require_once __DIR__.'/_phase5_cod.php';if(!ayooP5Enabled())throw new RuntimeException('Cash on delivery is temporarily unavailable.');}
+    return $mode;
+   }
    $cashReady=ayooSpV3CashCheckoutReady($pdo,$vendorId);
    if(!$cashReady&&!ayooSpV3CanCheckout($pdo))throw new RuntimeException('Smart Pabili purchase service is temporarily unavailable. Please try again later.');
    if(ayooSpSandboxEnabled($pdo)&&(int)ayooSpSandboxConfig($pdo)['vendor_id']!==$vendorId)throw new RuntimeException('Only the dedicated TEST Smart Pabili store is available in the online sandbox.');
