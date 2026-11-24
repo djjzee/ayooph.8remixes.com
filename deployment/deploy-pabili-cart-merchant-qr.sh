@@ -68,14 +68,14 @@ declare -A EXPECTED_OLD=(
 )
 declare -A EXPECTED_NEW=(
  ["api/v1/_smart_pabili_shopping.php"]="5d65b976bc5daf889a639d1618e602d4590cbb3b"
- ["api/v1/_smart_pabili.php"]="039e31df394a3668d2e38878215b1bc87c08567f"
+ ["api/v1/_smart_pabili.php"]="55d98ddc1c2763c6a9534a1853bd3b4255fb760a"
  ["api/v1/_smart_pabili_v2.php"]="0d703956d6d78ff9dbed5849afe06da6ed1fe7c5"
- ["api/v1/_smart_pabili_v3_orders.php"]="b9252354fdf3cc9e4961adb894fb44d99c611472"
+ ["api/v1/_smart_pabili_v3_orders.php"]="7eea95f6ae2dadc11a2c885cc752cef84894c0e4"
  ["api/v1/_smart_pabili_v3_proofs.php"]="0e2b040dcae806f14d4ad9745cdd545732eef187"
  ["api/v1/_store_organizer_dispatch.php"]="490b407499f996e0b7db9c860dd487db1a7d3632"
  ["assets/landing.js"]="ce1e39066ad95269a2c69916ad4b0690ff04c444"
  ["index.php"]="e466458a4d0c1ff8a1c6daf549ba2bd4b5e3583f"
- ["api/v1/_pabili_catalog.php"]="bec1dfd9ec5bd6f49c04254b313a41ac1a91a6a4"
+ ["api/v1/_pabili_catalog.php"]="ec5a9308ee5fb4f117125c1674cd16a7477f7ec7"
  ["api/v1/_store_organizer_storefront.php"]="9b6235e8ad6ba91dc6b977c357675767317f4c9a"
  ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
  ["api/v1/_smart_pabili_v3_payments.php"]="aa03999fb7d1bf09f5108350ab8b1bef843b1c3b"
@@ -93,6 +93,12 @@ declare -A APPROVED_PREVIOUS=(
  ["api/v1/_smart_pabili_qrph.php"]="0172952e445dc53421e3b9064738517fdaf61672"
  ["api/v1/_smart_pabili_v3_payments.php"]="3c9d714e831fad800570f3512169da4ca015efe7"
 )
+# Exact previously deployed checkout release (PR47/49).
+declare -A APPROVED_CHECKOUT_RELEASE=(
+ ["api/v1/_smart_pabili_v3_orders.php"]="b9252354fdf3cc9e4961adb894fb44d99c611472"
+ ["api/v1/_smart_pabili.php"]="039e31df394a3668d2e38878215b1bc87c08567f"
+ ["api/v1/_pabili_catalog.php"]="bec1dfd9ec5bd6f49c04254b313a41ac1a91a6a4"
+)
 all_current=true
 # Fail closed before touching ANY live file, including on unexpected hotfixes.
 for rel in "${FILES[@]}"; do
@@ -102,7 +108,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$src")" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: source not reviewed: $rel"; exit 1; }
  if [[ "$rel" == *.php ]]; then php -l "$src" >/dev/null; fi
  sha="$(git hash-object "$dst")"
- [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${APPROVED_PREVIOUS[$rel]:-}" || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "d2769dd4a9a01a9a1051de3ee55d772b5ffe560a" ) || ( "$rel" == "api/v1/_smart_pabili_v3_payments.php" && "$sha" == "e5b54415609faf327232035501392294eb8fd9c2" ) ]] || {
+ [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${APPROVED_PREVIOUS[$rel]:-}" || "$sha" == "${APPROVED_CHECKOUT_RELEASE[$rel]:-}" || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "d2769dd4a9a01a9a1051de3ee55d772b5ffe560a" ) || ( "$rel" == "api/v1/_smart_pabili_v3_payments.php" && "$sha" == "e5b54415609faf327232035501392294eb8fd9c2" ) ]] || {
   echo "ERROR: unknown production version for $rel ($sha); nothing changed"; exit 1;
  }
  [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false

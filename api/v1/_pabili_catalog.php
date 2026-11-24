@@ -68,6 +68,13 @@ function ayooPcProviderReady(PDO $p):bool {return ayooSpReady($p)&&ayooSpV3Ready
 function ayooPcPurchasePreflight(PDO $p,int $vendor,int $amount):void {
     if(ayooSpCatalogTestCheckout($p,$vendor)){$q=$p->prepare('SELECT purchase_cap_cents FROM ayoo_sp_catalog_test_branches WHERE vendor_id=? AND enabled=1');$q->execute([$vendor]);if($amount<1||$amount>(int)$q->fetchColumn())throw new RuntimeException('This estimate exceeds the TEST purchase limit.');return;}
     if(!ayooPcVendor($p,$vendor))return;
+    // LIVE catalog quote checks customer/order infrastructure only; outgoing
+    // funds, cash ledger, device and rider checks belong to fulfillment.
+    if(ayooFinancialLivemode()===1){
+        if($amount<1)throw new RuntimeException('Invalid store estimate.');
+        if(!ayooSpV3Ready($p)||!ayooPabiliFlowReady($p))throw new RuntimeException('Order recovery is temporarily unavailable. Please try again later.');
+        return;
+    }
     if($amount>0&&ayooSpV3CashCheckoutReady($p,$vendor,$amount))return;
     if(!ayooPcProviderReady($p))throw new RuntimeException('Store purchasing is temporarily unavailable. Please try checkout again later.');
     $s=ayooSpV3Settings($p);$q=$p->prepare('SELECT enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([$vendor]);$branch=$q->fetch(PDO::FETCH_ASSOC);
