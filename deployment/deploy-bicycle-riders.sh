@@ -59,6 +59,8 @@ declare -A EXPECTED_NEW=(
  ["api/v1/rider/pharmacy/available.php"]="d2e5cdeecf8809a02fa61d47c46114a12b0671a9"
  ["api/v1/_free_routing.php"]="d74492c20f9165b3a55520e602a60a14ef58c1d3"
 )
+# Reviewed earlier live version: differs only in legacy Phase 2 tip display.
+# Preserve current main behavior, including the existing tip calculation.
 all_current=true
 # Fail closed before touching ANY live file, including on unexpected hotfixes.
 for rel in "${FILES[@]}"; do
@@ -68,7 +70,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$src")" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: source not reviewed: $rel"; exit 1; }
  if [[ "$rel" == *.php ]]; then php -l "$src" >/dev/null; fi
  sha="$(git hash-object "$dst")"
- [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" ]] || {
+ [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "api/v1/rider/orders/available.php" && "$sha" == "d45fce5039b43bcd2eaf1574d572b069ff51b5a9" ) ]] || {
   echo "ERROR: unknown production version for $rel ($sha); nothing changed"; exit 1;
  }
  [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
