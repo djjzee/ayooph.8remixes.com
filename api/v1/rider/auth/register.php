@@ -39,9 +39,12 @@ if (str_starts_with($phoneDigits, '0') && strlen($phoneDigits) === 11) $phoneDig
 if (!preg_match('/^9[0-9]{9}$/', $phoneDigits)) ayooJson(['success'=>false,'message'=>'Enter a valid +63 mobile number with 10 digits starting with 9.'],422);
 $phone = '+63' . $phoneDigits;
 $password = (string)($in['password'] ?? '');
-$vehicleType = trim((string)($in['vehicle_type'] ?? 'Motorcycle'));
+$vehicleType = ucfirst(strtolower(trim((string)($in['vehicle_type'] ?? 'Motorcycle'))));
+if (!in_array($vehicleType, ['Motorcycle','Bicycle'], true)) ayooJson(['success'=>false,'message'=>'Choose Motorcycle or Bicycle.'],422);
+$bicycle = $vehicleType === 'Bicycle';
 $vehiclePlate = strtoupper(preg_replace('/[\s-]+/', '', trim((string)($in['vehicle_plate'] ?? ''))));
-if (!preg_match('/^[A-Z0-9]{1,6}$/', $vehiclePlate)) ayooJson(['success'=>false,'message'=>'Plate number must contain 1 to 6 letters or numbers.'],422);
+if ($bicycle) $vehiclePlate = '';
+if (!$bicycle && !preg_match('/^[A-Z0-9]{1,6}$/', $vehiclePlate)) ayooJson(['success'=>false,'message'=>'Plate number must contain 1 to 6 letters or numbers.'],422);
 $verification = is_array($in['verification'] ?? null) ? $in['verification'] : [];
 
 $address = trim((string)($in['address'] ?? ''));
@@ -63,8 +66,18 @@ $documentFields = [
     'license_selfie_image' => 'selfie holding driver license',
 ];
 
-if ($name === '' || $email === '' || $phone === '' || $password === '' || $vehicleType === '' || $vehiclePlate === '') {
-    ayooJson(['success' => false, 'message' => 'Name, email, phone, password, vehicle type and plate number are required.'], 422);
+if ($bicycle) {
+    // Existing private image slots are reused, interpreted by verified vehicle type.
+    unset($documentFields['or_image'],$documentFields['cr_image']);
+    $documentFields['motor_back_image']='back of bicycle photo';
+    $documentFields['motor_front_image']='front of bicycle photo';
+    $documentFields['motor_side_image']='side of bicycle photo';
+    $documentFields['license_front_image']='front of government-issued valid ID';
+    $documentFields['license_back_image']='back of same valid ID';
+    $documentFields['license_selfie_image']='selfie holding valid ID';
+}
+if ($name === '' || $email === '' || $phone === '' || $password === '' || $vehicleType === '' || (!$bicycle && $vehiclePlate === '')) {
+    ayooJson(['success' => false, 'message' => 'Complete the required personal and vehicle details.'], 422);
 }
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
     ayooJson(['success' => false, 'message' => 'Enter a valid email address.'], 422);
@@ -122,7 +135,7 @@ foreach ($requiredVerificationColumns as $requiredColumn) {
         ayooJson(['success'=>false,'message'=>'Rider applications are temporarily unavailable while the server is being updated. Please try again shortly.'],503);
     }
 }
-foreach ([['riders',$riderColumns,'user_id'],['partner_applications',$applicationColumns,'user_id']] as [$table,$columns,$requiredColumn]) {
+foreach ([['riders',$riderColumns,'user_id'],['riders',$riderColumns,'vehicle_type'],['partner_applications',$applicationColumns,'vehicle_type'],['partner_applications',$applicationColumns,'user_id']] as [$table,$columns,$requiredColumn]) {
     if (!isset($columns[$requiredColumn])) ayooJson(['success'=>false,'message'=>'Rider applications are temporarily unavailable while the server is being updated. Please try again shortly.'],503);
 }
 if ($googleProfile !== null && !$googleIdentityColumns) {
@@ -207,7 +220,7 @@ try {
 
     $documentValues = [
         'user_id'=>$userId,'application_id'=>$applicationId,
-        'or_image'=>$relativePaths['or_image'],'cr_image'=>$relativePaths['cr_image'],
+        'or_image'=>$relativePaths['or_image']??'','cr_image'=>$relativePaths['cr_image']??'',
         'motor_back_image'=>$relativePaths['motor_back_image'],'motor_front_image'=>$relativePaths['motor_front_image'],'motor_side_image'=>$relativePaths['motor_side_image'],
         'license_front_image'=>$relativePaths['license_front_image'],'license_back_image'=>$relativePaths['license_back_image'],'license_selfie_image'=>$relativePaths['license_selfie_image'],
         'profile_image'=>$relativePaths['profile_image'],'address'=>$address,'latitude'=>$latitude,'longitude'=>$longitude,
