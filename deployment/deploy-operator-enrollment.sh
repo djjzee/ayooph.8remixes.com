@@ -21,7 +21,7 @@ declare -A EXPECTED_NEW=(
  ["api/v1/_operators.php"]="84fbbe2eb9ad2d93f52cce13c86a88d3b4c00ec0"
  ["api/v1/rider/auth/operator_code.php"]="4971a9937545d20dbe37ad0b254918d045588318"
  ["partners/operator.php"]="afa12b8c99a6d687183db10e07b001bab742ad92"
- ["admin/operators.php"]="27f878e15bcbaaa0d3efb9ae07fd57e9e85077ff"
+ ["admin/operators.php"]="2c638fbf432337cc727c5635059d31403e194fac"
  ["partners/index.php"]="6942dede86759a65e76e0349258bb4bb3d1acb05"
 )
 all_current=true
@@ -33,7 +33,7 @@ for rel in "${FILES[@]}"; do
  if [[ -e "$dst" ]]; then
   [[ -f "$dst" ]] || exit 1
   sha="$(git hash-object "$dst")"
-  [[ "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "api/v1/_operators.php" && "$sha" == "ba094fc74ca9e4950e6933912e880a95dee48d0b" ) || ( "$rel" == "admin/operators.php" && "$sha" == "9c88ee7f6e29dbf06bbe211aec2b43506a8c29ff" ) || ( "$rel" == "admin/operators.php" && "$sha" == "5c4163d44c87ddad0735c972aab1a4339e383c67" ) || ( "$rel" == "partners/operator.php" && "$sha" == "75ab8dc329c7a30e19b6039d3faf989cff0e4d2b" ) || ( "$rel" == "admin/operators.php" && "$sha" == "efa533ad6d8df43b086c663aea60ac71040cbc64" ) || ( "$rel" == "partners/index.php" && ( "$sha" == "d6e6ab9cded2bf69fd5ba8210095534335dac48e" || "$sha" == "1cf14b4a0fdb7b21f7cf03a81512fb77c5a61b35" ) ) ]] || { echo "ERROR: unknown production version for $rel ($sha); nothing changed";exit 1; }
+  [[ "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "api/v1/_operators.php" && "$sha" == "ba094fc74ca9e4950e6933912e880a95dee48d0b" ) || ( "$rel" == "admin/operators.php" && ( "$sha" == "9c88ee7f6e29dbf06bbe211aec2b43506a8c29ff" || "$sha" == "27f878e15bcbaaa0d3efb9ae07fd57e9e85077ff" ) ) || ( "$rel" == "admin/operators.php" && "$sha" == "5c4163d44c87ddad0735c972aab1a4339e383c67" ) || ( "$rel" == "partners/operator.php" && "$sha" == "75ab8dc329c7a30e19b6039d3faf989cff0e4d2b" ) || ( "$rel" == "admin/operators.php" && "$sha" == "efa533ad6d8df43b086c663aea60ac71040cbc64" ) || ( "$rel" == "partners/index.php" && ( "$sha" == "d6e6ab9cded2bf69fd5ba8210095534335dac48e" || "$sha" == "1cf14b4a0fdb7b21f7cf03a81512fb77c5a61b35" ) ) ]] || { echo "ERROR: unknown production version for $rel ($sha); nothing changed";exit 1; }
   [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
  else
   [[ "$rel" != "partners/index.php" ]] || { echo "ERROR: missing partner hub";exit 1; }
