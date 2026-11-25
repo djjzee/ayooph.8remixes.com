@@ -71,3 +71,18 @@ function ppAddReceivingAccount(PDO $p,int $id,array $post):void{
     foreach(ppPersonalAccounts($p,$id) as $existing)if($existing['mobile_number']===$mobile)throw new RuntimeException('This GCash number is already registered for your store.');
     $p->prepare("INSERT INTO ayoo_pp_personal_accounts(partner_id,holder_name,mobile_number,status) VALUES(?,?,?,'pending')")->execute([$id,$name,$mobile]);
 }
+
+/** Structured location is separate from existing address/coordinate fields for legacy compatibility. */
+function ppLocationPartsReady(PDO $p):bool{
+    try{$p->query('SELECT partner_id,city,province,pending_city,pending_province FROM ayoo_pp_location_parts LIMIT 0');return true;}catch(PDOException $e){return false;}
+}
+function ppLocationParts(PDO $p,int $id):array{
+    if(!ppLocationPartsReady($p))return [];
+    $q=$p->prepare('SELECT city,province,pending_city,pending_province FROM ayoo_pp_location_parts WHERE partner_id=?');$q->execute([$id]);return $q->fetch(PDO::FETCH_ASSOC)?:[];
+}
+function ppSaveLocationParts(PDO $p,int $id,string $city,string $province,bool $pending=false):void{
+    if(!$p->inTransaction())throw new LogicException('Location transaction required.');
+    if(!ppLocationPartsReady($p))throw new RuntimeException('Location setup is not installed. Contact AYOO.');
+    if($pending)$p->prepare('INSERT INTO ayoo_pp_location_parts(partner_id,pending_city,pending_province) VALUES(?,?,?) ON DUPLICATE KEY UPDATE pending_city=VALUES(pending_city),pending_province=VALUES(pending_province)')->execute([$id,$city,$province]);
+    else $p->prepare('INSERT INTO ayoo_pp_location_parts(partner_id,city,province) VALUES(?,?,?) ON DUPLICATE KEY UPDATE city=VALUES(city),province=VALUES(province),pending_city=NULL,pending_province=NULL')->execute([$id,$city,$province]);
+}
