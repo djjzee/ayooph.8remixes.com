@@ -59,4 +59,7 @@ ppGuard(str_contains($portal,'pp-sidebar')&&str_contains($portal,'data-pp-menu')
 ppGuard(str_contains($portal,'$settingsTabs')&&str_contains($portal,'$settingsTab'),'Separate settings routes');
 ppGuard(substr_count($portal,'data-banner-submit')===1&&str_contains($portal,'Save Brandings'),'Single branding save button');
 ppGuard(str_contains($portal,"foreach(['banner','poster'] as \$kind)")&&str_contains($portal,'implode(\',\',$updates)'),'Atomic optional banner updates');
+ppGuard(str_contains($portal,"ppField('city','City / Municipality'")&&str_contains($portal,"ppField('province','Province / Region'"),'Separate structured pickup fields');
+ppGuard(str_contains($portal,'ppSaveLocationParts'),'Registration and location edits persist structured fields');
+ppGuard(str_contains($list,'$locationParts')&&str_contains($bridge,'pending_city'),'Admin review receives location parts');
 echo "Partner portal static safety checks passed\n";

@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/_stage2.php';
 require_once __DIR__.'/_store_organizer_actions.php';
 require_once dirname(__DIR__).'/pabili/partner/_core.php';
+require_once dirname(__DIR__).'/pabili/partner/_settings.php';
 
 /** Private seller submissions become a reviewed Organizer catalog. Never activates orders or payments. */
 function ppBridgeReady(PDO $p):bool{
@@ -44,6 +45,7 @@ function ppBridgeImport(PDO $p,array $admin,int $id,array $in):string{
             if($a['address']!==$branch['address_text']||(float)$a['latitude']!==(float)$branch['latitude']||(float)$a['longitude']!==(float)$branch['longitude'])throw new RuntimeException('Pickup address differs; reconcile it in Store Organizer before importing.');
         }else{
             $type=(int)($in['type_id']??0);$city=ayooSoText($in,'city',120,true);$province=ayooSoText($in,'province',120,true);
+            if(ppLocationPartsReady($p))ppSaveLocationParts($p,$id,$city,$province);
             $q=$p->prepare("SELECT id FROM ayoo_so_store_types WHERE id=? AND active=1 AND service_kind IN ('food','mart')");$q->execute([$type]);if(!$q->fetchColumn())throw new RuntimeException('Choose an active Food or Mart store type.');
             $q=$p->prepare('SELECT slug FROM ayoo_food_brands WHERE slug=? OR display_name=? FOR UPDATE');$q->execute([$brand,mb_substr($a['business_name'],0,160)]);if($q->fetchColumn())throw new RuntimeException('A matching brand exists; review it manually to prevent duplicate stores.');
             $logo=ppBridgePhoto($p,$a['logo_token'],$created);
@@ -98,11 +100,14 @@ function ppApplySellerSettings(PDO $p,array $admin,int $id,int $revision):void{
         if(!$draft||!$link||(int)$draft['revision']!==$revision)throw new RuntimeException('Settings changed. Reload and review again.');
         $q=$p->prepare("SELECT a.status FROM ayoo_pp_accounts a WHERE a.id=?");$q->execute([$id]);if($q->fetchColumn()!=='verified')throw new RuntimeException('Review the store first.');
         $key=$link['branch_key'];$brand=$link['brand_slug'];$actor=(int)$admin['id'];
-        $q=$p->prepare("SELECT b.pin_verified,c.address_text,c.latitude,c.longitude FROM ayoo_so_branches b JOIN ayoo_food_branch_candidates c ON c.branch_key COLLATE utf8mb4_bin=b.branch_key COLLATE utf8mb4_bin WHERE b.branch_key=? AND b.brand_slug=? AND b.model='smart_pabili' FOR UPDATE");$q->execute([$key,$brand]);$branch=$q->fetch(PDO::FETCH_ASSOC);
+        $q=$p->prepare("SELECT b.pin_verified,c.address_text,c.city,c.province,c.latitude,c.longitude FROM ayoo_so_branches b JOIN ayoo_food_branch_candidates c ON c.branch_key COLLATE utf8mb4_bin=b.branch_key COLLATE utf8mb4_bin WHERE b.branch_key=? AND b.brand_slug=? AND b.model='smart_pabili' FOR UPDATE");$q->execute([$key,$brand]);$branch=$q->fetch(PDO::FETCH_ASSOC);
         if(!$branch)throw new RuntimeException('Linked Smart Pabili branch unavailable.');
         if($draft['pickup_address']!==null){
+            $parts=ppLocationParts($p,$id);
+            if(!empty($parts['pending_city'])&&($branch['city']!==$parts['pending_city']||$branch['province']!==$parts['pending_province']))throw new RuntimeException('Match the requested city and province in Store Organizer first.');
             if(!(int)$branch['pin_verified']||$branch['address_text']!==$draft['pickup_address']||abs((float)$branch['latitude']-(float)$draft['pickup_latitude'])>0.0000001||abs((float)$branch['longitude']-(float)$draft['pickup_longitude'])>0.0000001)throw new RuntimeException('Verify and update the requested pickup in Store Organizer first, then apply these settings.');
             $p->prepare('UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=? WHERE id=?')->execute([$draft['pickup_address'],$draft['pickup_latitude'],$draft['pickup_longitude'],$id]);
+            if(ppLocationPartsReady($p))ppSaveLocationParts($p,$id,(string)$branch['city'],(string)$branch['province']);
         }
         if($draft['hours_json']){
             $hours=json_decode($draft['hours_json'],true,512,JSON_THROW_ON_ERROR);ayooBrandSaveWeek($p,$key,$hours,$actor);
