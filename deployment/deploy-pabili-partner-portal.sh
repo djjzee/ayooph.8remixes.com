@@ -15,6 +15,7 @@ declare -a FILES=(
  "admin/pabili_partner_payment_review.php"
  "admin/pabili_partners.php"
  "pabili/partner/_core.php"
+ "pabili/partner/_settings.php"
  "pabili/partner/_payment.php"
  "pabili/partner/index.php"
  "pabili/partner/media.php"
@@ -28,6 +29,7 @@ declare -A EXPECTED_OLD=(
  ["admin/_pabili_partner_catalog_bridge.php"]="NEW"
  ["admin/pabili_partner_payment_review.php"]="65576b6c83a3128b2f648fcac21ceb57438fa1fc"
  ["admin/pabili_partners.php"]="352958cc14acc8e832ea9f02e8f49e66d3f4fe5a"
+ ["pabili/partner/_settings.php"]="NEW"
  ["pabili/partner/_core.php"]="NEW"
  ["pabili/partner/_payment.php"]="1b237ad5d7407422fdc6f7c764b0070aebaa55f0"
  ["pabili/partner/index.php"]="6c02ca2f1220780b5d9d764deb9294912997a20d"
@@ -39,14 +41,15 @@ declare -A EXPECTED_OLD=(
  ["admin/command_center.php"]="127ffd8feffc234a83cbc2f6896a0549444b62e7"
 )
 declare -A EXPECTED_NEW=(
- ["admin/_pabili_partner_catalog_bridge.php"]="95172c71f147c6f25ee637b9d1d44b4679c96d6f"
- ["admin/pabili_partner_payment_review.php"]="f5e28541f1a10c99439a6cd16eaea86eed26727a"
- ["admin/pabili_partners.php"]="77785f3e47fec0019de32d923ecb46783f60d04b"
+ ["admin/_pabili_partner_catalog_bridge.php"]="cd847c62780445666117822e7fc2166a3cc049c5"
+ ["admin/pabili_partner_payment_review.php"]="850b3ac16f89ef9deae6b1ac7294fa1a927d7d4a"
+ ["admin/pabili_partners.php"]="13fdf0c4528e1cd1f7cdab186863cd9d5686f222"
+ ["pabili/partner/_settings.php"]="3f3f139e601dd7e3ad43573db9cf068252ee6d92"
  ["pabili/partner/_core.php"]="f46e747c5ea8260db8ce72a5bf9fb3d2c71d238d"
  ["pabili/partner/_payment.php"]="2a0892399ac5bd15b93c0102b2111741c4d770fb"
- ["pabili/partner/index.php"]="bd7429454273be6fe73b094419ede24655de114b"
+ ["pabili/partner/index.php"]="1384c8ead81a3f99ba7ade5d39cbd0a8cf080df4"
  ["pabili/partner/media.php"]="b979de7d8c7a08742e42c3b18974ff2ca058b8c6"
- ["pabili/partner/portal.css"]="77be4fdc97c8e062b3e1dbccdd77f60c8fe5b257"
+ ["pabili/partner/portal.css"]="c1ea02020ac922527c4b944cd0028c78b324d373"
  ["pabili/partner/portal.js"]="09250769c505dac86cf22bc1a6d9cc60f42b3893"
  ["admin/_map_live_entities.php"]="5445334e9e79e403fa33a885b734cfd419c2a627"
  ["admin/assets/command-center.js"]="43e3cdf1416377e69fea8bcf9abd3d0a9eb8d00c"
@@ -75,7 +78,7 @@ for rel in "${FILES[@]}"; do
   # Initial repository Command Center JS (fd3a388) preceded free-routing fix dbf22b1.
   # Initial Command Center PHP (fd3a388) preceded free-OSM UI clarification 33ee8c9.
   # Reviewed targets retain no-billable-routing UI and partner additions.
-  [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "admin/pabili_partners.php" && ( "$sha" == "5ce51ca8bd16873ba2049f556dfe8322ce726833" || "$sha" == "b956164d026143319325e0f5180921ccced9337d" || "$sha" == "f1f1f91dfc4daa4fa388d36b1ae354bff00c2321" ) ) || ( "$rel" == "admin/assets/command-center.js" && "$sha" == "0ac183f74ddf065c4e646f7770d48b17c6136b70" ) || ( "$rel" == "admin/command_center.php" && "$sha" == "339fb7130f2c945a85cd91969ff0e2fd70d3247f" ) ]] || { echo "ERROR: unknown live version $rel ($sha); partner files not changed"; exit 1; }
+  [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "pabili/partner/_settings.php" && "$sha" == "f98e053d43e7ea354835d2c77504f17f6f483b82" ) || ( "$rel" == "pabili/partner/index.php" && "$sha" == "e6eefa0302b081fbfa96da354a9bd9bc43345afc" ) || ( "$rel" == "pabili/partner/portal.css" && "$sha" == "cba44dde8e14eefedd151566830405a1070f1c52" ) || ( "$rel" == "admin/pabili_partners.php" && "$sha" == "6cee69d6e755609ed0d6d570d270dcf2d6950065" ) || ( "$rel" == "admin/pabili_partner_payment_review.php" && "$sha" == "f5e28541f1a10c99439a6cd16eaea86eed26727a" ) || ( "$rel" == "admin/_pabili_partner_catalog_bridge.php" && "$sha" == "95172c71f147c6f25ee637b9d1d44b4679c96d6f" ) || ( "$rel" == "admin/pabili_partners.php" && "$sha" == "77785f3e47fec0019de32d923ecb46783f60d04b" ) || ( "$rel" == "pabili/partner/index.php" && "$sha" == "bd7429454273be6fe73b094419ede24655de114b" ) || ( "$rel" == "pabili/partner/portal.css" && "$sha" == "77be4fdc97c8e062b3e1dbccdd77f60c8fe5b257" ) || ( "$rel" == "admin/pabili_partners.php" && ( "$sha" == "5ce51ca8bd16873ba2049f556dfe8322ce726833" || "$sha" == "b956164d026143319325e0f5180921ccced9337d" || "$sha" == "f1f1f91dfc4daa4fa388d36b1ae354bff00c2321" ) ) || ( "$rel" == "admin/assets/command-center.js" && "$sha" == "0ac183f74ddf065c4e646f7770d48b17c6136b70" ) || ( "$rel" == "admin/command_center.php" && "$sha" == "339fb7130f2c945a85cd91969ff0e2fd70d3247f" ) ]] || { echo "ERROR: unknown live version $rel ($sha); partner files not changed"; exit 1; }
   [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
  else
   [[ "${EXPECTED_OLD[$rel]}" == NEW || "$rel" == "pabili/partner/_payment.php" || "$rel" == "pabili/partner/portal.js" || "$rel" == "pabili/partner/index.php" || "$rel" == "admin/pabili_partner_payment_review.php" || "$rel" == "admin/pabili_partners.php" ]] || { echo "ERROR: missing baseline $rel"; exit 1; }
@@ -110,5 +113,5 @@ for rel in "${FILES[@]}"; do
 done
 trap - ERR
 echo "SUCCESS: Pabili Partner code deployed. Backup: $BACKUP"
-echo "Apply all three Pabili Partner SQL migrations to the selected database before accepting registrations."
+echo "Apply the original three Pabili Partner migrations for registration and 20261125_pabili_partner_settings.sql for partner Settings; also apply 20261125_pabili_partner_personal_accounts.sql for additional personal GCash accounts."
 echo "No database, orders, balances or payment settings changed."
