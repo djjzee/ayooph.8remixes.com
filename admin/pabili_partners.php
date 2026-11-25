@@ -28,7 +28,7 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
             ppBridgeImport($p,$admin,$id,$_POST);
         }elseif(in_array($action,['save_hours','save_banner'],true)){
             if(!$bridgeReady)throw new RuntimeException('Complete Store Organizer setup first.');
-            $q=$p->prepare("SELECT l.brand_slug,l.branch_key FROM ayoo_pp_catalog_links l JOIN ayoo_pp_accounts a ON a.id=l.partner_id JOIN ayoo_so_branches b ON b.branch_key=l.branch_key AND b.brand_slug=l.brand_slug WHERE a.id=? AND a.status='verified' AND b.model='smart_pabili'");
+            $q=$p->prepare("SELECT l.brand_slug,l.branch_key FROM ayoo_pp_catalog_links l JOIN ayoo_pp_accounts a ON a.id=l.partner_id JOIN ayoo_so_branches b ON b.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin AND b.brand_slug COLLATE utf8mb4_bin=l.brand_slug COLLATE utf8mb4_bin WHERE a.id=? AND a.status='verified' AND b.model='smart_pabili'");
             $q->execute([$id]);$target=$q->fetch(PDO::FETCH_ASSOC);if(!$target)throw new RuntimeException('Review and link this store first.');
             if($action==='save_hours'){
                 $hours=$_POST['hours']??null;if(!is_array($hours))throw new RuntimeException('Complete all seven days.');
@@ -45,8 +45,10 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
         header('Location: '.ppListUrl($filter,$search,$id).'&saved=1',true,303);exit;
     }catch(Throwable $e){$error=$e instanceof PDOException?'Save failed. Verify the database setup and retry.':$e->getMessage();}
 }
+// Partner links and legacy Organizer tables may use different utf8mb4 collations.
+// Explicit binary collation compares the generated store identifiers consistently.
 if($bridgeReady){
-    foreach($p->query("SELECT l.*,b.status branch_status,b.model,s.listed,s.checkout_enabled FROM ayoo_pp_catalog_links l LEFT JOIN ayoo_so_branches b ON b.branch_key=l.branch_key AND b.brand_slug=l.brand_slug LEFT JOIN ayoo_pabili_catalog_stores s ON s.branch_key=l.branch_key")->fetchAll(PDO::FETCH_ASSOC) as $link)$links[(int)$link['partner_id']]=$link;
+    foreach($p->query("SELECT l.*,b.status branch_status,b.model,s.listed,s.checkout_enabled FROM ayoo_pp_catalog_links l LEFT JOIN ayoo_so_branches b ON b.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin AND b.brand_slug COLLATE utf8mb4_bin=l.brand_slug COLLATE utf8mb4_bin LEFT JOIN ayoo_pabili_catalog_stores s ON s.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin")->fetchAll(PDO::FETCH_ASSOC) as $link)$links[(int)$link['partner_id']]=$link;
     $types=$p->query("SELECT id,name FROM ayoo_so_store_types WHERE active=1 AND service_kind IN ('food','mart') ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
 }
 if($ready&&ppPaymentReady($p)){foreach($p->query('SELECT partner_id,account_type,provider,status FROM ayoo_pp_payment_accounts')->fetchAll(PDO::FETCH_ASSOC) as $payment)$payments[(int)$payment['partner_id']]=$payment;}

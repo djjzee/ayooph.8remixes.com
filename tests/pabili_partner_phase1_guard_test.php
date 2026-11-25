@@ -30,4 +30,7 @@ ppGuard(!str_contains($list,'/pabili/partner/portal.css'),'Do not mix public reg
 foreach(['department-tabs','table-panel','For Review','Active','Suspended','ayooBrandSaveWeek','ayooSoAdminAction','1080 × 360 WebP','960 × 540 WebP'] as $marker)ppGuard(str_contains($list,$marker),'Partner table/settings: '.$marker);
 ppGuard(str_contains($list,"'scope'=>'branch'"),'Banner upload uses linked branch, not a posted identifier');
 ppGuard(str_contains($list,'verifyCsrf()'),'Partner settings require CSRF');
+$branchJoin='b.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin AND b.brand_slug COLLATE utf8mb4_bin=l.brand_slug COLLATE utf8mb4_bin';
+ppGuard(substr_count($list,$branchJoin)===2,'Both list and settings lookups normalize mixed UTF8MB4 identifier collations');
+ppGuard(str_contains($list,'s.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin'),'Catalog store join normalizes identifier collation');
 echo "Partner portal static safety checks passed\n";
