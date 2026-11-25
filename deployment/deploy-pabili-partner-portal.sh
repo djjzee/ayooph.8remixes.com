@@ -27,7 +27,7 @@ declare -a FILES=(
 declare -A EXPECTED_OLD=(
  ["admin/_pabili_partner_catalog_bridge.php"]="NEW"
  ["admin/pabili_partner_payment_review.php"]="65576b6c83a3128b2f648fcac21ceb57438fa1fc"
- ["admin/pabili_partners.php"]="NEW"
+ ["admin/pabili_partners.php"]="352958cc14acc8e832ea9f02e8f49e66d3f4fe5a"
  ["pabili/partner/_core.php"]="NEW"
  ["pabili/partner/_payment.php"]="1b237ad5d7407422fdc6f7c764b0070aebaa55f0"
  ["pabili/partner/index.php"]="6c02ca2f1220780b5d9d764deb9294912997a20d"
@@ -41,7 +41,7 @@ declare -A EXPECTED_OLD=(
 declare -A EXPECTED_NEW=(
  ["admin/_pabili_partner_catalog_bridge.php"]="95172c71f147c6f25ee637b9d1d44b4679c96d6f"
  ["admin/pabili_partner_payment_review.php"]="f5e28541f1a10c99439a6cd16eaea86eed26727a"
- ["admin/pabili_partners.php"]="352958cc14acc8e832ea9f02e8f49e66d3f4fe5a"
+ ["admin/pabili_partners.php"]="5ce51ca8bd16873ba2049f556dfe8322ce726833"
  ["pabili/partner/_core.php"]="f46e747c5ea8260db8ce72a5bf9fb3d2c71d238d"
  ["pabili/partner/_payment.php"]="2a0892399ac5bd15b93c0102b2111741c4d770fb"
  ["pabili/partner/index.php"]="bd7429454273be6fe73b094419ede24655de114b"
@@ -78,7 +78,7 @@ for rel in "${FILES[@]}"; do
   [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "admin/assets/command-center.js" && "$sha" == "0ac183f74ddf065c4e646f7770d48b17c6136b70" ) || ( "$rel" == "admin/command_center.php" && "$sha" == "339fb7130f2c945a85cd91969ff0e2fd70d3247f" ) ]] || { echo "ERROR: unknown live version $rel ($sha); partner files not changed"; exit 1; }
   [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
  else
-  [[ "${EXPECTED_OLD[$rel]}" == NEW || "$rel" == "pabili/partner/_payment.php" || "$rel" == "pabili/partner/portal.js" || "$rel" == "pabili/partner/index.php" || "$rel" == "admin/pabili_partner_payment_review.php" ]] || { echo "ERROR: missing baseline $rel"; exit 1; }
+  [[ "${EXPECTED_OLD[$rel]}" == NEW || "$rel" == "pabili/partner/_payment.php" || "$rel" == "pabili/partner/portal.js" || "$rel" == "pabili/partner/index.php" || "$rel" == "admin/pabili_partner_payment_review.php" || "$rel" == "admin/pabili_partners.php" ]] || { echo "ERROR: missing baseline $rel"; exit 1; }
   all_current=false
  fi
 done
