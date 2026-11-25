@@ -51,4 +51,8 @@ ppGuard(str_contains($mapJs,"logo.pathname==='/pabili/partner/media.php'"),'Part
 ppGuard(str_contains($mapJs,'logo.origin===window.location.origin'),'Marker logos remain same-origin');
 ppGuard(str_contains($mapJs,'[a-f0-9]{48}'),'Partner logo token shape validated');
 ppGuard(str_contains($map,"\$entry['logo_url']='/pabili/partner/media.php?id='"),'Linked store marker uses registered logo');
+$portalJs=file_get_contents($root.'/pabili/partner/portal.js');
+ppGuard(str_contains($portal,'data-pp-banner-drop')&&str_contains($portal,'data-cropped'),'Banner crop selection controls');
+ppGuard(str_contains($portalJs,'AyooPartnerBannerCrop')&&str_contains($portalJs,"addEventListener('drop'")&&str_contains($portalJs,'new DataTransfer()'),'Vendor-style crop and drag/drop binding');
+ppGuard(str_contains($settings,'Confirm the banner crop before submitting.'),'Server requires exact cropped WebP dimensions');
 echo "Partner portal static safety checks passed\n";

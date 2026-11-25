@@ -24,3 +24,53 @@
  document.getElementById('pp-gps').addEventListener('click',()=>{if(!navigator.geolocation){status.textContent='GPS unavailable; tap the map.';return;}navigator.geolocation.getCurrentPosition(p=>{const point={lng:p.coords.longitude,lat:p.coords.latitude};setPoint(point);map.flyTo({center:[point.lng,point.lat],zoom:17});},()=>{status.textContent='Location unavailable. Zoom and tap your store on the map.';},{enableHighAccuracy:true,timeout:12000});});
  target.closest('form').addEventListener('submit',e=>{if(!lat.value||!lng.value){e.preventDefault();status.textContent='Please select your exact pickup pin.';target.scrollIntoView({block:'center'});}});
 })();
+
+// Vendor crop dialog, scoped to Pabili Partner banners with exact mobile delivery dimensions.
+/* Fixed output frames shared by the vendor upload previews and storefront. */
+window.AyooPartnerBannerCrop = async function(file, ratio=1) {
+  if(!file || !file.type.startsWith('image/')) throw Error('Choose an image.');
+  if(file.size>5*1024*1024) throw Error('Choose an image up to 5 MB.');
+  const url=URL.createObjectURL(file), img=new Image();
+  try {img.src=url;await img.decode();} catch(e){URL.revokeObjectURL(url);throw Error('Unable to open this image.');}
+  if(img.naturalWidth*img.naturalHeight>16000000){URL.revokeObjectURL(url);throw Error('Image exceeds 16 megapixels.');}
+  return new Promise((resolve,reject)=>{
+    const dialog=document.createElement('dialog');dialog.className='ayoo-crop';
+    dialog.innerHTML='<h2>Crop '+(ratio===1?'square thumbnail':ratio===3?'store banner':'front-page poster')+'</h2><p>Drag the image to choose what customers see.</p><canvas aria-label="Drag image to crop"></canvas><label>Zoom <input type="range" min="1" max="4" step=".01" value="1"></label><div><button type="button" data-cancel>Cancel</button><button type="button" data-done>Use this crop</button></div>';
+    document.body.append(dialog);dialog.showModal();const canvas=dialog.querySelector('canvas'), ctx=canvas.getContext('2d');
+    canvas.width=ratio===3?900:960;canvas.height=canvas.width/ratio;canvas.style.width='min(100%, '+(55*ratio)+'vh)';canvas.style.height='auto';canvas.style.maxHeight='none';let zoom=1,x=0,y=0,start=null;
+    const base=Math.max(canvas.width/img.width,canvas.height/img.height);
+    function draw(){const w=img.width*base*zoom,h=img.height*base*zoom;x=Math.max(-(w-canvas.width)/2,Math.min((w-canvas.width)/2,x));y=Math.max(-(h-canvas.height)/2,Math.min((h-canvas.height)/2,y));ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,(canvas.width-w)/2+x,(canvas.height-h)/2+y,w,h);}
+    canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);start={x:e.clientX,y:e.clientY};};canvas.onpointermove=e=>{if(!start)return;const r=canvas.getBoundingClientRect();x+=(e.clientX-start.x)*canvas.width/r.width;y+=(e.clientY-start.y)*canvas.height/r.height;start={x:e.clientX,y:e.clientY};draw();};canvas.onpointerup=canvas.onpointercancel=()=>start=null;
+    dialog.querySelector('input').oninput=e=>{zoom=+e.target.value;draw();};
+    function finish(blob){dialog.close();dialog.remove();URL.revokeObjectURL(url);resolve(blob);}
+    dialog.querySelector('[data-cancel]').onclick=()=>finish(null);dialog.oncancel=e=>{e.preventDefault();finish(null);};
+    dialog.querySelector('[data-done]').onclick=()=>{const output=document.createElement('canvas');output.width=ratio===1?720:ratio===3?1080:960;output.height=output.width/ratio;const factor=output.width/canvas.width,w=img.width*base*zoom,h=img.height*base*zoom;output.getContext('2d').drawImage(img,((canvas.width-w)/2+x)*factor,((canvas.height-h)/2+y)*factor,w*factor,h*factor);output.toBlob(blob=>{if(!blob||blob.type!=='image/webp'){dialog.close();dialog.remove();URL.revokeObjectURL(url);reject(Error('WebP crop is unavailable in this browser.'));return;}finish(new File([blob],ratio===1?'thumbnail.webp':ratio===3?'banner.webp':'poster.webp',{type:blob.type}));},'image/webp',.82);};draw();
+  });
+};
+
+(() => {
+  document.querySelectorAll('[data-pp-banner-drop]').forEach(zone=>{
+    const form=zone.closest('form'), source=zone.querySelector('[data-source]'), cropped=zone.querySelector('[data-cropped]'), preview=zone.querySelector('[data-crop-preview]'), placeholder=zone.querySelector('[data-crop-placeholder]'), status=zone.querySelector('[data-crop-status]'), submit=form.querySelector('[data-banner-submit]');
+    let busy=false, previewUrl='';
+    async function choose(file){
+      if(!file||busy)return;
+      if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){status.textContent='Choose a JPG, PNG or WebP image up to 5 MB.';return;}
+      busy=true;submit.disabled=true;
+      try{
+        const result=await window.AyooPartnerBannerCrop(file,zone.dataset.kind==='banner'?3:16/9);
+        if(!result){status.textContent='Crop cancelled. Previous selection preserved.';return;}
+        if(result.size>5*1024*1024)throw Error('Cropped image exceeds 5 MB.');
+        const transfer=new DataTransfer();transfer.items.add(result);cropped.files=transfer.files;
+        if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(result);preview.src=previewUrl;preview.hidden=false;placeholder.hidden=true;
+        status.textContent='Crop ready. Submit to save for AYOO review.';
+      }catch(e){status.textContent=e.message||'Unable to crop this image.';}
+      finally{busy=false;submit.disabled=!cropped.files.length;}
+    }
+    zone.querySelector('[data-browse]').addEventListener('click',()=>source.click());
+    source.addEventListener('change',()=>{const f=source.files[0];source.value='';choose(f);});
+    zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('dragging');});
+    zone.addEventListener('dragleave',()=>zone.classList.remove('dragging'));
+    zone.addEventListener('drop',e=>{e.preventDefault();zone.classList.remove('dragging');choose(e.dataTransfer.files[0]);});
+    form.addEventListener('submit',e=>{if(busy||!cropped.files.length){e.preventDefault();status.textContent='Choose and confirm your crop first.';}});
+  });
+})();
