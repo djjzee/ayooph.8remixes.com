@@ -66,4 +66,9 @@ ppGuard(str_contains($bridge,'ppSellerLiveContext')&&str_contains($bridge,'ppSel
 ppGuard(str_contains($portal,'ppSellerPublish($p,$id,$pid)'),'Product save synchronizes seller catalog');
 ppGuard(str_contains($portal,'ppSellerPublish($p,$id)'),'Branding and hours save automatically publish');
 ppGuard(str_contains($list,'Approve &amp; Publish Store'),'Single explicit admin store approval');
+$core=file_get_contents($root.'/pabili/partner/_core.php');
+ppGuard(str_contains($core,'function ppUncategorized')&&str_contains($portal,'Uncategorized cannot be renamed or deleted.'),'Protected default category');
+ppGuard(str_contains($portal,'UPDATE ayoo_pp_products SET category_id=? WHERE partner_id=? AND category_id=?')&&str_contains($portal,'DELETE FROM ayoo_pp_categories WHERE partner_id=? AND id=?'),'Category deletion reassigns products before removing category');
+ppGuard(!str_contains($portal,'DELETE FROM ayoo_pp_products'),'Category actions never delete products');
+ppGuard(str_contains($portal,"ppHidden('move_product')")&&str_contains($bridge,'ppSellerPublishCategoryChanges'),'Quick category move and live sync');
 echo "Partner portal static safety checks passed\n";

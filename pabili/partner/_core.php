@@ -77,3 +77,24 @@ function ppMapRows(PDO $p):array{
     if(!ppReady($p))return [];
     return $p->query("SELECT id,business_name,address,latitude,longitude,logo_token,status FROM ayoo_pp_accounts WHERE status<>'suspended' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 }
+
+/** Caller must hold the partner account lock. Default category is reserved per store. */
+function ppUncategorized(PDO $p,int $id,bool $create=false):int{
+    $q=$p->prepare("SELECT id FROM ayoo_pp_categories WHERE partner_id=? AND name='Uncategorized'");$q->execute([$id]);$cat=(int)$q->fetchColumn();
+    if(!$cat&&$create){
+        if(!$p->inTransaction())throw new LogicException('Default category creation requires a transaction.');
+        $p->prepare("INSERT INTO ayoo_pp_categories(partner_id,name) VALUES(?,'Uncategorized')")->execute([$id]);$cat=(int)$p->lastInsertId();
+    }
+    return $cat;
+}
+function ppCategoryTarget(PDO $p,int $id,int $category):int{
+    if(!$p->inTransaction())throw new LogicException('Category change requires a transaction.');
+    if($category===0)return ppUncategorized($p,$id,true);
+    $q=$p->prepare('SELECT id FROM ayoo_pp_categories WHERE partner_id=? AND id=? FOR UPDATE');$q->execute([$id,$category]);
+    if(!$q->fetchColumn())throw new RuntimeException('Select a category belonging to your store.');
+    return $category;
+}
+function ppCategoryName(PDO $p,int $id,string $name):string{
+    if(mb_strtolower(trim($name))==='uncategorized')throw new RuntimeException('Uncategorized is a reserved category.');
+    return $name;
+}

@@ -90,3 +90,5 @@ window.AyooPartnerBannerCrop = async function(file, ratio=1) {
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&button.getAttribute('aria-expanded')==='true')setOpen(false,true);});
   mobile.addEventListener('change',()=>setOpen(false));setOpen(false);
 })();
+
+(() => {document.querySelectorAll('[data-delete-category]').forEach(form=>form.addEventListener('submit',e=>{if(!window.confirm('Delete this category? All its products will move to Uncategorized. No products will be deleted.'))e.preventDefault();}));})();

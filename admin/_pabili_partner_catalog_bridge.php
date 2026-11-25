@@ -172,3 +172,20 @@ function ppSellerPublish(PDO $p,int $id,?int $productId=null):bool{
     ayooBrandAudit($p,$scope['actor'],'pabili_partner.self_service_published',$scope['branch_key'],['partner_id'=>$id,'product_id'=>$productId,'payment_authorized'=>false]);
     return true;
 }
+
+/** Category-only edits preserve existing catalog IDs, price, image, availability and active orders. */
+function ppSellerPublishCategoryChanges(PDO $p,int $id,array $productIds):void{
+    $scope=ppSellerLiveContext($p,$id);if(!$scope)return;
+    foreach(array_unique(array_map('intval',$productIds)) as $pid){
+        $q=$p->prepare('SELECT c.name FROM ayoo_pp_products x JOIN ayoo_pp_categories c ON c.id=x.category_id AND c.partner_id=x.partner_id WHERE x.id=? AND x.partner_id=?');$q->execute([$pid,$id]);$category=$q->fetchColumn();
+        if(!is_string($category))throw new RuntimeException('Product category not found.');
+        $q=$p->prepare('SELECT m.id,m.product_id FROM ayoo_so_products m WHERE m.brand_slug=? AND m.stable_key=? FOR UPDATE');$q->execute([$scope['brand_slug'],'partner-product-'.$pid]);$master=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$master){ppBridgeSyncProducts($p,$id,$scope['brand_slug'],$scope['branch_key'],$scope['actor'],$pid);continue;}
+        $categoryId=ayooSoCategory($p,$scope['brand_slug'],$category);
+        $p->prepare('UPDATE ayoo_so_products SET category_id=? WHERE id=? AND brand_slug=?')->execute([$categoryId,$master['id'],$scope['brand_slug']]);
+        $p->prepare('UPDATE products SET category=?,catalog_version=catalog_version+1 WHERE id=?')->execute([$category,$master['product_id']]);
+        ayooSoMasterChanged($p,(int)$master['product_id']);
+    }
+    $p->prepare('UPDATE ayoo_pp_catalog_links SET synced_at=CURRENT_TIMESTAMP WHERE partner_id=?')->execute([$id]);
+    ayooBrandAudit($p,$scope['actor'],'pabili_partner.categories_updated',$scope['branch_key'],['partner_id'=>$id,'products'=>count($productIds)]);
+}
