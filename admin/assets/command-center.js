@@ -156,7 +156,9 @@
       el.appendChild(fallback);
       try{
         const logo=new URL(data.logo_url||'',window.location.origin);
-        if(data.logo_url&&logo.origin===window.location.origin&&logo.pathname.startsWith('/uploads/')){
+        // Partner logos are served by the token-based public image endpoint, not /uploads/.
+        const partnerLogo=Boolean(data.pabili_partner_id)&&logo.pathname==='/pabili/partner/media.php'&&/^\?id=[a-f0-9]{48}$/.test(logo.search);
+        if(data.logo_url&&logo.origin===window.location.origin&&(logo.pathname.startsWith('/uploads/')||partnerLogo)){
           const image=document.createElement('img');image.alt='';image.decoding='async';
           image.addEventListener('load',()=>{fallback.hidden=true;},{once:true});
           image.addEventListener('error',()=>{fallback.hidden=false;image.remove();},{once:true});
