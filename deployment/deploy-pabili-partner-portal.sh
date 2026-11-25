@@ -73,8 +73,9 @@ for rel in "${FILES[@]}"; do
   [[ -f "$dst" ]] || exit 1
   sha="$(git hash-object "$dst")"
   # Initial repository Command Center JS (fd3a388) preceded free-routing fix dbf22b1.
-  # The reviewed target incorporates the no-billable-routing update and partner popup.
-  [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "admin/assets/command-center.js" && "$sha" == "0ac183f74ddf065c4e646f7770d48b17c6136b70" ) ]] || { echo "ERROR: unknown live version $rel ($sha); partner files not changed"; exit 1; }
+  # Initial Command Center PHP (fd3a388) preceded free-OSM UI clarification 33ee8c9.
+  # Reviewed targets retain no-billable-routing UI and partner additions.
+  [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "admin/assets/command-center.js" && "$sha" == "0ac183f74ddf065c4e646f7770d48b17c6136b70" ) || ( "$rel" == "admin/command_center.php" && "$sha" == "339fb7130f2c945a85cd91969ff0e2fd70d3247f" ) ]] || { echo "ERROR: unknown live version $rel ($sha); partner files not changed"; exit 1; }
   [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
  else
   [[ "${EXPECTED_OLD[$rel]}" == NEW ]] || { echo "ERROR: missing baseline $rel"; exit 1; }
