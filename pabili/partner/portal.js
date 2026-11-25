@@ -4,7 +4,7 @@
  function sync(){
    const isPersonal=type.value==='personal';
    personal.hidden=!isPersonal;merchant.hidden=isPersonal;
-   Array.from(personal.querySelectorAll('input')).forEach(input=>{input.disabled=!isPersonal;input.required=isPersonal;});
+   Array.from(personal.querySelectorAll('input')).forEach(input=>{input.disabled=!isPersonal;input.required=isPersonal&&input.name!=='payment_qr';});
    Array.from(provider.options).forEach(option=>option.disabled=isPersonal&&option.value!=='gcash');
    if(isPersonal)provider.value='gcash';
  }
