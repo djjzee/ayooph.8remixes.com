@@ -48,6 +48,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $p->commit();ppRedirect();
         }
         if($action==='location'){
+            if(ppCatalogLink($p,$id))throw new RuntimeException('Your pickup is linked to Store Organizer. Contact AYOO to review location changes.');
             [$lat,$lng]=ppPoint();$p->prepare("UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=?,status='pending' WHERE id=?")->execute([ppText('address',600),$lat,$lng,$id]);ppRedirect();
         }
         throw new RuntimeException('Unsupported action.');
@@ -76,7 +77,7 @@ function ppLocation(?array $account):void{
 <button>Become a Pabili Partner</button><p>Already registered? <a href="?view=login">Log in</a></p></form></section>
 <?php elseif(!$account):?><section class="panel"><h1>Partner login</h1><form method="post"><?php ppHidden('login');ppField('email','Business email','email');ppField('password','Password','password');?><button>Log in</button><a href="./">Become a Pabili Partner</a></form></section>
 <?php else:?>
-<section class="panel"><img class="logo" src="media.php?id=<?=ppEsc($account['logo_token'])?>" alt=""><h1><?=ppEsc($account['business_name'])?></h1><p>Partner status: <strong><?=ppEsc(ucfirst($account['status']))?></strong>. Your catalog is saved for AYOO review; ordering is not yet enabled through this portal.</p><div class="stats"><b><?=count($cats)?> categories</b><b><?=count($products)?> products</b></div></section>
+<section class="panel"><img class="logo" src="media.php?id=<?=ppEsc($account['logo_token'])?>" alt=""><h1><?=ppEsc($account['business_name'])?></h1><p>Partner status: <strong><?=ppEsc(ucfirst($account['status']))?></strong>. Your catalog is saved for AYOO review. AYOO imports reviewed updates into Store Organizer and activates the branch separately.</p><div class="stats"><b><?=count($cats)?> categories</b><b><?=count($products)?> products</b></div></section>
 <div class="columns"><section class="panel"><h2>Product categories</h2><form method="post"><?php ppHidden('category');ppField('category_name','Category name');?><button>Add category</button></form><ul><?php foreach($cats as $c):?><li><?=ppEsc($c['name'])?></li><?php endforeach;?></ul></section>
 <section class="panel"><h2><?=$edit?'Edit product':'Add product'?></h2><?php if(!$cats):?><p>Add a category first.</p><?php else:?><form method="post" enctype="multipart/form-data"><?php ppHidden($edit?'edit_product':'product');?><?php if($edit):?><input type="hidden" name="product_id" value="<?=(int)$edit['id']?>"><?php endif;?>
 <label>Product category<select name="category_id" required><?php foreach($cats as $c):?><option value="<?=(int)$c['id']?>" <?=($edit&&(int)$edit['category_id']===(int)$c['id'])?'selected':''?>><?=ppEsc($c['name'])?></option><?php endforeach;?></select></label>

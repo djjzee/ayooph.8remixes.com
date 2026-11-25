@@ -63,6 +63,10 @@ function ppAccount(PDO $p):?array{
 }
 function ppLogin(int $id):void{session_regenerate_id(true);$_SESSION=['pp_id'=>$id,'pp_csrf'=>bin2hex(random_bytes(32))];}
 function ppRedirect():never{header('Location: /pabili/partner/');exit;}
+function ppCatalogLink(PDO $p,int $id):?array{
+    try{$q=$p->prepare('SELECT brand_slug,branch_key,synced_at FROM ayoo_pp_catalog_links WHERE partner_id=?');$q->execute([$id]);return $q->fetch(PDO::FETCH_ASSOC)?:null;}
+    catch(PDOException $e){return null;}
+}
 function ppMapRows(PDO $p):array{
     if(!ppReady($p))return [];
     return $p->query("SELECT id,business_name,address,latitude,longitude,logo_token,status FROM ayoo_pp_accounts WHERE status<>'suspended' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
