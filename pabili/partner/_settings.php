@@ -48,11 +48,24 @@ function ppDraftImage(array $draft,string $kind):?string{
     if(!in_array($kind,['banner','poster'],true))return null;
     $bytes=$draft[$kind.'_webp']??null;return is_string($bytes)&&$bytes!==''?$bytes:null;
 }
-function ppSaveReceivingAccount(PDO $p,int $id,array $post):void{
+function ppPersonalAccountsReady(PDO $p):bool{
+    try{$p->query('SELECT id,partner_id,holder_name,mobile_number,status FROM ayoo_pp_personal_accounts LIMIT 0');return true;}catch(PDOException $e){return false;}
+}
+function ppPersonalAccounts(PDO $p,int $id):array{
+    // Retain the original registration account and its private QR evidence.
+    $q=$p->prepare("SELECT holder_name,mobile_number,status FROM ayoo_pp_payment_accounts WHERE partner_id=? AND account_type='personal' AND provider='gcash'");$q->execute([$id]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+    if(ppPersonalAccountsReady($p)){
+        $q=$p->prepare('SELECT holder_name,mobile_number,status FROM ayoo_pp_personal_accounts WHERE partner_id=? ORDER BY id');$q->execute([$id]);$rows=array_merge($rows,$q->fetchAll(PDO::FETCH_ASSOC));
+    }
+    return $rows;
+}
+function ppAddReceivingAccount(PDO $p,int $id,array $post):void{
     if(!$p->inTransaction())throw new LogicException('Payment intake transaction required.');
-    $q=$p->prepare('SELECT password_hash FROM ayoo_pp_accounts WHERE id=? FOR UPDATE');$q->execute([$id]);$hash=$q->fetchColumn();
+    if(!ppPersonalAccountsReady($p))throw new RuntimeException('Additional GCash accounts are not set up yet. Contact AYOO.');
+    $q=$p->prepare("SELECT password_hash FROM ayoo_pp_accounts WHERE id=? AND status<>'suspended' FOR UPDATE");$q->execute([$id]);$hash=$q->fetchColumn();
     $password=$post['current_password']??null;if(!is_string($password)||strlen($password)>72||!is_string($hash)||!password_verify($password,$hash))throw new RuntimeException('Current password is incorrect.');
-    [$kind,$provider,$name,$mobile,$status]=ppPaymentInput($post);
-    // A new number is only an unverified submission. Never inherit old QR evidence or approval.
-    $p->prepare('INSERT INTO ayoo_pp_payment_accounts(partner_id,account_type,provider,holder_name,mobile_number,qr_mime,qr_image,status) VALUES(?,?,?,?,?,NULL,NULL,?) ON DUPLICATE KEY UPDATE account_type=VALUES(account_type),provider=VALUES(provider),holder_name=VALUES(holder_name),mobile_number=VALUES(mobile_number),qr_mime=NULL,qr_image=NULL,status=VALUES(status)')->execute([$id,$kind,$provider,$name,$mobile,$status]);
+    // Force personal GCash and pending status; ignore any posted provider/status.
+    [,,$name,$mobile]=ppPaymentInput(['payment_type'=>'personal','payment_provider'=>'gcash','payment_holder'=>$post['payment_holder']??null,'payment_mobile'=>$post['payment_mobile']??null]);
+    foreach(ppPersonalAccounts($p,$id) as $existing)if($existing['mobile_number']===$mobile)throw new RuntimeException('This GCash number is already registered for your store.');
+    $p->prepare("INSERT INTO ayoo_pp_personal_accounts(partner_id,holder_name,mobile_number,status) VALUES(?,?,?,'pending')")->execute([$id,$name,$mobile]);
 }
