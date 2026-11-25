@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/_core.php';
+require_once __DIR__.'/_payment.php';
 ppSession();header('Cache-Control: no-store');header('X-Content-Type-Options: nosniff');header('X-Frame-Options: DENY');header('Referrer-Policy: strict-origin-when-cross-origin');
 $error='';$mode=($_GET['view']??'')==='login'?'login':'register';
-try{$p=ppDb();if(!ppReady($p))throw new RuntimeException('Partner portal setup is not yet available.');}
+try{$p=ppDb();if(!ppReady($p)||!ppPaymentReady($p))throw new RuntimeException('Partner portal setup is not yet available.');}
 catch(Throwable $e){http_response_code(503);exit('AYOO Pabili Partner portal setup is not yet available.');}
 $account=ppAccount($p);
 if($_SERVER['REQUEST_METHOD']==='POST'){
@@ -17,8 +18,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $fb=ppText('facebook_url',500,false);if($fb!==''&&(!filter_var($fb,FILTER_VALIDATE_URL)||!in_array(strtolower((string)parse_url($fb,PHP_URL_SCHEME)),['http','https'],true)||!preg_match('/(^|\.)facebook\.com$/i',(string)parse_url($fb,PHP_URL_HOST))))throw new RuntimeException('Enter a Facebook page URL.');
             $password=$_POST['password']??'';if(!is_string($password)||strlen($password)<10||strlen($password)>72||$password!==($_POST['confirm_password']??null))throw new RuntimeException('Use 10–72 password characters and matching passwords.');
             if(!isset($_POST['consent']))throw new RuntimeException('Confirm the registration notice.');
-            $p->beginTransaction();$logo=ppImage($p,'logo');$q=$p->prepare('INSERT INTO ayoo_pp_accounts(business_name,address,latitude,longitude,owner_name,phone,email,facebook_url,password_hash,logo_token) VALUES(?,?,?,?,?,?,?,?,?,?)');
-            $q->execute([$name,$address,$lat,$lng,$owner,$phone,$email,$fb?:null,password_hash($password,PASSWORD_DEFAULT),$logo]);$id=(int)$p->lastInsertId();$p->commit();ppLogin($id);ppRedirect();
+            $payment=ppPaymentInput($_POST);$p->beginTransaction();$logo=ppImage($p,'logo');$q=$p->prepare('INSERT INTO ayoo_pp_accounts(business_name,address,latitude,longitude,owner_name,phone,email,facebook_url,password_hash,logo_token) VALUES(?,?,?,?,?,?,?,?,?,?)');
+            $q->execute([$name,$address,$lat,$lng,$owner,$phone,$email,$fb?:null,password_hash($password,PASSWORD_DEFAULT),$logo]);$id=(int)$p->lastInsertId();ppSavePayment($p,$id,$payment);$p->commit();ppLogin($id);ppRedirect();
         }
         if($action==='login'&&!$account){
             $mode='login';ppThrottle($p,'login',20);$email=strtolower(ppText('email',190));$password=$_POST['password']??'';
@@ -70,7 +71,7 @@ function ppLocation(?array $account):void{
 <?php if(!$account&&$mode==='register'):?>
 <section class="panel"><h1>Become a Pabili Partner</h1><p>Manage your own catalog. AYOO riders purchase at your store and deliver to customers.</p><form method="post" enctype="multipart/form-data"><?php ppHidden('register');ppField('business_name','Business name');ppLocation(null);?>
 <label>Business logo<input name="logo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
-<?php ppField('owner_name','Business owner full name');ppField('phone','Business contact number','tel');ppField('email','Business email address','email');ppField('facebook_url','Business Facebook page (optional)','url','',false);ppField('password','Password (10–72 characters)','password');ppField('confirm_password','Re-enter password','password');?>
+<?php ppField('owner_name','Business owner full name');ppField('phone','Business contact number','tel');ppField('email','Business email address','email');ppField('facebook_url','Business Facebook page (optional)','url','',false);ppField('password','Password (10–72 characters)','password');ppField('confirm_password','Re-enter password','password');ppPaymentForm();?>
 <label class="check"><input type="checkbox" name="consent" required>I confirm this business information is accurate and authorize AYOO to review the store and pickup location. See the <a href="/privacy/">Privacy Policy</a>.</label>
 <button>Become a Pabili Partner</button><p>Already registered? <a href="?view=login">Log in</a></p></form></section>
 <?php elseif(!$account):?><section class="panel"><h1>Partner login</h1><form method="post"><?php ppHidden('login');ppField('email','Business email','email');ppField('password','Password','password');?><button>Log in</button><a href="./">Become a Pabili Partner</a></form></section>
@@ -83,4 +84,4 @@ function ppLocation(?array $account):void{
 <?php ppField('price','Price (PHP)','text',$edit['price']??'');?><label>Product photo (automatically cropped to 800 × 800)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" <?=$edit?'':'required'?>></label><label class="check"><input type="checkbox" name="available" <?=!$edit||$edit['available']?'checked':''?>> Available</label><button>Save product</button><?php if($edit):?><a href="./">Cancel edit</a><?php endif;?></form><?php endif;?></section></div>
 <section class="panel"><h2>My products</h2><div class="products"><?php foreach($products as $product):?><article><img src="media.php?id=<?=ppEsc($product['photo_token'])?>" alt="" loading="lazy"><h3><?=ppEsc($product['name'])?></h3><p><?=ppEsc($product['category_name'])?> · ₱<?=ppEsc($product['price'])?></p><p><?=$product['available']?'Available':'Unavailable'?></p><a href="?edit=<?=(int)$product['id']?>">Edit product</a></article><?php endforeach;?></div></section>
 <section class="panel"><h2>Store pickup location</h2><form method="post"><?php ppHidden('location');ppLocation($account);?><p>Changing your pickup address requires another review.</p><button>Save location</button></form></section>
-<?php endif;?></main><script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js"></script><script src="portal.js?v=1"></script></body></html>
+<?php endif;?></main><script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js"></script><script src="portal.js?v=2"></script></body></html>

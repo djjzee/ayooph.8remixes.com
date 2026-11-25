@@ -14,3 +14,6 @@ Acceptance checklist on a staging database:
 - Login again after logout; verify two seller accounts cannot access each other's categories/products.
 - Confirm store pin appears on Command Center after refresh; popup links to protected partner catalog; moving pin updates location.
 - Confirm existing vendor and Smart Pabili checkout/payment paths unchanged.
+
+## Receiving payment account intake
+Apply database/migrations/20261125_pabili_partner_payment_accounts.sql after the first migration. Merchant / business QR and cash require no advance recipient enrollment. Personal GCash requires holder name, normalized mobile number and private original QR screenshot. All personal submissions stay pending; no approval or execution is implied. A vendor/branch-specific verified recipient bridge and confirmed provider P2P identity/transfer contract are still required. Existing merchant-only scanner behavior and provider kill switches are untouched. Review screen requires both vendors.manage and audited private contact permission. Never publish submitted QR screenshots. Run php tests/pabili_partner_payment_input_test.php and the staging acceptance checklist before merge/deployment.

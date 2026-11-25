@@ -1,4 +1,16 @@
 (() => {
+ const type=document.getElementById('pp-pay-type'),provider=document.getElementById('pp-pay-provider'),personal=document.getElementById('pp-pay-personal'),merchant=document.getElementById('pp-pay-merchant');
+ if(!type||!provider||!personal||!merchant)return;
+ function sync(){
+   const isPersonal=type.value==='personal';
+   personal.hidden=!isPersonal;merchant.hidden=isPersonal;
+   Array.from(personal.querySelectorAll('input')).forEach(input=>{input.disabled=!isPersonal;input.required=isPersonal;});
+   Array.from(provider.options).forEach(option=>option.disabled=isPersonal&&option.value!=='gcash');
+   if(isPersonal)provider.value='gcash';
+ }
+ type.addEventListener('change',sync);sync();
+})();
+(() => {
  const target=document.getElementById('pp-map');if(!target)return;
  const lat=document.getElementById('pp-lat'),lng=document.getElementById('pp-lng'),status=document.getElementById('pp-point');
  if(!window.maplibregl){status.textContent='Map failed to load. Reload before registering.';return;}
