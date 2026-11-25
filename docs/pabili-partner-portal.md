@@ -1,0 +1,16 @@
+# Pabili Partner portal (registration and catalog intake)
+
+Apply database/migrations/20261125_pabili_partner_portal.sql to the target AYOO database before opening the signup page. PHP requires GD with JPEG/PNG/WebP support, mbstring, PDO MySQL, and HTTPS. The portal uses a separate session and account tables; it does not create a normal Vendor login, change financial data, or bypass checkout safeguards.
+
+Entry: /partners/ → Become a Pabili Partner → /pabili/partner/.
+Admin: Command Center → Pabili Partners, or click a seller's store pin. Registered stores appear on the map regardless of public store visibility, marked as pending and unavailable for ordering. No private seller contact data is included in the map feed. Admin listing requires vendors.manage.
+
+Scope limitation: this is registration and seller-managed catalog intake only. Products are not yet connected to the canonical Store Organizer/Smart Pabili checkout. An approved bridge, operating hours, verification, order snapshots and dispatch integration must be completed before exposing seller products to customers or using pins for actual rider jobs. Do not deploy as a complete ordering feature.
+
+Acceptance checklist on a staging database:
+- Apply migration twice; existing data survives.
+- Register with a logo, drag pin to exact entrance, auto-login; invalid pin, duplicate email, password mismatch and invalid image rejected.
+- Create a category and product; portrait/landscape images become 800×800 JPEG, edit price/photo/availability.
+- Login again after logout; verify two seller accounts cannot access each other's categories/products.
+- Confirm store pin appears on Command Center after refresh; popup links to protected partner catalog; moving pin updates location.
+- Confirm existing vendor and Smart Pabili checkout/payment paths unchanged.
