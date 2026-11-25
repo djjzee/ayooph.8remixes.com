@@ -55,4 +55,8 @@ $portalJs=file_get_contents($root.'/pabili/partner/portal.js');
 ppGuard(str_contains($portal,'data-pp-banner-drop')&&str_contains($portal,'data-cropped'),'Banner crop selection controls');
 ppGuard(str_contains($portalJs,'AyooPartnerBannerCrop')&&str_contains($portalJs,"addEventListener('drop'")&&str_contains($portalJs,'new DataTransfer()'),'Vendor-style crop and drag/drop binding');
 ppGuard(str_contains($settings,'Confirm the banner crop before submitting.'),'Server requires exact cropped WebP dimensions');
+ppGuard(str_contains($portal,'pp-sidebar')&&str_contains($portal,'data-pp-menu'),'Responsive partner sidebar and menu');
+ppGuard(str_contains($portal,'$settingsTabs')&&str_contains($portal,'$settingsTab'),'Separate settings routes');
+ppGuard(substr_count($portal,'data-banner-submit')===1&&str_contains($portal,'Save Brandings'),'Single branding save button');
+ppGuard(str_contains($portal,"foreach(['banner','poster'] as \$kind)")&&str_contains($portal,'implode(\',\',$updates)'),'Atomic optional banner updates');
 echo "Partner portal static safety checks passed\n";

@@ -24,9 +24,9 @@ function ppDraftHours(array $input):array{
     }
     return $out;
 }
-function ppDraftBanner(string $kind):string{
+function ppDraftBanner(string $kind,?array $file=null):string{
     if(!in_array($kind,['banner','poster'],true))throw new RuntimeException('Invalid banner format.');
-    $f=$_FILES['image']??null;
+    $f=$file??$_FILES['image']??null;
     if(!is_array($f)||($f['error']??null)!==UPLOAD_ERR_OK||!is_string($f['tmp_name']??null)||!is_uploaded_file($f['tmp_name'])||filesize($f['tmp_name'])>5*1024*1024)throw new RuntimeException('Choose a JPG, PNG or WebP image up to 5 MB.');
     $info=@getimagesize($f['tmp_name']);if(!$info||!in_array($info[2],[IMAGETYPE_JPEG,IMAGETYPE_PNG,IMAGETYPE_WEBP],true)||$info[0]*$info[1]>16000000)throw new RuntimeException('Unsupported image or image exceeds 16 megapixels.');
     [$expectedW,$expectedH]=$kind==='banner'?[1080,360]:[960,540];
