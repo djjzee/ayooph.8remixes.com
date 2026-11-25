@@ -49,28 +49,44 @@ window.AyooPartnerBannerCrop = async function(file, ratio=1) {
 };
 
 (() => {
-  document.querySelectorAll('[data-pp-banner-drop]').forEach(zone=>{
-    const form=zone.closest('form'), source=zone.querySelector('[data-source]'), cropped=zone.querySelector('[data-cropped]'), preview=zone.querySelector('[data-crop-preview]'), placeholder=zone.querySelector('[data-crop-placeholder]'), status=zone.querySelector('[data-crop-status]'), submit=form.querySelector('[data-banner-submit]');
-    let busy=false, previewUrl='';
+  const form=document.querySelector('.pp-branding-form');if(!form)return;
+  const submit=form.querySelector('[data-banner-submit]'), zones=[...form.querySelectorAll('[data-pp-banner-drop]')];let busy=false;
+  const hasCrop=()=>zones.some(zone=>zone.querySelector('[data-cropped]').files.length>0);
+  function sync(){submit.disabled=busy||!hasCrop();}
+  zones.forEach(zone=>{
+    const source=zone.querySelector('[data-source]'),cropped=zone.querySelector('[data-cropped]'),preview=zone.querySelector('[data-crop-preview]'),placeholder=zone.querySelector('[data-crop-placeholder]'),status=zone.querySelector('[data-crop-status]');let previewUrl='';
     async function choose(file){
       if(!file||busy)return;
       if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){status.textContent='Choose a JPG, PNG or WebP image up to 5 MB.';return;}
-      busy=true;submit.disabled=true;
+      busy=true;sync();
       try{
         const result=await window.AyooPartnerBannerCrop(file,zone.dataset.kind==='banner'?3:16/9);
         if(!result){status.textContent='Crop cancelled. Previous selection preserved.';return;}
         if(result.size>5*1024*1024)throw Error('Cropped image exceeds 5 MB.');
         const transfer=new DataTransfer();transfer.items.add(result);cropped.files=transfer.files;
         if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(result);preview.src=previewUrl;preview.hidden=false;placeholder.hidden=true;
-        status.textContent='Crop ready. Submit to save for AYOO review.';
+        status.textContent='Crop ready. Save Brandings to submit for review.';
       }catch(e){status.textContent=e.message||'Unable to crop this image.';}
-      finally{busy=false;submit.disabled=!cropped.files.length;}
+      finally{busy=false;sync();}
     }
     zone.querySelector('[data-browse]').addEventListener('click',()=>source.click());
     source.addEventListener('change',()=>{const f=source.files[0];source.value='';choose(f);});
     zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('dragging');});
     zone.addEventListener('dragleave',()=>zone.classList.remove('dragging'));
     zone.addEventListener('drop',e=>{e.preventDefault();zone.classList.remove('dragging');choose(e.dataTransfer.files[0]);});
-    form.addEventListener('submit',e=>{if(busy||!cropped.files.length){e.preventDefault();status.textContent='Choose and confirm your crop first.';}});
   });
+  form.addEventListener('submit',e=>{if(busy||!hasCrop()){e.preventDefault();return;}});
+  sync();
+})();
+(() => {
+  const button=document.querySelector('[data-pp-menu]'),sidebar=document.getElementById('pp-sidebar'),scrim=document.querySelector('[data-pp-menu-close]');if(!button||!sidebar||!scrim)return;
+  const mobile=window.matchMedia('(max-width: 800px)');
+  function setOpen(open,restore=false){
+    open=Boolean(open&&mobile.matches);document.body.classList.toggle('pp-menu-open',open);button.setAttribute('aria-expanded',String(open));scrim.hidden=!open;sidebar.inert=mobile.matches&&!open;
+    if(open)sidebar.querySelector('a')?.focus();else if(restore&&mobile.matches)button.focus();
+  }
+  button.addEventListener('click',()=>setOpen(button.getAttribute('aria-expanded')!=='true',true));
+  scrim.addEventListener('click',()=>setOpen(false,true));
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&button.getAttribute('aria-expanded')==='true')setOpen(false,true);});
+  mobile.addEventListener('change',()=>setOpen(false));setOpen(false);
 })();
