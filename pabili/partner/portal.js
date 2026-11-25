@@ -65,7 +65,7 @@ window.AyooPartnerBannerCrop = async function(file, ratio=1) {
         if(result.size>5*1024*1024)throw Error('Cropped image exceeds 5 MB.');
         const transfer=new DataTransfer();transfer.items.add(result);cropped.files=transfer.files;
         if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(result);preview.src=previewUrl;preview.hidden=false;placeholder.hidden=true;
-        status.textContent='Crop ready. Save Brandings to submit for review.';
+        status.textContent='Crop ready. Save Brandings to publish on an approved active store.';
       }catch(e){status.textContent=e.message||'Unable to crop this image.';}
       finally{busy=false;sync();}
     }

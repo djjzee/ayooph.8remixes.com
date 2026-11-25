@@ -14,7 +14,7 @@ ppGuard(str_contains($portal,'ppLockAccount($p,$id)'),'Serialize seller mutation
 ppGuard(str_contains($portal,'!ppCatalogLinkReady($p)'),'Require link migration before accepting signup');
 ppGuard(str_contains($map,"pabili_partner_id"),'Map must include partner identity');
 ppGuard(str_contains($payments,'merchant_qr_required: Ask the cashier'),'Existing personal QR rejection retained');
-ppGuard(!str_contains($bridge,'ayooSoActivateSmartBranch('),'Import cannot activate purchasing');
+ppGuard(str_contains($bridge,'ayooSoActivateSmartBranch($p,$key,$actor)'),'Explicit admin approval uses existing activation');
 ppGuard(!str_contains($bridge,'ayoo_sp_v3_recipients'),'Import cannot approve recipients');
 $sidebar=file_get_contents($root.'/admin/_sidebar.php');
 $list=file_get_contents($root.'/admin/pabili_partners.php');
@@ -62,4 +62,8 @@ ppGuard(str_contains($portal,"foreach(['banner','poster'] as \$kind)")&&str_cont
 ppGuard(str_contains($portal,"ppField('city','City / Municipality'")&&str_contains($portal,"ppField('province','Province / Region'"),'Separate structured pickup fields');
 ppGuard(str_contains($portal,'ppSaveLocationParts'),'Registration and location edits persist structured fields');
 ppGuard(str_contains($list,'$locationParts')&&str_contains($bridge,'pending_city'),'Admin review receives location parts');
+ppGuard(str_contains($bridge,'ppSellerLiveContext')&&str_contains($bridge,'ppSellerPublish'),'Seller publication restricted to linked verified active store');
+ppGuard(str_contains($portal,'ppSellerPublish($p,$id,$pid)'),'Product save synchronizes seller catalog');
+ppGuard(str_contains($portal,'ppSellerPublish($p,$id)'),'Branding and hours save automatically publish');
+ppGuard(str_contains($list,'Approve &amp; Publish Store'),'Single explicit admin store approval');
 echo "Partner portal static safety checks passed\n";

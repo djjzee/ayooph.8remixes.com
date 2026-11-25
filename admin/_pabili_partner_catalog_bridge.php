@@ -5,7 +5,7 @@ require_once __DIR__.'/_store_organizer_actions.php';
 require_once dirname(__DIR__).'/pabili/partner/_core.php';
 require_once dirname(__DIR__).'/pabili/partner/_settings.php';
 
-/** Private seller submissions become a reviewed Organizer catalog. Never activates orders or payments. */
+/** Initial store approval activates an existing Smart Pabili branch. Never authorizes payments. */
 function ppBridgeReady(PDO $p):bool{
     try{$p->query('SELECT partner_id FROM ayoo_pp_catalog_links LIMIT 0');return ayooSoReady($p)&&ayooPcReady($p);}
     catch(PDOException $e){return false;}
@@ -59,8 +59,47 @@ function ppBridgeImport(PDO $p,array $admin,int $id,array $in):string{
             for($day=1;$day<=7;$day++)$p->prepare("INSERT INTO ayoo_brand_branch_hours(branch_key,weekday,is_closed,is_24_hours,source_kind) VALUES(?,?,1,0,'admin')")->execute([$key,$day]);
             $p->prepare('INSERT INTO ayoo_pp_catalog_links(partner_id,brand_slug,branch_key) VALUES(?,?,?)')->execute([$id,$brand,$key]);
         }
-        $q=$p->prepare('SELECT p.*,c.name category_name FROM ayoo_pp_products p JOIN ayoo_pp_categories c ON c.id=p.category_id AND c.partner_id=p.partner_id WHERE p.partner_id=? ORDER BY p.id FOR UPDATE');$q->execute([$id]);$products=$q->fetchAll(PDO::FETCH_ASSOC);
-        if(!$products||count($products)>500)throw new RuntimeException('Import requires 1–500 reviewed products.');
+        ppBridgeSyncProducts($p,$id,$brand,$key,$actor);
+        $p->prepare("UPDATE ayoo_pp_accounts SET status='verified' WHERE id=?")->execute([$id]);
+        $p->prepare('UPDATE ayoo_pp_catalog_links SET synced_at=CURRENT_TIMESTAMP WHERE partner_id=?')->execute([$id]);
+        // Initial explicit admin approval also publishes the store through the existing secure activation path.
+        $activation=ayooSoActivateSmartBranch($p,$key,$actor);
+        if($activation!=='activated')throw new RuntimeException('Store activation failed: '.$activation.'. Complete existing Organizer setup and retry.');
+        ppPublishStorePresentation($p,$id,$key,$actor);
+        ayooBrandAudit($p,$actor,'pabili_partner.store_approved',$key,['partner_id'=>$id,'ordering_enabled_by_import'=>true,'personal_payments_enabled'=>false]);
+        return $key;
+    });
+}
+
+/** Apply reviewed seller drafts only to their own linked Smart Pabili branch. */
+function ppApplySellerSettings(PDO $p,array $admin,int $id,int $revision):void{
+    if(!adminHasPermission('vendors.manage',$admin))throw new RuntimeException('Store management permission required.');
+    ayooSoAtomic($p,function()use($p,$admin,$id,$revision){
+        ppLockAccount($p,$id);$draft=ppSettings($p,$id,true);$link=ppCatalogLink($p,$id);
+        if(!$draft||!$link||(int)$draft['revision']!==$revision)throw new RuntimeException('Settings changed. Reload and review again.');
+        $q=$p->prepare("SELECT a.status FROM ayoo_pp_accounts a WHERE a.id=?");$q->execute([$id]);if($q->fetchColumn()!=='verified')throw new RuntimeException('Review the store first.');
+        $key=$link['branch_key'];$brand=$link['brand_slug'];$actor=(int)$admin['id'];
+        $q=$p->prepare("SELECT b.pin_verified,c.address_text,c.city,c.province,c.latitude,c.longitude FROM ayoo_so_branches b JOIN ayoo_food_branch_candidates c ON c.branch_key COLLATE utf8mb4_bin=b.branch_key COLLATE utf8mb4_bin WHERE b.branch_key=? AND b.brand_slug=? AND b.model='smart_pabili' FOR UPDATE");$q->execute([$key,$brand]);$branch=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$branch)throw new RuntimeException('Linked Smart Pabili branch unavailable.');
+        if($draft['pickup_address']!==null){
+            $parts=ppLocationParts($p,$id);
+            if(!empty($parts['pending_city'])&&($branch['city']!==$parts['pending_city']||$branch['province']!==$parts['pending_province']))throw new RuntimeException('Match the requested city and province in Store Organizer first.');
+            if(!(int)$branch['pin_verified']||$branch['address_text']!==$draft['pickup_address']||abs((float)$branch['latitude']-(float)$draft['pickup_latitude'])>0.0000001||abs((float)$branch['longitude']-(float)$draft['pickup_longitude'])>0.0000001)throw new RuntimeException('Verify and update the requested pickup in Store Organizer first, then apply these settings.');
+            $p->prepare('UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=? WHERE id=?')->execute([$draft['pickup_address'],$draft['pickup_latitude'],$draft['pickup_longitude'],$id]);
+            if(ppLocationPartsReady($p))ppSaveLocationParts($p,$id,(string)$branch['city'],(string)$branch['province']);
+        }
+        ppPublishStorePresentation($p,$id,$key,$actor);
+        $p->prepare('UPDATE ayoo_pp_settings SET hours_json=NULL,banner_webp=NULL,poster_webp=NULL,pickup_address=NULL,pickup_latitude=NULL,pickup_longitude=NULL,revision=revision+1 WHERE partner_id=?')->execute([$id]);
+        ayooBrandAudit($p,$actor,'pabili_partner.settings_reviewed',$key,['partner_id'=>$id,'ordering_changed'=>false,'payment_authorized'=>false]);
+    });
+}
+
+/** Synchronize only seller-owned stable product definitions, using the existing catalog version writers. */
+function ppBridgeSyncProducts(PDO $p,int $id,string $brand,string $key,int $actor,?int $onlyProduct=null):void{
+    if(!$p->inTransaction()||$brand!=='pp-'.$id||$key!==$brand.'-pickup')throw new LogicException('Seller catalog scope required.');
+    $created=[];
+        $q=$p->prepare('SELECT p.*,c.name category_name FROM ayoo_pp_products p JOIN ayoo_pp_categories c ON c.id=p.category_id AND c.partner_id=p.partner_id WHERE p.partner_id=?'.($onlyProduct!==null?' AND p.id=?':'').' ORDER BY p.id FOR UPDATE');$q->execute($onlyProduct!==null?[$id,$onlyProduct]:[$id]);$products=$q->fetchAll(PDO::FETCH_ASSOC);
+        if(!$products||count($products)>500)throw new RuntimeException('Catalog sync requires 1–500 products.');
         foreach($products as $product){
             $stable='partner-product-'.$product['id'];$price=(string)$product['price'];$minor=ayooCatalogMoneyMinor($price);
             if($minor<1||$minor>10000000)throw new RuntimeException('A product price is outside Organizer limits.');
@@ -85,30 +124,12 @@ function ppBridgeImport(PDO $p,array $admin,int $id,array $in):string{
             ayooSoSaveBranchProduct($p,$key,(int)$assignment['id'],['revision'=>$assignment['revision'],'price'=>$price,'availability'=>$product['available']?'available':'out_of_stock'],$actor);
             ayooSoMasterChanged($p,$pid);
         }
-        $p->prepare("UPDATE ayoo_pp_accounts SET status='verified' WHERE id=?")->execute([$id]);
-        $p->prepare('UPDATE ayoo_pp_catalog_links SET synced_at=CURRENT_TIMESTAMP WHERE partner_id=?')->execute([$id]);
-        ayooBrandAudit($p,$actor,'pabili_partner.catalog_imported',$key,['partner_id'=>$id,'products'=>count($products),'ordering_enabled_by_import'=>false,'personal_payments_enabled'=>false]);
-        return $key;
-    });
 }
 
-/** Apply reviewed seller drafts only to their own linked Smart Pabili branch. */
-function ppApplySellerSettings(PDO $p,array $admin,int $id,int $revision):void{
-    if(!adminHasPermission('vendors.manage',$admin))throw new RuntimeException('Store management permission required.');
-    ayooSoAtomic($p,function()use($p,$admin,$id,$revision){
-        ppLockAccount($p,$id);$draft=ppSettings($p,$id,true);$link=ppCatalogLink($p,$id);
-        if(!$draft||!$link||(int)$draft['revision']!==$revision)throw new RuntimeException('Settings changed. Reload and review again.');
-        $q=$p->prepare("SELECT a.status FROM ayoo_pp_accounts a WHERE a.id=?");$q->execute([$id]);if($q->fetchColumn()!=='verified')throw new RuntimeException('Review the store first.');
-        $key=$link['branch_key'];$brand=$link['brand_slug'];$actor=(int)$admin['id'];
-        $q=$p->prepare("SELECT b.pin_verified,c.address_text,c.city,c.province,c.latitude,c.longitude FROM ayoo_so_branches b JOIN ayoo_food_branch_candidates c ON c.branch_key COLLATE utf8mb4_bin=b.branch_key COLLATE utf8mb4_bin WHERE b.branch_key=? AND b.brand_slug=? AND b.model='smart_pabili' FOR UPDATE");$q->execute([$key,$brand]);$branch=$q->fetch(PDO::FETCH_ASSOC);
-        if(!$branch)throw new RuntimeException('Linked Smart Pabili branch unavailable.');
-        if($draft['pickup_address']!==null){
-            $parts=ppLocationParts($p,$id);
-            if(!empty($parts['pending_city'])&&($branch['city']!==$parts['pending_city']||$branch['province']!==$parts['pending_province']))throw new RuntimeException('Match the requested city and province in Store Organizer first.');
-            if(!(int)$branch['pin_verified']||$branch['address_text']!==$draft['pickup_address']||abs((float)$branch['latitude']-(float)$draft['pickup_latitude'])>0.0000001||abs((float)$branch['longitude']-(float)$draft['pickup_longitude'])>0.0000001)throw new RuntimeException('Verify and update the requested pickup in Store Organizer first, then apply these settings.');
-            $p->prepare('UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=? WHERE id=?')->execute([$draft['pickup_address'],$draft['pickup_latitude'],$draft['pickup_longitude'],$id]);
-            if(ppLocationPartsReady($p))ppSaveLocationParts($p,$id,(string)$branch['city'],(string)$branch['province']);
-        }
+/** Publish saved hours and images without any second approval. Caller owns transaction. */
+function ppPublishStorePresentation(PDO $p,int $id,string $key,int $actor):void{
+    if(!$p->inTransaction()||$key!=='pp-'.$id.'-pickup')throw new LogicException('Seller presentation scope required.');
+    $draft=ppSettings($p,$id,true);if(!$draft)return;
         if($draft['hours_json']){
             $hours=json_decode($draft['hours_json'],true,512,JSON_THROW_ON_ERROR);ayooBrandSaveWeek($p,$key,$hours,$actor);
         }
@@ -126,7 +147,28 @@ function ppApplySellerSettings(PDO $p,array $admin,int $id,int $revision):void{
             }
             $p->prepare("INSERT INTO ayoo_pabili_branch_media(branch_key,$field,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE $field=VALUES($field),updated_by=VALUES(updated_by)")->execute([$key,$relative,$actor]);
         }
-        $p->prepare('UPDATE ayoo_pp_settings SET hours_json=NULL,banner_webp=NULL,poster_webp=NULL,pickup_address=NULL,pickup_latitude=NULL,pickup_longitude=NULL,revision=revision+1 WHERE partner_id=?')->execute([$id]);
-        ayooBrandAudit($p,$actor,'pabili_partner.settings_reviewed',$key,['partner_id'=>$id,'ordering_changed'=>false,'payment_authorized'=>false]);
-    });
+
+    $p->prepare('UPDATE ayoo_pp_settings SET hours_json=NULL,banner_webp=NULL,poster_webp=NULL,revision=revision+1 WHERE partner_id=?')->execute([$id]);
+    ayooBrandAudit($p,$actor,'pabili_partner.presentation_published',$key,['partner_id'=>$id,'payment_authorized'=>false]);
+}
+/** Seller writes use the internal catalog service principal, not an impersonated admin.
+ * Never enables, reactivates, or changes payment authorization for a store.
+ */
+function ppSellerLiveContext(PDO $p,int $id):?array{
+    if(!$p->inTransaction())throw new LogicException('Seller write transaction required.');
+    $q=$p->prepare("SELECT status FROM ayoo_pp_accounts WHERE id=? FOR UPDATE");$q->execute([$id]);if($q->fetchColumn()!=='verified')return null;
+    $link=ppCatalogLink($p,$id);if(!$link)return null;
+    if($link['brand_slug']!=='pp-'.$id||$link['branch_key']!==$link['brand_slug'].'-pickup')throw new RuntimeException('Store catalog link requires repair.');
+    $q=$p->prepare("SELECT b.status,b.model,v.user_id FROM ayoo_so_branches b LEFT JOIN vendors v ON v.id=b.vendor_id WHERE b.branch_key=? AND b.brand_slug=? FOR UPDATE");$q->execute([$link['branch_key'],$link['brand_slug']]);$branch=$q->fetch(PDO::FETCH_ASSOC);
+    if(!$branch||$branch['model']!=='smart_pabili')throw new RuntimeException('Store catalog link requires repair.');
+    if($branch['status']!=='active'||!(int)$branch['user_id'])return null;
+    return $link+['actor'=>(int)$branch['user_id']];
+}
+function ppSellerPublish(PDO $p,int $id,?int $productId=null):bool{
+    $scope=ppSellerLiveContext($p,$id);if(!$scope)return false;
+    if($productId!==null)ppBridgeSyncProducts($p,$id,$scope['brand_slug'],$scope['branch_key'],$scope['actor'],$productId);
+    else ppPublishStorePresentation($p,$id,$scope['branch_key'],$scope['actor']);
+    if($productId!==null)$p->prepare('UPDATE ayoo_pp_catalog_links SET synced_at=CURRENT_TIMESTAMP WHERE partner_id=?')->execute([$id]);
+    ayooBrandAudit($p,$scope['actor'],'pabili_partner.self_service_published',$scope['branch_key'],['partner_id'=>$id,'product_id'=>$productId,'payment_authorized'=>false]);
+    return true;
 }
