@@ -89,3 +89,39 @@ function ppBridgeImport(PDO $p,array $admin,int $id,array $in):string{
         return $key;
     });
 }
+
+/** Apply reviewed seller drafts only to their own linked Smart Pabili branch. */
+function ppApplySellerSettings(PDO $p,array $admin,int $id,int $revision):void{
+    if(!adminHasPermission('vendors.manage',$admin))throw new RuntimeException('Store management permission required.');
+    ayooSoAtomic($p,function()use($p,$admin,$id,$revision){
+        ppLockAccount($p,$id);$draft=ppSettings($p,$id,true);$link=ppCatalogLink($p,$id);
+        if(!$draft||!$link||(int)$draft['revision']!==$revision)throw new RuntimeException('Settings changed. Reload and review again.');
+        $q=$p->prepare("SELECT a.status FROM ayoo_pp_accounts a WHERE a.id=?");$q->execute([$id]);if($q->fetchColumn()!=='verified')throw new RuntimeException('Review the store first.');
+        $key=$link['branch_key'];$brand=$link['brand_slug'];$actor=(int)$admin['id'];
+        $q=$p->prepare("SELECT b.pin_verified,c.address_text,c.latitude,c.longitude FROM ayoo_so_branches b JOIN ayoo_food_branch_candidates c ON c.branch_key COLLATE utf8mb4_bin=b.branch_key COLLATE utf8mb4_bin WHERE b.branch_key=? AND b.brand_slug=? AND b.model='smart_pabili' FOR UPDATE");$q->execute([$key,$brand]);$branch=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$branch)throw new RuntimeException('Linked Smart Pabili branch unavailable.');
+        if($draft['pickup_address']!==null){
+            if(!(int)$branch['pin_verified']||$branch['address_text']!==$draft['pickup_address']||abs((float)$branch['latitude']-(float)$draft['pickup_latitude'])>0.0000001||abs((float)$branch['longitude']-(float)$draft['pickup_longitude'])>0.0000001)throw new RuntimeException('Verify and update the requested pickup in Store Organizer first, then apply these settings.');
+            $p->prepare('UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=? WHERE id=?')->execute([$draft['pickup_address'],$draft['pickup_latitude'],$draft['pickup_longitude'],$id]);
+        }
+        if($draft['hours_json']){
+            $hours=json_decode($draft['hours_json'],true,512,JSON_THROW_ON_ERROR);ayooBrandSaveWeek($p,$key,$hours,$actor);
+        }
+        foreach(['banner'=>'banner_path','poster'=>'poster_path'] as $kind=>$field){
+            $bytes=ppDraftImage($draft,$kind);if(!$bytes)continue;
+            if(!ayooPcMediaReady($p))throw new RuntimeException('Complete Organizer branding setup.');
+            $info=@getimagesizefromstring($bytes);[$w,$h]=$kind==='banner'?[1080,360]:[960,540];
+            if(!$info||$info[2]!==IMAGETYPE_WEBP||$info[0]!==$w||$info[1]!==$h)throw new RuntimeException('Invalid optimized banner. Ask partner to upload again.');
+            $dir=dirname(__DIR__).'/uploads/brand_shared';if(!is_dir($dir)&&!mkdir($dir,0755,true))throw new RuntimeException('Image storage unavailable.');
+            $relative='uploads/brand_shared/pp-banner-'.hash('sha256',$bytes).'.webp';$absolute=dirname(__DIR__).'/'.$relative;
+            if(is_link($dir)||is_link($absolute))throw new RuntimeException('Unsafe image path.');
+            if(!is_file($absolute)){
+                $tmp=tempnam($dir,'pp-');if($tmp===false)throw new RuntimeException('Unable to stage image.');
+                if(file_put_contents($tmp,$bytes,LOCK_EX)!==strlen($bytes)||!chmod($tmp,0644)||!rename($tmp,$absolute)){@unlink($tmp);throw new RuntimeException('Unable to publish image.');}
+            }
+            $p->prepare("INSERT INTO ayoo_pabili_branch_media(branch_key,$field,updated_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE $field=VALUES($field),updated_by=VALUES(updated_by)")->execute([$key,$relative,$actor]);
+        }
+        $p->prepare('UPDATE ayoo_pp_settings SET hours_json=NULL,banner_webp=NULL,poster_webp=NULL,pickup_address=NULL,pickup_latitude=NULL,pickup_longitude=NULL,revision=revision+1 WHERE partner_id=?')->execute([$id]);
+        ayooBrandAudit($p,$actor,'pabili_partner.settings_reviewed',$key,['partner_id'=>$id,'ordering_changed'=>false,'payment_authorized'=>false]);
+    });
+}

@@ -2,11 +2,16 @@
 declare(strict_types=1);
 require_once __DIR__.'/_core.php';
 require_once __DIR__.'/_payment.php';
+require_once __DIR__.'/_settings.php';
 ppSession();header('Cache-Control: no-store');header('X-Content-Type-Options: nosniff');header('X-Frame-Options: DENY');header('Referrer-Policy: strict-origin-when-cross-origin');
 $error='';$mode=($_GET['view']??'')==='login'?'login':'register';
 try{$p=ppDb();if(!ppReady($p)||!ppPaymentReady($p)||!ppCatalogLinkReady($p))throw new RuntimeException('Partner portal setup is not yet available.');}
 catch(Throwable $e){http_response_code(503);exit('AYOO Pabili Partner portal setup is not yet available.');}
-$account=ppAccount($p);
+$account=ppAccount($p);$tab=($_GET['tab']??'')==='settings'?'settings':'products';$settingsReady=ppSettingsReady($p);$draft=$account?ppSettings($p,(int)$account['id']):null;
+if(isset($_GET['draft_image'])){
+    $bytes=$account&&$draft?ppDraftImage($draft,(string)$_GET['draft_image']):null;
+    if(!$bytes){http_response_code(404);exit;}header('Content-Type: image/webp');echo $bytes;exit;
+}
 if($_SERVER['REQUEST_METHOD']==='POST'){
     try{
         ppCheckCsrf();$action=$_POST['action']??'';
@@ -48,14 +53,38 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $p->commit();ppRedirect();
         }
         if($action==='location'){
-            $p->beginTransaction();ppLockAccount($p,$id);if(ppCatalogLink($p,$id))throw new RuntimeException('Your pickup is linked to Store Organizer. Contact AYOO to review location changes.');
-            [$lat,$lng]=ppPoint();$p->prepare("UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=?,status='pending' WHERE id=?")->execute([ppText('address',600),$lat,$lng,$id]);$p->commit();ppRedirect();
+            $tab='settings';[$lat,$lng]=ppPoint();$address=ppText('address',600);
+            $p->beginTransaction();ppLockAccount($p,$id);
+            if(ppCatalogLink($p,$id)){
+                ppDraftInit($p,$id);$p->prepare('UPDATE ayoo_pp_settings SET pickup_address=?,pickup_latitude=?,pickup_longitude=?,revision=revision+1 WHERE partner_id=?')->execute([$address,$lat,$lng,$id]);
+            }else $p->prepare("UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=?,status='pending' WHERE id=?")->execute([$address,$lat,$lng,$id]);
+            $p->commit();header('Location: ?tab=settings&saved=1');exit;
+        }
+        if(in_array($action,['settings_hours','settings_banner','settings_payment'],true)){
+            $tab='settings';ppThrottle($p,'settings-'.$id,40);
+            $p->beginTransaction();ppLockAccount($p,$id);
+            if($action==='settings_payment')ppSaveReceivingAccount($p,$id,$_POST);
+            else{
+                ppDraftInit($p,$id);
+                if($action==='settings_hours'){
+                    $hours=$_POST['hours']??null;if(!is_array($hours))throw new RuntimeException('Complete all seven days.');
+                    $p->prepare('UPDATE ayoo_pp_settings SET hours_json=?,revision=revision+1 WHERE partner_id=?')->execute([json_encode(ppDraftHours($hours),JSON_THROW_ON_ERROR),$id]);
+                }else{
+                    $kind=(string)($_POST['kind']??'');$bytes=ppDraftBanner($kind);$field=$kind==='banner'?'banner_webp':'poster_webp';
+                    $p->prepare("UPDATE ayoo_pp_settings SET $field=?,revision=revision+1 WHERE partner_id=?")->execute([$bytes,$id]);
+                }
+            }
+            $p->commit();header('Location: ?tab=settings&saved=1');exit;
         }
         throw new RuntimeException('Unsupported action.');
     }catch(Throwable $e){if($p->inTransaction())$p->rollBack();$error=$e instanceof PDOException?'Unable to save. Check for duplicate email or category.':($e instanceof RuntimeException?$e->getMessage():'Unable to complete request.');}
 }
-$cats=$products=[];$edit=null;
+$cats=$products=[];$edit=null;$receiving=[];$hours=[];$linked=null;
 if($account){
+    $linked=ppCatalogLink($p,(int)$account['id']);
+    $q=$p->prepare('SELECT account_type,provider,holder_name,mobile_number,status FROM ayoo_pp_payment_accounts WHERE partner_id=?');$q->execute([$account['id']]);$receiving=$q->fetch(PDO::FETCH_ASSOC)?:[];
+    if($draft&&$draft['hours_json'])$hours=json_decode($draft['hours_json'],true)?:[];
+    elseif($linked){try{$q=$p->prepare('SELECT weekday,opens_at,closes_at,is_closed,is_24_hours FROM ayoo_brand_branch_hours WHERE branch_key=?');$q->execute([$linked['branch_key']]);foreach($q->fetchAll(PDO::FETCH_ASSOC) as $h)$hours[(int)$h['weekday']]=$h['is_closed']?['closed'=>1]:($h['is_24_hours']?['all_day'=>1]:['open'=>substr((string)$h['opens_at'],0,5),'close'=>substr((string)$h['closes_at'],0,5)]);}catch(PDOException $e){}}
     $q=$p->prepare('SELECT * FROM ayoo_pp_categories WHERE partner_id=? ORDER BY name');$q->execute([$account['id']]);$cats=$q->fetchAll(PDO::FETCH_ASSOC);
     $q=$p->prepare('SELECT p.*,c.name category_name FROM ayoo_pp_products p JOIN ayoo_pp_categories c ON c.id=p.category_id AND c.partner_id=p.partner_id WHERE p.partner_id=? ORDER BY p.id DESC');$q->execute([$account['id']]);$products=$q->fetchAll(PDO::FETCH_ASSOC);
     foreach($products as $product)if((int)$product['id']===(int)($_GET['edit']??0))$edit=$product;
@@ -66,7 +95,7 @@ function ppLocation(?array $account):void{
     ppField('address','Business complete address (pickup location)','text',$account['address']??'');
     echo '<label>Pin your exact store entrance</label><div id="pp-map"></div><button type="button" class="secondary" id="pp-gps">Use current location</button><p id="pp-point" role="status">Tap the map or drag the pin to confirm pickup location.</p><input type="hidden" name="latitude" id="pp-lat" value="'.ppEsc($account['latitude']??'').'"><input type="hidden" name="longitude" id="pp-lng" value="'.ppEsc($account['longitude']??'').'">';
 }
-?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Pabili Partner</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.css"><link rel="stylesheet" href="portal.css?v=1"></head><body>
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Pabili Partner</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.css"><link rel="stylesheet" href="portal.css?v=2"></head><body>
 <header><a href="/"><img src="/admin/assets/ayoo-logo-full.webp" alt="AYOO"></a><b>Pabili Partner</b><?php if($account):?><form method="post"><?php ppHidden('logout')?><button class="secondary">Log out</button></form><?php else:?><a href="?view=login">Partner login</a><?php endif;?></header>
 <main><?php if($error):?><p class="error" role="alert"><?=ppEsc($error)?></p><?php endif;?>
 <?php if(!$account&&$mode==='register'):?>
@@ -78,11 +107,19 @@ function ppLocation(?array $account):void{
 <?php elseif(!$account):?><section class="panel"><h1>Partner login</h1><form method="post"><?php ppHidden('login');ppField('email','Business email','email');ppField('password','Password','password');?><button>Log in</button><a href="./">Become a Pabili Partner</a></form></section>
 <?php else:?>
 <section class="panel"><img class="logo" src="media.php?id=<?=ppEsc($account['logo_token'])?>" alt=""><h1><?=ppEsc($account['business_name'])?></h1><p>Partner status: <strong><?=ppEsc(ucfirst($account['status']))?></strong>. Your catalog is saved for AYOO review. AYOO imports reviewed updates into Store Organizer and activates the branch separately.</p><div class="stats"><b><?=count($cats)?> categories</b><b><?=count($products)?> products</b></div></section>
-<div class="columns"><section class="panel"><h2>Product categories</h2><form method="post"><?php ppHidden('category');ppField('category_name','Category name');?><button>Add category</button></form><ul><?php foreach($cats as $c):?><li><?=ppEsc($c['name'])?></li><?php endforeach;?></ul></section>
+<nav class="pp-tabs" aria-label="Partner dashboard"><a class="<?=$tab==='products'?'active':''?>" href="./">Products</a><a class="<?=$tab==='settings'?'active':''?>" href="?tab=settings">Settings</a></nav>
+<?php if($tab==='products'):?><div class="columns"><section class="panel"><h2>Product categories</h2><form method="post"><?php ppHidden('category');ppField('category_name','Category name');?><button>Add category</button></form><ul><?php foreach($cats as $c):?><li><?=ppEsc($c['name'])?></li><?php endforeach;?></ul></section>
 <section class="panel"><h2><?=$edit?'Edit product':'Add product'?></h2><?php if(!$cats):?><p>Add a category first.</p><?php else:?><form method="post" enctype="multipart/form-data"><?php ppHidden($edit?'edit_product':'product');?><?php if($edit):?><input type="hidden" name="product_id" value="<?=(int)$edit['id']?>"><?php endif;?>
 <label>Product category<select name="category_id" required><?php foreach($cats as $c):?><option value="<?=(int)$c['id']?>" <?=($edit&&(int)$edit['category_id']===(int)$c['id'])?'selected':''?>><?=ppEsc($c['name'])?></option><?php endforeach;?></select></label>
 <?php ppField('product_name','Product name','text',$edit['name']??'');?><label>Product details<textarea name="description" required maxlength="3000"><?=ppEsc($edit['description']??'')?></textarea></label>
 <?php ppField('price','Price (PHP)','text',$edit['price']??'');?><label>Product photo (automatically cropped to 800 × 800)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" <?=$edit?'':'required'?>></label><label class="check"><input type="checkbox" name="available" <?=!$edit||$edit['available']?'checked':''?>> Available</label><button>Save product</button><?php if($edit):?><a href="./">Cancel edit</a><?php endif;?></form><?php endif;?></section></div>
 <section class="panel"><h2>My products</h2><div class="products"><?php foreach($products as $product):?><article><img src="media.php?id=<?=ppEsc($product['photo_token'])?>" alt="" loading="lazy"><h3><?=ppEsc($product['name'])?></h3><p><?=ppEsc($product['category_name'])?> · ₱<?=ppEsc($product['price'])?></p><p><?=$product['available']?'Available':'Unavailable'?></p><a href="?edit=<?=(int)$product['id']?>">Edit product</a></article><?php endforeach;?></div></section>
-<section class="panel"><h2>Store pickup location</h2><form method="post"><?php ppHidden('location');ppLocation($account);?><p>Changing your pickup address requires another review.</p><button>Save location</button></form></section>
+<?php else:?>
+<?php if(isset($_GET['saved'])):?><p class="pp-success" role="status">Saved. Changes requiring review are not yet published.</p><?php endif;?>
+<?php if(!$settingsReady):?><p class="error">Banner and schedule setup is not yet installed. Contact AYOO.</p><?php endif;?>
+<section class="panel"><h2>Store pickup location</h2><?php $pickup=$account;if($draft&&$draft['pickup_address']!==null){$pickup['address']=$draft['pickup_address'];$pickup['latitude']=$draft['pickup_latitude'];$pickup['longitude']=$draft['pickup_longitude'];?><p class="pp-pending">Pickup change submitted for AYOO review. The live pickup location is unchanged.</p><?php endif;?><form method="post"><?php ppHidden('location');ppLocation($pickup);?><p>Changing your pickup address requires review. Linked stores keep their current live pickup until AYOO reconciles the new location.</p><button>Save location</button></form></section>
+<section class="panel"><h2>Operating hours</h2><p>Monday to Sunday · Philippine time. Overnight closing times are supported.</p><?php if($draft&&$draft['hours_json']):?><p class="pp-pending">Schedule awaiting AYOO review.</p><?php endif;?><?php if($settingsReady):?><form method="post"><?php ppHidden('settings_hours');?><div class="pp-hours"><table><thead><tr><th>Day</th><th>Schedule</th><th>Opening</th><th>Closing</th></tr></thead><tbody><?php foreach(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] as $n=>$day):$d=$n+1;$h=$hours[$d]??['closed'=>1];$mode=isset($h['closed'])?'closed':(isset($h['all_day'])?'all_day':'hours');?><tr><td><?=ppEsc($day)?></td><td><select aria-label="<?=ppEsc($day)?> schedule" name="hours[<?=$d?>][mode]"><?php foreach(['closed'=>'Closed','hours'=>'Open / close','all_day'=>'24 hours'] as $k=>$v):?><option value="<?=$k?>" <?=$mode===$k?'selected':''?>><?=$v?></option><?php endforeach;?></select></td><td><input aria-label="<?=ppEsc($day)?> opening" type="time" name="hours[<?=$d?>][open]" value="<?=ppEsc($h['open']??'')?>"></td><td><input aria-label="<?=ppEsc($day)?> closing" type="time" name="hours[<?=$d?>][close]" value="<?=ppEsc($h['close']??'')?>"></td></tr><?php endforeach;?></tbody></table></div><button>Submit operating hours</button></form><?php endif;?></section>
+<section class="panel"><h2>Customer app banners</h2><p>Photos are automatically center-cropped and optimized. AYOO reviews them before they are published.</p><?php if($settingsReady):foreach(['banner'=>['Standard banner','3:1 crop · saved as optimized 1080 × 360 WebP.'],'poster'=>['Front poster','16:9 crop · saved as optimized 960 × 540 WebP.']] as $kind=>[$label,$desc]):?><form method="post" enctype="multipart/form-data" class="pp-banner-form"><?php ppHidden('settings_banner');?><input type="hidden" name="kind" value="<?=$kind?>"><h3><?=ppEsc($label)?></h3><p><?=ppEsc($desc)?></p><?php if($draft&&ppDraftImage($draft,$kind)):?><img class="pp-banner" src="?draft_image=<?=$kind?>" alt="<?=ppEsc($label)?>"><p class="pp-pending">Awaiting AYOO review</p><?php elseif($linked):?><p>Upload a replacement for your current approved image.</p><?php endif;?><label>Upload image<input type="file" name="image" accept="image/jpeg,image/png,image/webp" required></label><button>Submit <?=ppEsc($label)?></button></form><?php endforeach;endif;?></section>
+<section class="panel"><h2>Receiving payment account</h2><p>Only an independently verified receiving account for this exact store may be used for personal GCash payments. Changing the number requires new verification. Personal QR payments are not enabled yet.</p><p>Current status: <b><?=ppEsc($receiving['status']??'Not set')?></b></p><form method="post"><?php ppHidden('settings_payment');?><fieldset class="payment-fields"><legend>Payment account</legend><label>Account type<select name="payment_type" id="pp-pay-type" required><option value="merchant" <?=($receiving['account_type']??'')!=='personal'?'selected':''?>>Business / Merchant or Cash</option><option value="personal" <?=($receiving['account_type']??'')==='personal'?'selected':''?>>Personal GCash</option></select></label><label>Provider<select name="payment_provider" id="pp-pay-provider" required><?php foreach(['gcash'=>'GCash','maya'=>'Maya Business','qrph'=>'QR Ph Merchant','cash'=>'Cash only'] as $k=>$v):?><option value="<?=$k?>" <?=($receiving['provider']??'gcash')===$k?'selected':''?>><?=$v?></option><?php endforeach;?></select></label><p id="pp-pay-merchant">Merchant QR follows existing merchant payment checks.</p><div id="pp-pay-personal"><?php ppField('payment_holder','GCash registered full name','text',$receiving['holder_name']??'');ppField('payment_mobile','GCash personal account mobile number','tel',$receiving['mobile_number']??'');?></div></fieldset><?php ppField('current_password','Confirm current password','password');?><button>Save receiving account for review</button></form></section>
+<?php endif;?>
 <?php endif;?></main><script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js"></script><script src="portal.js?v=3"></script></body></html>
