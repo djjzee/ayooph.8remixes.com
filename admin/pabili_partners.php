@@ -1,0 +1,29 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/_admin.php';
+require_once __DIR__.'/_private_contacts.php';
+require_once dirname(__DIR__).'/pabili/partner/_core.php';
+require_once dirname(__DIR__).'/pabili/partner/_payment.php';
+require_once __DIR__.'/_pabili_partner_catalog_bridge.php';
+$admin=requireAdminPermission('vendors.manage');$p=adminDb();$ready=ppReady($p);
+header('Cache-Control: no-store');
+$showContacts=adminHasPermission('contacts.private.view',$admin);
+if($showContacts)adminContactAccess($p,$admin,'pabili_partners.php');
+$id=(int)($_GET['id']??0);$accounts=[];$products=[];$payments=[];$links=[];$types=[];$error='';
+$bridgeReady=$ready&&ppBridgeReady($p);
+$canImport=$bridgeReady&&adminHasPermission('products.manage',$admin);
+if($canImport&&($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
+    verifyCsrf();$id=(int)($_POST['partner_id']??0);
+    try{ppBridgeImport($p,$admin,$id,$_POST);header('Location: pabili_partners.php?id='.$id.'&imported=1');exit;}
+    catch(Throwable $e){$error=$e instanceof PDOException?'Catalog import failed. Verify the database schema and retry.':$e->getMessage();}
+}
+if($bridgeReady){
+    foreach($p->query('SELECT * FROM ayoo_pp_catalog_links')->fetchAll(PDO::FETCH_ASSOC) as $link)$links[(int)$link['partner_id']]=$link;
+    $types=$p->query("SELECT id,name FROM ayoo_so_store_types WHERE active=1 AND service_kind IN ('food','mart') ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
+}
+if($ready&&ppPaymentReady($p)){foreach($p->query('SELECT partner_id,account_type,provider,status FROM ayoo_pp_payment_accounts')->fetchAll(PDO::FETCH_ASSOC) as $payment)$payments[(int)$payment['partner_id']]=$payment;}
+if($ready){
+ $accounts=$p->query('SELECT id,business_name,address,owner_name,phone,email,facebook_url,latitude,longitude,status,logo_token FROM ayoo_pp_accounts ORDER BY id DESC')->fetchAll(PDO::FETCH_ASSOC);
+ if($id){$q=$p->prepare('SELECT p.name,p.description,p.price,p.available,p.photo_token,c.name category_name FROM ayoo_pp_products p JOIN ayoo_pp_categories c ON c.id=p.category_id AND c.partner_id=p.partner_id WHERE p.partner_id=? ORDER BY p.id DESC');$q->execute([$id]);$products=$q->fetchAll(PDO::FETCH_ASSOC);}
+}
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pabili Partners · AYOO Admin</title><link rel="stylesheet" href="/pabili/partner/portal.css"></head><body><header><a href="command_center.php?view=map">← Command Center</a><b>Pabili Partners</b></header><main><h1>Registered Pabili Partners</h1><?php if($error):?><p class="error"><?=ppEsc($error)?></p><?php endif;?><?php if(isset($_GET['imported'])):?><p>Catalog imported into Store Organizer. Review opening hours, pickup and ordering setup before activation.</p><?php endif;?><p>Review seller information and exact pickup locations. This portal does not publish products or authorize payments.</p><?php if(!$ready):?><p>Apply the Pabili Partner database migration first.</p><?php endif;?><?php foreach($accounts as $a):?><section class="panel"><img class="logo" src="/pabili/partner/media.php?id=<?=ppEsc($a['logo_token'])?>" alt=""><h2><?=ppEsc($a['business_name'])?></h2><p><?=ppEsc($a['status'])?> · <?=ppEsc($a['address'])?></p><p>Pickup: <?=ppEsc($a['latitude'])?>, <?=ppEsc($a['longitude'])?></p><?php if($showContacts):?><p>Owner: <?=ppEsc($a['owner_name'])?> · <?=ppEsc($a['phone'])?> · <?=ppEsc($a['email'])?></p><?php else:?><p>Private contact access required to view owner details.</p><?php endif;?><?php if($a['facebook_url']):?><p>Facebook: <?=ppEsc($a['facebook_url'])?></p><?php endif;?><?php $payment=$payments[(int)$a['id']]??null;if($payment):?><p>Payment: <?=ppEsc($payment['provider'])?> · <?=ppEsc($payment['account_type'])?> · <?=ppEsc($payment['status'])?></p><?php if($payment['account_type']==='personal'&&$showContacts):?><a href="pabili_partner_payment_review.php?id=<?=(int)$a['id']?>">Review private receiving account</a><br><?php endif;endif;?><a href="?id=<?=(int)$a['id']?>">View catalog</a><?php $link=$links[(int)$a['id']]??null;if($link):?><p>Last import: <?=ppEsc($link['synced_at'])?></p><a href="store_organizer.php?brand=<?=rawurlencode($link['brand_slug'])?>&amp;tab=branches&amp;branch=<?=rawurlencode($link['branch_key'])?>">Open linked Store Organizer branch</a><?php endif;?><?php if($canImport&&$id===(int)$a['id']&&$a['status']!=='suspended'):?><form method="post"><input type="hidden" name="csrf" value="<?=ppEsc(csrfToken())?>"><input type="hidden" name="partner_id" value="<?=(int)$a['id']?>"><?php if(!$link):?><label>Store type<select name="type_id" required><?php foreach($types as $type):?><option value="<?=(int)$type['id']?>"><?=ppEsc($type['name'])?></option><?php endforeach;?></select></label><label>City / municipality<input name="city" required maxlength="120"></label><label>Province / region<input name="province" required maxlength="120"></label><?php endif;?><label class="check"><input type="checkbox" name="confirm_review" required> I reviewed the business identity, pickup pin, product details, photos and prices.</label><button>Import reviewed catalog to Store Organizer</button><p>Does not enable customer orders or payments. For updates, the linked branch must be inactive with no active orders.</p></form><?php endif;?><?php if($id===(int)$a['id']):?><div class="products"><?php foreach($products as $product):?><article><img src="/pabili/partner/media.php?id=<?=ppEsc($product['photo_token'])?>" alt=""><h3><?=ppEsc($product['name'])?></h3><p><?=ppEsc($product['category_name'])?> · ₱<?=ppEsc($product['price'])?></p><p><?=ppEsc($product['description'])?></p><p><?=$product['available']?'Available':'Unavailable'?></p></article><?php endforeach;?></div><?php endif;?></section><?php endforeach;?></main></body></html>

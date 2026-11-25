@@ -1,0 +1,91 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/_stage2.php';
+require_once __DIR__.'/_store_organizer_actions.php';
+require_once dirname(__DIR__).'/pabili/partner/_core.php';
+
+/** Private seller submissions become a reviewed Organizer catalog. Never activates orders or payments. */
+function ppBridgeReady(PDO $p):bool{
+    try{$p->query('SELECT partner_id FROM ayoo_pp_catalog_links LIMIT 0');return ayooSoReady($p)&&ayooPcReady($p);}
+    catch(PDOException $e){return false;}
+}
+function ppBridgePhoto(PDO $p,string $token,array &$created):string{
+    $q=$p->prepare('SELECT image_data FROM ayoo_pp_media WHERE token=?');$q->execute([$token]);$bytes=$q->fetchColumn();
+    if(!is_string($bytes)||$bytes==='')throw new RuntimeException('Seller photo is missing.');
+    $webp=ayooWebpBytes($bytes,800,82,'Partner photo');
+    $relative='uploads/brand_shared/pp-'.hash('sha256',$webp).'.webp';
+    $root=dirname(__DIR__);$dir=$root.'/uploads/brand_shared';
+    if(!is_dir($dir)&&!mkdir($dir,0755,true))throw new RuntimeException('Photo directory unavailable.');
+    if(is_link($dir)||is_link($root.'/'.$relative))throw new RuntimeException('Unsafe photo path.');
+    // Content-addressed public copies are immutable. Never delete a shared or previously published image.
+    if(!is_file($root.'/'.$relative)){
+        $tmp=tempnam($dir,'pp-');if($tmp===false)throw new RuntimeException('Cannot stage photo.');
+        if(file_put_contents($tmp,$webp,LOCK_EX)!==strlen($webp)||!chmod($tmp,0644)||!rename($tmp,$root.'/'.$relative)){@unlink($tmp);throw new RuntimeException('Cannot publish photo.');}
+    }
+    return $relative;
+}
+function ppBridgeImport(PDO $p,array $admin,int $id,array $in):string{
+    if(!adminHasPermission('vendors.manage',$admin)||!adminHasPermission('products.manage',$admin))throw new RuntimeException('Store and product management permissions required.');
+    if(!ppBridgeReady($p))throw new RuntimeException('Apply the partner bridge and Organizer migrations first.');
+    if(empty($in['confirm_review']))throw new RuntimeException('Confirm the store identity, pickup pin and submitted catalog.');
+    $actor=(int)$admin['id'];$created=[];
+    return ayooSoAtomic($p,function()use($p,$admin,$id,$in,$actor,&$created){
+        $q=$p->prepare("SELECT * FROM ayoo_pp_accounts WHERE id=? AND status<>'suspended' FOR UPDATE");$q->execute([$id]);$a=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$a||!ayooBrandPoint($a['latitude'],$a['longitude']))throw new RuntimeException('Partner or pickup pin is invalid.');
+        $q=$p->prepare('SELECT * FROM ayoo_pp_catalog_links WHERE partner_id=? FOR UPDATE');$q->execute([$id]);$link=$q->fetch(PDO::FETCH_ASSOC);
+        $brand='pp-'.$id;$key=$brand.'-pickup';
+        if($link){
+            $brand=$link['brand_slug'];$key=$link['branch_key'];
+            $branch=ayooSoWorkspaceBranch($p,$brand,$key);
+            if(!$branch||$branch['model']!=='smart_pabili')throw new RuntimeException('Linked Organizer branch is no longer Smart Pabili.');
+            if($branch['status']!=='inactive')throw new RuntimeException('For safety, set the linked branch inactive in Store Organizer before importing updated products.');
+            if($branch['vendor_id']){$q=$p->prepare("SELECT id FROM orders WHERE vendor_id=? AND status NOT IN ('delivered','cancelled','rejected') LIMIT 1 FOR UPDATE");$q->execute([$branch['vendor_id']]);if($q->fetchColumn())throw new RuntimeException('Finish active orders before importing catalog changes.');}
+            // Pickup changes are managed in Organizer after initial link.
+            if($a['address']!==$branch['address_text']||(float)$a['latitude']!==(float)$branch['latitude']||(float)$a['longitude']!==(float)$branch['longitude'])throw new RuntimeException('Pickup address differs; reconcile it in Store Organizer before importing.');
+        }else{
+            $type=(int)($in['type_id']??0);$city=ayooSoText($in,'city',120,true);$province=ayooSoText($in,'province',120,true);
+            $q=$p->prepare("SELECT id FROM ayoo_so_store_types WHERE id=? AND active=1 AND service_kind IN ('food','mart')");$q->execute([$type]);if(!$q->fetchColumn())throw new RuntimeException('Choose an active Food or Mart store type.');
+            $q=$p->prepare('SELECT slug FROM ayoo_food_brands WHERE slug=? OR display_name=? FOR UPDATE');$q->execute([$brand,mb_substr($a['business_name'],0,160)]);if($q->fetchColumn())throw new RuntimeException('A matching brand exists; review it manually to prevent duplicate stores.');
+            $logo=ppBridgePhoto($p,$a['logo_token'],$created);
+            $p->prepare("INSERT INTO ayoo_food_brands(slug,display_name,primary_cuisine,logo_path) VALUES(?,?,'',?)")->execute([$brand,mb_substr($a['business_name'],0,160),$logo]);
+            $p->prepare("INSERT INTO ayoo_so_brands(brand_slug,type_id,status) VALUES(?,?,'active')")->execute([$brand,$type]);
+            $p->prepare("INSERT INTO ayoo_food_branch_candidates(branch_key,brand_slug,branch_name,address_text,city,province,latitude,longitude,research_basis,location_status,review_status,allow_public_display) VALUES(?,?,?,?,?,?,?,?,'admin_store_organizer','needs_pin_verification','candidate',0)")->execute([$key,$brand,'Main Store',$a['address'],$city,$province,$a['latitude'],$a['longitude']]);
+            $p->prepare("INSERT INTO ayoo_so_branches(branch_key,brand_slug,model,status,coverage_km,pickup_eta_minutes,revision) VALUES(?,?,'smart_pabili','inactive',7,20,?)")->execute([$key,$brand,ayooSoRevision($p)]);
+            $p->prepare('INSERT INTO ayoo_brand_branch_reviews(branch_key) VALUES(?)')->execute([$key]);
+            $kind=ayooSoBrand($p,$brand)['service_kind'];
+            $p->prepare('INSERT INTO ayoo_pabili_catalog_stores(branch_key,category,listed,pickup_verified,checkout_enabled,updated_by) VALUES(?,?,0,0,0,?)')->execute([$key,$kind,$actor]);
+            for($day=1;$day<=7;$day++)$p->prepare("INSERT INTO ayoo_brand_branch_hours(branch_key,weekday,is_closed,is_24_hours,source_kind) VALUES(?,?,1,0,'admin')")->execute([$key,$day]);
+            $p->prepare('INSERT INTO ayoo_pp_catalog_links(partner_id,brand_slug,branch_key) VALUES(?,?,?)')->execute([$id,$brand,$key]);
+        }
+        $q=$p->prepare('SELECT p.*,c.name category_name FROM ayoo_pp_products p JOIN ayoo_pp_categories c ON c.id=p.category_id AND c.partner_id=p.partner_id WHERE p.partner_id=? ORDER BY p.id FOR UPDATE');$q->execute([$id]);$products=$q->fetchAll(PDO::FETCH_ASSOC);
+        if(!$products||count($products)>500)throw new RuntimeException('Import requires 1–500 reviewed products.');
+        foreach($products as $product){
+            $stable='partner-product-'.$product['id'];$price=(string)$product['price'];$minor=ayooCatalogMoneyMinor($price);
+            if($minor<1||$minor>10000000)throw new RuntimeException('A product price is outside Organizer limits.');
+            $q=$p->prepare('SELECT m.*,p.product_type,p.publication_status FROM ayoo_so_products m JOIN products p ON p.id=m.product_id WHERE m.brand_slug=? AND m.stable_key=? FOR UPDATE');$q->execute([$brand,$stable]);$master=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$master){
+                $mid=ayooSoMasterCreate($p,$brand,['stable_key'=>$stable,'name'=>$product['name'],'description'=>$product['description'],'category'=>$product['category_name'],'price'=>$price]);
+                $q=$p->prepare('SELECT product_id FROM ayoo_so_products WHERE id=?');$q->execute([$mid]);$pid=(int)$q->fetchColumn();
+            }else{
+                if($master['product_type']!=='simple'||$master['publication_status']==='archived'||$master['review_required'])throw new RuntimeException('An imported master requires manual review before resync.');
+                $mid=(int)$master['id'];$pid=(int)$master['product_id'];
+                $cid=ayooSoCategory($p,$brand,$product['category_name']);
+                $p->prepare('UPDATE ayoo_so_products SET category_id=?,price_known=1 WHERE id=?')->execute([$cid,$mid]);
+            }
+            $photo=ppBridgePhoto($p,$product['photo_token'],$created);
+            $p->prepare('UPDATE products SET name=?,description=?,category=?,price=?,base_price_minor=?,image_url=?,catalog_version=catalog_version+1 WHERE id=?')->execute([$product['name'],$product['description'],$product['category_name'],$price,$minor,$photo,$pid]);
+            ayooSoWorkspaceDefinitionReady($p,$brand,$mid,$actor);
+            $q=$p->prepare('SELECT id,revision FROM ayoo_so_assignments WHERE branch_key=? AND master_id=? FOR UPDATE');$q->execute([$key,$mid]);$assignment=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$assignment){
+                $p->prepare("INSERT INTO ayoo_so_assignments(branch_key,brand_slug,master_id,availability,price_known,revision) VALUES(?,?,?,'out_of_stock',0,?)")->execute([$key,$brand,$mid,ayooSoRevision($p)]);
+                $assignment=['id'=>(int)$p->lastInsertId()];$q->execute([$key,$mid]);$assignment=$q->fetch(PDO::FETCH_ASSOC);
+            }
+            ayooSoSaveBranchProduct($p,$key,(int)$assignment['id'],['revision'=>$assignment['revision'],'price'=>$price,'availability'=>$product['available']?'available':'out_of_stock'],$actor);
+            ayooSoMasterChanged($p,$pid);
+        }
+        $p->prepare("UPDATE ayoo_pp_accounts SET status='verified' WHERE id=?")->execute([$id]);
+        $p->prepare('UPDATE ayoo_pp_catalog_links SET synced_at=CURRENT_TIMESTAMP WHERE partner_id=?')->execute([$id]);
+        ayooBrandAudit($p,$actor,'pabili_partner.catalog_imported',$key,['partner_id'=>$id,'products'=>count($products),'ordering_enabled_by_import'=>false,'personal_payments_enabled'=>false]);
+        return $key;
+    });
+}

@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Code-only Pabili Partner deployment. Apply the three additive migrations separately.
+set -Eeuo pipefail
+umask 077
+ROOT="$(pwd -P)"
+LIVE="/home/vremetxe/ayooph.8remixes.com"
+BACKUPS="/home/vremetxe/ayoo-deploy-backups"
+[[ "$ROOT" != "$LIVE" && "$ROOT" != "$LIVE/"* && -d "$LIVE" && ! -L "$LIVE" ]] || { echo "ERROR: run from repository; unsafe live root"; exit 1; }
+command -v php >/dev/null
+command -v git >/dev/null
+php "$ROOT/tests/pabili_partner_payment_input_test.php"
+php "$ROOT/tests/pabili_partner_phase1_guard_test.php"
+declare -a FILES=(
+ "admin/_pabili_partner_catalog_bridge.php"
+ "admin/pabili_partner_payment_review.php"
+ "admin/pabili_partners.php"
+ "pabili/partner/_core.php"
+ "pabili/partner/_payment.php"
+ "pabili/partner/index.php"
+ "pabili/partner/media.php"
+ "pabili/partner/portal.css"
+ "pabili/partner/portal.js"
+ "admin/_map_live_entities.php"
+ "admin/assets/command-center.js"
+ "admin/command_center.php"
+)
+declare -A EXPECTED_OLD=(
+ ["admin/_pabili_partner_catalog_bridge.php"]="NEW"
+ ["admin/pabili_partner_payment_review.php"]="NEW"
+ ["admin/pabili_partners.php"]="NEW"
+ ["pabili/partner/_core.php"]="NEW"
+ ["pabili/partner/_payment.php"]="NEW"
+ ["pabili/partner/index.php"]="NEW"
+ ["pabili/partner/media.php"]="NEW"
+ ["pabili/partner/portal.css"]="NEW"
+ ["pabili/partner/portal.js"]="NEW"
+ ["admin/_map_live_entities.php"]="8ad8f856092d118ad990dbf63b1e112226c54c98"
+ ["admin/assets/command-center.js"]="10be6c31e60a43ddf53f99365eb817440284fca5"
+ ["admin/command_center.php"]="127ffd8feffc234a83cbc2f6896a0549444b62e7"
+)
+declare -A EXPECTED_NEW=(
+ ["admin/_pabili_partner_catalog_bridge.php"]="95172c71f147c6f25ee637b9d1d44b4679c96d6f"
+ ["admin/pabili_partner_payment_review.php"]="65576b6c83a3128b2f648fcac21ceb57438fa1fc"
+ ["admin/pabili_partners.php"]="352958cc14acc8e832ea9f02e8f49e66d3f4fe5a"
+ ["pabili/partner/_core.php"]="f46e747c5ea8260db8ce72a5bf9fb3d2c71d238d"
+ ["pabili/partner/_payment.php"]="1b237ad5d7407422fdc6f7c764b0070aebaa55f0"
+ ["pabili/partner/index.php"]="6c02ca2f1220780b5d9d764deb9294912997a20d"
+ ["pabili/partner/media.php"]="b979de7d8c7a08742e42c3b18974ff2ca058b8c6"
+ ["pabili/partner/portal.css"]="77be4fdc97c8e062b3e1dbccdd77f60c8fe5b257"
+ ["pabili/partner/portal.js"]="c559d7fbe19280a637430d525e2319c5e11e40c4"
+ ["admin/_map_live_entities.php"]="5445334e9e79e403fa33a885b734cfd419c2a627"
+ ["admin/assets/command-center.js"]="43e3cdf1416377e69fea8bcf9abd3d0a9eb8d00c"
+ ["admin/command_center.php"]="4629cfbf5bada27d3a5bc2aaea06cddd3a7a00e4"
+)
+# Check every component, including nonexistent new directories, for symlinks.
+safe_parent(){
+ local rel="$1" part current="$LIVE"
+ local parent="$(dirname "$rel")"
+ local -a dirs
+ IFS=/ read -r -a dirs <<< "$parent"
+ for part in "${dirs[@]}"; do
+  current="$current/$part"
+  [[ ! -L "$current" && ( ! -e "$current" || -d "$current" ) ]] || return 1
+ done
+}
+all_current=true
+for rel in "${FILES[@]}"; do
+ src="$ROOT/$rel"; dst="$LIVE/$rel"
+ safe_parent "$rel" && [[ -f "$src" && ! -L "$src" && ! -L "$dst" ]] || { echo "ERROR: unsafe path $rel"; exit 1; }
+ [[ "$(git hash-object "$src")" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: source changed $rel"; exit 1; }
+ if [[ "$rel" == *.php ]]; then php -l "$src" >/dev/null; fi
+ if [[ -e "$dst" ]]; then
+  [[ -f "$dst" ]] || exit 1
+  sha="$(git hash-object "$dst")"
+  [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: unknown live version $rel ($sha); partner files not changed"; exit 1; }
+  [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
+ else
+  [[ "${EXPECTED_OLD[$rel]}" == NEW ]] || { echo "ERROR: missing baseline $rel"; exit 1; }
+  all_current=false
+ fi
+done
+if [[ "$all_current" == true ]]; then echo "SUCCESS: Pabili Partner code already deployed"; exit 0; fi
+[[ ! -e "$BACKUPS" || ( -d "$BACKUPS" && ! -L "$BACKUPS" ) ]] || exit 1
+mkdir -p "$BACKUPS"; chmod 0700 "$BACKUPS"
+BACKUP="$(mktemp -d "$BACKUPS/pabili-partner-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")"
+for rel in "${FILES[@]}"; do
+ mkdir -p "$BACKUP/$(dirname "$rel")"
+ if [[ -f "$LIVE/$rel" ]]; then cp -p "$LIVE/$rel" "$BACKUP/$rel"; fi
+done
+rollback(){
+ echo "ERROR: restoring Pabili Partner files"
+ for rel in "${FILES[@]}"; do
+  if [[ -f "$BACKUP/$rel" ]]; then cp -p "$BACKUP/$rel" "$LIVE/$rel" || true; else rm -f "$LIVE/$rel" || true; fi
+ done
+}
+trap rollback ERR
+for rel in "${FILES[@]}"; do
+ dst="$LIVE/$rel"
+ mkdir -p "$(dirname "$dst")"
+ # Directories newly created under umask 077 must be accessible by the hosting web worker.
+ if [[ "$rel" == pabili/partner/* ]]; then chmod 0755 "$LIVE/pabili/partner"; fi
+ tmp="$(mktemp "$dst.deploy.XXXXXXXX")"
+ cp "$ROOT/$rel" "$tmp";chmod 0644 "$tmp"
+ if [[ "$rel" == *.php ]]; then php -l "$tmp" >/dev/null; fi
+ [[ "$(git hash-object "$tmp")" == "${EXPECTED_NEW[$rel]}" ]]
+ mv -f "$tmp" "$dst"
+done
+trap - ERR
+echo "SUCCESS: Pabili Partner code deployed. Backup: $BACKUP"
+echo "Apply all three Pabili Partner SQL migrations to the selected database before accepting registrations."
+echo "No database, orders, balances or payment settings changed."

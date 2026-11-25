@@ -101,5 +101,13 @@ function ayooMapEntities(PDO $pdo, bool $includeCustomerActivity=false, bool $re
             'gps_age_seconds'=>max(0,(int)$r['gps_age_seconds']),'account_status'=>$r['account_status'],'online_status'=>'online'];
     }
     require_once __DIR__.'/_store_organizer_map.php';
-    return ayooSoMapEntities($pdo,$items);
+    $items=ayooSoMapEntities($pdo,$items);
+    require_once dirname(__DIR__).'/pabili/partner/_core.php';
+    foreach(ppMapRows($pdo) as $partner){
+        $link=ppCatalogLinkReady($pdo)?ppCatalogLink($pdo,(int)$partner['id']):null;
+        if($link){$matched=false;foreach($items as &$entry){if(($entry['branch_key']??null)===$link['branch_key']){$entry['pabili_partner_id']=(int)$partner['id'];$matched=true;}}unset($entry);if($matched)continue;}
+        if(!ayooMapValidPoint($partner['latitude'],$partner['longitude']))continue;
+        $items[]=['type'=>'store','id'=>'pp-'.$partner['id'],'pabili_partner_id'=>(int)$partner['id'],'name'=>$partner['business_name'],'address'=>$partner['address'],'latitude'=>(float)$partner['latitude'],'longitude'=>(float)$partner['longitude'],'logo_url'=>'/pabili/partner/media.php?id='.$partner['logo_token'],'account_status'=>$partner['status'],'online_status'=>'offline','store_status'=>'closed','ordering_status'=>'unavailable','is_open'=>false,'app_online'=>false,'operating_label'=>'Pabili Partner · '.ucfirst($partner['status'])];
+    }
+    return $items;
 }
