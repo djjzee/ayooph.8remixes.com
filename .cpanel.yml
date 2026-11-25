@@ -13,3 +13,4 @@ deployment:
     - /bin/bash deployment/deploy-pabili-stores-include-fix.sh
     - /bin/bash deployment/deploy-pabili-cart-merchant-qr.sh
     - /bin/bash deployment/deploy-bicycle-riders.sh
+    - /bin/bash deployment/deploy-pabili-partner-portal.sh

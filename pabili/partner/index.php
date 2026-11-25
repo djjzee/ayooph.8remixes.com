@@ -4,7 +4,7 @@ require_once __DIR__.'/_core.php';
 require_once __DIR__.'/_payment.php';
 ppSession();header('Cache-Control: no-store');header('X-Content-Type-Options: nosniff');header('X-Frame-Options: DENY');header('Referrer-Policy: strict-origin-when-cross-origin');
 $error='';$mode=($_GET['view']??'')==='login'?'login':'register';
-try{$p=ppDb();if(!ppReady($p)||!ppPaymentReady($p))throw new RuntimeException('Partner portal setup is not yet available.');}
+try{$p=ppDb();if(!ppReady($p)||!ppPaymentReady($p)||!ppCatalogLinkReady($p))throw new RuntimeException('Partner portal setup is not yet available.');}
 catch(Throwable $e){http_response_code(503);exit('AYOO Pabili Partner portal setup is not yet available.');}
 $account=ppAccount($p);
 if($_SERVER['REQUEST_METHOD']==='POST'){
@@ -31,12 +31,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $id=(int)$account['id'];
         if($action==='logout'){$_SESSION=[];session_destroy();ppRedirect();}
         if($action==='category'){
-            $p->prepare('INSERT INTO ayoo_pp_categories(partner_id,name) VALUES(?,?)')->execute([$id,ppText('category_name',100)]);ppRedirect();
+            $p->beginTransaction();ppLockAccount($p,$id);$p->prepare('INSERT INTO ayoo_pp_categories(partner_id,name) VALUES(?,?)')->execute([$id,ppText('category_name',100)]);$p->commit();ppRedirect();
         }
         if($action==='product'||$action==='edit_product'){
             $category=(int)($_POST['category_id']??0);$q=$p->prepare('SELECT id FROM ayoo_pp_categories WHERE partner_id=? AND id=?');$q->execute([$id,$category]);if(!$q->fetchColumn())throw new RuntimeException('Select one of your categories.');
             $name=ppText('product_name',180);$description=ppText('description',3000);$price=ppText('price',12);if(!preg_match('/^\d{1,8}(\.\d{1,2})?$/D',$price)||(float)$price<=0)throw new RuntimeException('Enter a valid positive peso price.');
-            $p->beginTransaction();
+            $p->beginTransaction();ppLockAccount($p,$id);
             if($action==='product'){
                 $photo=ppImage($p,'photo');$p->prepare('INSERT INTO ayoo_pp_products(partner_id,category_id,name,description,price,photo_token,available) VALUES(?,?,?,?,?,?,?)')->execute([$id,$category,$name,$description,$price,$photo,isset($_POST['available'])?1:0]);
             }else{
@@ -48,8 +48,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $p->commit();ppRedirect();
         }
         if($action==='location'){
-            if(ppCatalogLink($p,$id))throw new RuntimeException('Your pickup is linked to Store Organizer. Contact AYOO to review location changes.');
-            [$lat,$lng]=ppPoint();$p->prepare("UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=?,status='pending' WHERE id=?")->execute([ppText('address',600),$lat,$lng,$id]);ppRedirect();
+            $p->beginTransaction();ppLockAccount($p,$id);if(ppCatalogLink($p,$id))throw new RuntimeException('Your pickup is linked to Store Organizer. Contact AYOO to review location changes.');
+            [$lat,$lng]=ppPoint();$p->prepare("UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=?,status='pending' WHERE id=?")->execute([ppText('address',600),$lat,$lng,$id]);$p->commit();ppRedirect();
         }
         throw new RuntimeException('Unsupported action.');
     }catch(Throwable $e){if($p->inTransaction())$p->rollBack();$error=$e instanceof PDOException?'Unable to save. Check for duplicate email or category.':($e instanceof RuntimeException?$e->getMessage():'Unable to complete request.');}

@@ -46,6 +46,14 @@ jobs:
         with:
           php-version: "8.3"
           extensions: pdo_sqlite, sqlite3
+      - name: Test Pabili Partner portal and payment intake
+        run: |
+          php tests/pabili_partner_payment_input_test.php
+          php tests/pabili_partner_phase1_guard_test.php
+          find pabili/partner -type f -name '*.php' -print0 | xargs -0 -r -n1 php -l
+          node --check pabili/partner/portal.js
+          node --check admin/assets/command-center.js
+          bash -n deployment/deploy-pabili-partner-portal.sh
       - name: Test operator portal isolation and deployment
         run: |
           php tests/operator_portal_test.php
