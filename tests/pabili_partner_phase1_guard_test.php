@@ -27,4 +27,7 @@ foreach(['pabilipartners'=>$list,'operators'=>$operators] as $section=>$page){
     foreach(['class="app-shell"','class="main ayoo-main"','class="topbar ayoo-topbar"','data-menu-close','assets/admin.css?v=28','assets/admin.js?v=24'] as $marker)ppGuard(str_contains($page,$marker),'Shared Admin shell: '.$section.' '.$marker);
 }
 ppGuard(!str_contains($list,'/pabili/partner/portal.css'),'Do not mix public registration CSS with Admin');
+foreach(['department-tabs','table-panel','For Review','Active','Suspended','ayooBrandSaveWeek','ayooSoAdminAction','1080 × 360 WebP','960 × 540 WebP'] as $marker)ppGuard(str_contains($list,$marker),'Partner table/settings: '.$marker);
+ppGuard(str_contains($list,"'scope'=>'branch'"),'Banner upload uses linked branch, not a posted identifier');
+ppGuard(str_contains($list,'verifyCsrf()'),'Partner settings require CSRF');
 echo "Partner portal static safety checks passed\n";

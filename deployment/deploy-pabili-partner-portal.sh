@@ -41,7 +41,7 @@ declare -A EXPECTED_OLD=(
 declare -A EXPECTED_NEW=(
  ["admin/_pabili_partner_catalog_bridge.php"]="95172c71f147c6f25ee637b9d1d44b4679c96d6f"
  ["admin/pabili_partner_payment_review.php"]="f5e28541f1a10c99439a6cd16eaea86eed26727a"
- ["admin/pabili_partners.php"]="b956164d026143319325e0f5180921ccced9337d"
+ ["admin/pabili_partners.php"]="f1f1f91dfc4daa4fa388d36b1ae354bff00c2321"
  ["pabili/partner/_core.php"]="f46e747c5ea8260db8ce72a5bf9fb3d2c71d238d"
  ["pabili/partner/_payment.php"]="2a0892399ac5bd15b93c0102b2111741c4d770fb"
  ["pabili/partner/index.php"]="bd7429454273be6fe73b094419ede24655de114b"
@@ -75,7 +75,7 @@ for rel in "${FILES[@]}"; do
   # Initial repository Command Center JS (fd3a388) preceded free-routing fix dbf22b1.
   # Initial Command Center PHP (fd3a388) preceded free-OSM UI clarification 33ee8c9.
   # Reviewed targets retain no-billable-routing UI and partner additions.
-  [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "admin/pabili_partners.php" && "$sha" == "5ce51ca8bd16873ba2049f556dfe8322ce726833" ) || ( "$rel" == "admin/assets/command-center.js" && "$sha" == "0ac183f74ddf065c4e646f7770d48b17c6136b70" ) || ( "$rel" == "admin/command_center.php" && "$sha" == "339fb7130f2c945a85cd91969ff0e2fd70d3247f" ) ]] || { echo "ERROR: unknown live version $rel ($sha); partner files not changed"; exit 1; }
+  [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "admin/pabili_partners.php" && ( "$sha" == "5ce51ca8bd16873ba2049f556dfe8322ce726833" || "$sha" == "b956164d026143319325e0f5180921ccced9337d" ) ) || ( "$rel" == "admin/assets/command-center.js" && "$sha" == "0ac183f74ddf065c4e646f7770d48b17c6136b70" ) || ( "$rel" == "admin/command_center.php" && "$sha" == "339fb7130f2c945a85cd91969ff0e2fd70d3247f" ) ]] || { echo "ERROR: unknown live version $rel ($sha); partner files not changed"; exit 1; }
   [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
  else
   [[ "${EXPECTED_OLD[$rel]}" == NEW || "$rel" == "pabili/partner/_payment.php" || "$rel" == "pabili/partner/portal.js" || "$rel" == "pabili/partner/index.php" || "$rel" == "admin/pabili_partner_payment_review.php" || "$rel" == "admin/pabili_partners.php" ]] || { echo "ERROR: missing baseline $rel"; exit 1; }
