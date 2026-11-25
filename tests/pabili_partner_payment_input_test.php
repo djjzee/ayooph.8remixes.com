@@ -8,4 +8,15 @@ ppAssert(ppPaymentInput(['payment_type'=>'personal','payment_provider'=>'gcash',
 foreach([['payment_type'=>'personal','payment_provider'=>'maya'],['payment_type'=>'personal','payment_provider'=>'gcash','payment_holder'=>'Name','payment_mobile'=>'123'],['payment_type'=>'verified','payment_provider'=>'gcash']] as $bad){
     $rejected=false;try{ppPaymentInput($bad);}catch(RuntimeException $e){$rejected=true;}ppAssert($rejected);
 }
+$_FILES=[];
+ppAssert(ppPaymentQr()===[null,null]);
+$_FILES=['payment_qr'=>['error'=>UPLOAD_ERR_NO_FILE]];
+ppAssert(ppPaymentQr()===[null,null]);
+foreach([UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_PARTIAL,UPLOAD_ERR_CANT_WRITE,UPLOAD_ERR_OK] as $error){
+    $_FILES=['payment_qr'=>['error'=>$error]];
+    $rejected=false;try{ppPaymentQr();}catch(RuntimeException $e){$rejected=true;}ppAssert($rejected);
+}
+$_FILES=[];
+$js=file_get_contents(dirname(__DIR__).'/pabili/partner/portal.js');
+ppAssert(str_contains($js,"input.required=isPersonal&&input.name!=='payment_qr'"));
 echo "Payment account intake tests passed\n";

@@ -16,4 +16,9 @@ ppGuard(str_contains($map,"pabili_partner_id"),'Map must include partner identit
 ppGuard(str_contains($payments,'merchant_qr_required: Ask the cashier'),'Existing personal QR rejection retained');
 ppGuard(!str_contains($bridge,'ayooSoActivateSmartBranch('),'Import cannot activate purchasing');
 ppGuard(!str_contains($bridge,'ayoo_sp_v3_recipients'),'Import cannot approve recipients');
+$sidebar=file_get_contents($root.'/admin/_sidebar.php');
+$list=file_get_contents($root.'/admin/pabili_partners.php');
+ppGuard(str_contains($sidebar,"adminHasPermission('vendors.manage',\$admin)?adminNavItem('pabilipartners','Pabili Partners','PP','pabili_partners.php'"),'Permission-scoped Pabili Partners sidebar link');
+ppGuard(str_contains($list,"requireAdminPermission('vendors.manage')"),'Partner list permission remains');
+ppGuard(str_contains($list,'No Pabili Partners registered yet.'),'Empty partner list state');
 echo "Partner portal static safety checks passed\n";

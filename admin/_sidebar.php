@@ -10,6 +10,7 @@ function adminNavHelp(string $key): string {
         'pharmacy' => 'Mga order o request ng gamot at pharmacy items, kasama ang reseta kung mayroon at delivery status.',
         'brandbranches' => 'Mga branch, pickup pin at hiwalay na menu at presyo bawat brand. Model 1 muna.',
         'storeorganizer' => 'Store types, brands, shared products at physical branches. Dito inaayos ang branch prices, oras, pickup pins at branding.',
+        'pabilipartners' => 'Mga nag-register na Pabili Partner, kanilang pickup location, produkto at payment account review.',
         'vendors' => 'Listahan ng mga tindahang partner ng AYOO. Tingnan ang account, status, produkto, sales at iba pang records.',
         'riders' => 'Listahan at status ng riders, pati mga impormasyon sa delivery at pending COD remittances.',
         'customers' => 'Mga customer account, order history at impormasyon tungkol sa verification status.',
@@ -87,11 +88,12 @@ function adminSidebar(array $admin,string $section,array $counts,bool $rbacReady
 <?=adminNavGroup('partners','PARTNERS & CUSTOMERS',[
     adminHasPermission('vendors.manage',$admin)?adminNavItem('storeorganizer','Store Organizer','SO','store_organizer.php',$section==='storeorganizer'):'',
     navLinkIf($admin,'vendors.view','vendors','Vendors','VN',$section,$counts['pending_vendor_applications']),
+    adminHasPermission('vendors.manage',$admin)?adminNavItem('pabilipartners','Pabili Partners','PP','pabili_partners.php',$section==='pabilipartners'):'',
     navLinkIf($admin,'riders.view','riders','Riders','RD',$section,$counts['pending_rider_applications']),
     in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('operators','Operators Management','OP','operators.php',$section==='operators'):'',
     navLinkIf($admin,'customers.view','customers','Customers','CU',$section,$counts['pending_customer_reviews']),
     navLinkIf($admin,'products.view','products','Products','PR',$section),
-],in_array($section,['vendors','riders','customers','products','brandbranches','pabilistores','storeorganizer','operators'],true))?>
+],in_array($section,['vendors','riders','customers','products','brandbranches','pabilistores','storeorganizer','operators','pabilipartners'],true))?>
 <?php
 $financeNavVisible = adminHasPermission('finance.view',$admin)||adminHasPermission('finance.manage',$admin)||adminHasPermission('payouts.view',$admin)||adminHasPermission('reports.view',$admin);
 $financeNavActive = in_array($section,['money','finance','wallet','payouts','reports'],true);
