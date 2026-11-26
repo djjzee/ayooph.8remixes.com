@@ -28,7 +28,7 @@ function ppBridgePhoto(PDO $p,string $token,array &$created):string{
 function ppBridgeImport(PDO $p,array $admin,int $id,array $in):string{
     if(!adminHasPermission('vendors.manage',$admin)||!adminHasPermission('products.manage',$admin))throw new RuntimeException('Store and product management permissions required.');
     if(!ppBridgeReady($p))throw new RuntimeException('Apply the partner bridge and Organizer migrations first.');
-    if(empty($in['confirm_review']))throw new RuntimeException('Confirm the store identity, pickup pin and submitted catalog.');
+    if(empty($in['confirm_review']))throw new RuntimeException('Confirm the store identity and pickup pin.');
     $actor=(int)$admin['id'];$created=[];
     return ayooSoAtomic($p,function()use($p,$admin,$id,$in,$actor,&$created){
         $q=$p->prepare("SELECT * FROM ayoo_pp_accounts WHERE id=? AND status<>'suspended' FOR UPDATE");$q->execute([$id]);$a=$q->fetch(PDO::FETCH_ASSOC);
@@ -81,6 +81,7 @@ function ppApplySellerSettings(PDO $p,array $admin,int $id,int $revision):void{
         $key=$link['branch_key'];$brand=$link['brand_slug'];$actor=(int)$admin['id'];
         $q=$p->prepare("SELECT b.pin_verified,c.address_text,c.city,c.province,c.latitude,c.longitude FROM ayoo_so_branches b JOIN ayoo_food_branch_candidates c ON c.branch_key COLLATE utf8mb4_bin=b.branch_key COLLATE utf8mb4_bin WHERE b.branch_key=? AND b.brand_slug=? AND b.model='smart_pabili' FOR UPDATE");$q->execute([$key,$brand]);$branch=$q->fetch(PDO::FETCH_ASSOC);
         if(!$branch)throw new RuntimeException('Linked Smart Pabili branch unavailable.');
+        if($draft['pickup_address']===null)throw new RuntimeException('No pending pickup change.');
         if($draft['pickup_address']!==null){
             $parts=ppLocationParts($p,$id);
             if(!empty($parts['pending_city'])&&($branch['city']!==$parts['pending_city']||$branch['province']!==$parts['pending_province']))throw new RuntimeException('Match the requested city and province in Store Organizer first.');
@@ -88,8 +89,7 @@ function ppApplySellerSettings(PDO $p,array $admin,int $id,int $revision):void{
             $p->prepare('UPDATE ayoo_pp_accounts SET address=?,latitude=?,longitude=? WHERE id=?')->execute([$draft['pickup_address'],$draft['pickup_latitude'],$draft['pickup_longitude'],$id]);
             if(ppLocationPartsReady($p))ppSaveLocationParts($p,$id,(string)$branch['city'],(string)$branch['province']);
         }
-        ppPublishStorePresentation($p,$id,$key,$actor);
-        $p->prepare('UPDATE ayoo_pp_settings SET hours_json=NULL,banner_webp=NULL,poster_webp=NULL,pickup_address=NULL,pickup_latitude=NULL,pickup_longitude=NULL,revision=revision+1 WHERE partner_id=?')->execute([$id]);
+        $p->prepare('UPDATE ayoo_pp_settings SET pickup_address=NULL,pickup_latitude=NULL,pickup_longitude=NULL,revision=revision+1 WHERE partner_id=?')->execute([$id]);
         ayooBrandAudit($p,$actor,'pabili_partner.settings_reviewed',$key,['partner_id'=>$id,'ordering_changed'=>false,'payment_authorized'=>false]);
     });
 }
@@ -99,7 +99,7 @@ function ppBridgeSyncProducts(PDO $p,int $id,string $brand,string $key,int $acto
     if(!$p->inTransaction()||$brand!=='pp-'.$id||$key!==$brand.'-pickup')throw new LogicException('Seller catalog scope required.');
     $created=[];
         $q=$p->prepare('SELECT p.*,c.name category_name FROM ayoo_pp_products p JOIN ayoo_pp_categories c ON c.id=p.category_id AND c.partner_id=p.partner_id WHERE p.partner_id=?'.($onlyProduct!==null?' AND p.id=?':'').' ORDER BY p.id FOR UPDATE');$q->execute($onlyProduct!==null?[$id,$onlyProduct]:[$id]);$products=$q->fetchAll(PDO::FETCH_ASSOC);
-        if(!$products||count($products)>500)throw new RuntimeException('Catalog sync requires 1–500 products.');
+        if(($onlyProduct!==null&&!$products)||count($products)>500)throw new RuntimeException('Catalog sync requires a valid product and supports up to 500 products per initial sync.');
         foreach($products as $product){
             $stable='partner-product-'.$product['id'];$price=(string)$product['price'];$minor=ayooCatalogMoneyMinor($price);
             if($minor<1||$minor>10000000)throw new RuntimeException('A product price is outside Organizer limits.');
