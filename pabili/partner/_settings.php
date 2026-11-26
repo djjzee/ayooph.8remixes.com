@@ -82,7 +82,7 @@ function ppLocationParts(PDO $p,int $id):array{
 }
 function ppSaveLocationParts(PDO $p,int $id,string $city,string $province,bool $pending=false):void{
     if(!$p->inTransaction())throw new LogicException('Location transaction required.');
-    if(!ppLocationPartsReady($p))throw new RuntimeException('Location setup is not installed. Contact AYOO.');
+    if(!ppLocationPartsReady($p))throw new RuntimeException('Unable to save location. Please try again after AYOO completes the database update.');
     if($pending)$p->prepare('INSERT INTO ayoo_pp_location_parts(partner_id,pending_city,pending_province) VALUES(?,?,?) ON DUPLICATE KEY UPDATE pending_city=VALUES(pending_city),pending_province=VALUES(pending_province)')->execute([$id,$city,$province]);
     else $p->prepare('INSERT INTO ayoo_pp_location_parts(partner_id,city,province) VALUES(?,?,?) ON DUPLICATE KEY UPDATE city=VALUES(city),province=VALUES(province),pending_city=NULL,pending_province=NULL')->execute([$id,$city,$province]);
 }

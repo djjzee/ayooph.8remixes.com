@@ -16,7 +16,7 @@ function ayooPcSyncBridge(PDO $p,array $r,int $actor,?array $itemIds=null,bool $
     if(ayooSoReady($p)&&($organized=ayooSoBranch($p,$r['branch_key']))){
         if($organized['vendor_id']&&(int)$organized['vendor_id']!==$v)throw new RuntimeException('Organizer branch identity conflicts with this compatibility record.');
         $p->prepare('UPDATE ayoo_so_branches SET vendor_id=?,revision=? WHERE branch_key=?')->execute([$v,ayooSoRevision($p),$r['branch_key']]);
-        ayooSpCatalogTestRegisterBranch($p,$v);
+        // LIVE store publication must not invoke the retired TEST registration helper.
         return $v; // Shared masters remain shared; no new per-branch product copies.
     }
     foreach(ayooPcItems($p,$r['branch_key']) as $item){

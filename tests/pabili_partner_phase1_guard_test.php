@@ -78,4 +78,8 @@ ppGuard(str_contains($storefront,"if(\$model==='smart_pabili'&&!\$point)return [
 ppGuard(str_contains($discovery,'ayooPcPartnerDiscoveryAllowed')&&str_contains($storefront,'ayooPcPartnerDiscoveryAllowed'),'Both catalogs enforce approved partner store visibility');
 ppGuard(str_contains($discovery,"\$row['status']==='verified'")&&str_contains($discovery,"\$row['branch_status']==='active'"),'Partner publication requires verified account and active branch');
 ppGuard(str_contains($discovery,'ayooPcDiscoveryRoute')&&str_contains($storefront,'ayooPcDiscoveryRoute'),'Existing configurable coverage filtering retained');
+$pcAdmin=file_get_contents($root.'/admin/_pabili_catalog.php');
+ppGuard(!str_contains($pcAdmin,'ayooSpCatalogTestRegisterBranch('),'LIVE store activation never calls retired TEST helper');
+ppGuard(!str_contains($portal,'Location setup is not installed. Contact AYOO.')&&!str_contains($portal,'Enter your complete address, city and province'),'Remove technical and verbose partner location notices');
+ppGuard(!str_contains($portalJs,'Pickup pin: ')&&str_contains($portalJs,'status.hidden=false'),'Hide GPS coordinates while keeping actionable errors');
 echo "Partner portal static safety checks passed\n";
