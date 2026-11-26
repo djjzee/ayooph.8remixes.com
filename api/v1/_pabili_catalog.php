@@ -95,15 +95,26 @@ function ayooPcAssertVendor(PDO $p,int $vendor,?float $lat,?float $lng):void {
     if(!ayooBrandPoint($lat,$lng)||!($route=ayooPcRoute($p,$r,(float)$lat,(float)$lng)))throw new RuntimeException('No branch available within the configured road-distance coverage of your delivery address.');
     if(!ayooPabiliFlowReady($p))throw new RuntimeException('Pabili finding-rider SQL patch is required.');
 }
+/** Partner-owned branches are public only after explicit store approval and activation. */
+function ayooPcPartnerDiscoveryAllowed(PDO $p,string $brand,string $key):bool {
+    if(!preg_match('/^pp-[0-9]+$/D',$brand))return true;
+    if($key!==$brand.'-pickup')return false;
+    try{
+        $q=$p->prepare("SELECT a.status,s.listed,s.pickup_verified,b.status branch_status,b.model FROM ayoo_pp_catalog_links l JOIN ayoo_pp_accounts a ON a.id=l.partner_id JOIN ayoo_pabili_catalog_stores s ON s.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin JOIN ayoo_so_branches b ON b.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin AND b.brand_slug COLLATE utf8mb4_bin=l.brand_slug COLLATE utf8mb4_bin WHERE l.brand_slug=? AND l.branch_key=? LIMIT 1");
+        $q->execute([$brand,$key]);$row=$q->fetch(PDO::FETCH_ASSOC);
+        return $row&&$row['status']==='verified'&&$row['branch_status']==='active'&&$row['model']==='smart_pabili'&&(int)$row['listed']===1&&(int)$row['pickup_verified']===1;
+    }catch(PDOException $e){error_log('[AYOO partner discovery] '.$e->getMessage());return false;}
+}
 function ayooPcCatalog(PDO $p,?float $lat,?float $lng):array {
     $stores=[];$groups=[];$hasPoint=ayooBrandPoint($lat,$lng);$routingFailed=false;$limits=ayooPcLimits($p);
+    if(!$hasPoint)return ['stores'=>[],'disclosure'=>AYOO_PC_DISCLOSURE,'limits'=>$limits,'message'=>'Set your delivery location to discover nearby stores.','home_slides'=>[],'limited_deals'=>[]];
     require_once __DIR__.'/_store_organizer_catalog.php';
     foreach(ayooPcRows($p) as $r){
         // Store Organizer is the canonical source for migrated branches. Do
         // not build the same products twice before the replacement step.
         if(ayooSoPublicReady($p)&&ayooSoBranch($p,(string)$r['branch_key']))continue;
         if(!empty($r['vendor_id'])&&!ayooVendorPubliclyVisible($p,(int)$r['vendor_id']))continue;
-        if(!$r['listed'])continue;$route=null;
+        if(!$r['listed']||!ayooPcPartnerDiscoveryAllowed($p,(string)$r['brand_slug'],(string)$r['branch_key']))continue;$route=null;
         if($hasPoint){$route=ayooPcDiscoveryRoute($p,$r,(float)$lat,(float)$lng);if(!$route)continue;}
         $status=ayooBrandOperatingStatus($p,$r['branch_key']);$items=ayooPcItems($p,$r['branch_key']);$active=array_filter($items,fn($i)=>$i['active']&&(int)$i['estimate_cents']>0&&ayooPcItemListed($i));
         $itemWord=strtolower((string)$r['category'])==='food'?'Menu':'Items';
@@ -128,6 +139,7 @@ function ayooPcCatalog(PDO $p,?float $lat,?float $lng):array {
     }
     foreach($groups as $indices){usort($indices,fn($a,$b)=>((int)$stores[$b]['branch_eligible']<=>(int)$stores[$a]['branch_eligible'])?:(($stores[$a]['branch_route_km']??INF)<=>($stores[$b]['branch_route_km']??INF))?:((int)($stores[$b]['operating_is_open']===true)<=>(int)($stores[$a]['operating_is_open']===true)));$stores[$indices[0]]['branch_recommended']=true;}
     require_once __DIR__.'/_store_organizer_storefront.php';$stores=ayooSoReplaceStorefronts($p,$stores,'smart_pabili',$lat,$lng);
+    usort($stores,fn($a,$b)=>($a['branch_route_km']??INF)<=>($b['branch_route_km']??INF));
     return ['stores'=>$stores,'disclosure'=>AYOO_PC_DISCLOSURE,'limits'=>$limits,'message'=>!$hasPoint?'Set your delivery address to find nearby stores':($routingFailed?'Some nearby road routes could not be verified. Try again shortly.':(!$stores?'No active store was found within '.$limits['delivery_km'].' km of your address.':'')),'home_slides'=>[],'limited_deals'=>[]];
 }
 /** Immutable, transaction-bound branch snapshot; never rewrite an existing order. */

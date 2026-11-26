@@ -15,8 +15,10 @@ function ayooSoAerialDistanceMeters(float $fromLat,float $fromLng,float $toLat,f
 }
 function ayooSoStorefronts(PDO $p,string $model,?float $lat,?float $lng,string $fulfillment='delivery'):array {
     if(!ayooSoPublicReady($p))return [];$out=[];$groups=[];$masterDetails=[];$point=ayooBrandPoint($lat,$lng);$pickup=$model==='partner_vendor'&&$fulfillment==='pickup';
+    if($model==='smart_pabili'&&!$point)return [];
     foreach(ayooSoBranches($p) as $b){
         if($b['model']!==$model||$b['brand_status']!=='active'||!$b['type_active'])continue;
+        if($model==='smart_pabili'&&!ayooPcPartnerDiscoveryAllowed($p,(string)$b['brand_slug'],(string)$b['branch_key']))continue;
         // Reject far-away branches before vendor/account, inventory, media and
         // product queries. Discovery still performs its exact aerial check.
         if($point&&!$pickup&&(!ayooBrandPoint($b['latitude'],$b['longitude'])||ayooSoAerialDistanceMeters((float)$b['latitude'],(float)$b['longitude'],(float)$lat,(float)$lng)>ayooPcLimits($p)['delivery_km']*1000))continue;
