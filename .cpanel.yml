@@ -15,3 +15,4 @@ deployment:
     - /bin/bash deployment/deploy-bicycle-riders.sh
     - /bin/bash deployment/deploy-pabili-partner-portal.sh
     - /bin/bash deployment/deploy-privacy-layout.sh
+    - /bin/bash deployment/deploy-rider-directory.sh
