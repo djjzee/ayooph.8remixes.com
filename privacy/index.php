@@ -22,6 +22,82 @@ $year = (int)date('Y');
   <link rel="icon" href="/admin/assets/app-customer-icon.webp">
   <link rel="stylesheet" href="/assets/landing.css?v=1">
   <link rel="stylesheet" href="/assets/legal-branding.css?v=1">
+  <style>
+    /* Privacy uses legacy legal markup; keep its layout independent of landing-page changes. */
+    .legal-page{--paper:#faf8fd;--purple-2:var(--purple2,#9541f4);background:var(--paper)}
+    .legal-page .container{width:min(1120px,calc(100% - 64px));margin-inline:auto}
+    .legal-page .site-header .nav{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:24px;position:relative}
+    .legal-page .brand{display:inline-flex;align-items:center;gap:10px;flex-shrink:0}
+    .legal-page .brand img{width:48px;height:48px;object-fit:contain;border-radius:12px}
+    .legal-page .brand>span{font-size:23px;font-weight:700;line-height:1.1;letter-spacing:-.05em;color:var(--ink)}
+    .legal-page .brand small{display:block;font-size:9px;font-weight:500;letter-spacing:0;color:var(--muted);margin-top:3px}
+    .legal-page .nav-links{display:flex;align-items:center;gap:22px;margin-left:auto}
+    .legal-page .nav-links a{font-size:13px;font-weight:500;white-space:nowrap;color:#61586e}
+    .legal-page .nav-links a:hover,.legal-page .nav-links a.is-active{color:var(--purple);font-weight:600}
+    .legal-page .nav-cta{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;border-radius:9px;background:var(--purple);color:#fff;font-size:12px;font-weight:600;white-space:nowrap}
+    .legal-page .menu-btn{display:none}
+    .legal-page .legal-hero{padding:40px 0 24px}
+    .legal-page .legal-hero-card{padding:32px 36px;border-radius:22px}
+    .legal-page .legal-hero-inner{grid-template-columns:minmax(0,1fr) 96px;gap:24px}
+    .legal-page .legal-hero h1{font-size:clamp(30px,4vw,44px);line-height:1.15;margin:12px 0 10px;letter-spacing:-.045em}
+    .legal-page .legal-hero p{font-size:14px;line-height:1.75;max-width:72ch}
+    .legal-page .legal-hero-icon{width:90px;height:90px;border-radius:20px;transform:none}
+    .legal-page .legal-meta{margin-top:16px}
+    .legal-page .legal-layout{grid-template-columns:230px minmax(0,1fr);gap:24px}
+    .legal-page .legal-toc{border-radius:16px;top:96px;max-height:calc(100vh - 112px);overflow:auto;padding:14px}
+    .legal-page .legal-toc a{font-size:12px;line-height:1.5}
+    .legal-page .legal-content{min-width:0;padding:32px 38px;border-radius:20px;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
+    .legal-page .legal-content section{padding-bottom:24px;margin-bottom:24px;scroll-margin-top:96px}
+    .legal-page .legal-content section:last-child{padding-bottom:0;margin-bottom:0}
+    .legal-page .legal-content h2{font-size:clamp(20px,2.4vw,25px);line-height:1.3;letter-spacing:-.025em}
+    .legal-page .privacy-item{border-radius:12px}
+    .legal-page .form-card{border-radius:16px}
+    .legal-page .form-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .legal-page .field{min-width:0}
+    .legal-page .field input,.legal-page .field textarea{font-size:16px;min-width:0;max-width:100%}
+    .legal-page .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:11px 18px;border:0;border-radius:9px;font-size:13px;font-weight:600;text-align:center}
+    .legal-page .footer-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);gap:32px;padding:30px 0}
+    .legal-page .footer-brand{grid-column:auto}
+    .legal-page .footer-brand p{font-size:12px;line-height:1.65;max-width:360px;margin-top:10px}
+    .legal-page .footer-col h4{font-size:13px;margin:5px 0 10px}
+    .legal-page .footer-col a{display:block;font-size:12px;color:var(--muted);margin:7px 0}
+    .legal-page .footer-col a:hover{color:var(--purple)}
+    .legal-page .copyright{border-top:1px solid var(--line);padding:14px 0 20px;font-size:11px;color:var(--muted)}
+    .legal-page :is(a,button,input,textarea):focus-visible{outline:2px solid var(--purple);outline-offset:3px}
+    @media(max-width:980px){
+      .legal-page .container{width:min(1120px,calc(100% - 40px))}
+      .legal-page .site-header .nav{min-height:66px;gap:12px}
+      .legal-page .nav-cta{margin-left:auto}
+      .legal-page .menu-btn{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;background:#fff;border:1px solid var(--line);border-radius:9px;color:var(--ink);font-size:20px}
+      .legal-page .nav-links{display:none;position:absolute;top:calc(100% + 1px);inset-inline:0;margin:0;padding:10px;background:white;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);z-index:51}
+      .legal-page .menu-open .nav-links{display:flex;flex-direction:column;align-items:stretch;gap:0}
+      .legal-page .nav-links a{padding:11px 12px}
+      .legal-page .legal-layout{grid-template-columns:minmax(0,1fr);gap:16px}
+      .legal-page .legal-toc{position:static;max-height:none;overflow:visible}
+    }
+    @media(max-width:640px){
+      .legal-page .container{width:calc(100% - 28px)}
+      .legal-page .brand img{width:42px;height:42px}
+      .legal-page .brand>span{font-size:20px}
+      .legal-page .brand small{font-size:8px}
+      .legal-page .nav-cta{display:none}
+      .legal-page .legal-hero{padding:20px 0 16px}
+      .legal-page .legal-hero-card{padding:22px 19px;border-radius:16px}
+      .legal-page .legal-hero-inner{display:flex;flex-direction:column-reverse;align-items:flex-start;gap:10px}
+      .legal-page .legal-hero-icon{width:58px;height:58px;border-radius:13px;margin:0}
+      .legal-page .legal-hero h1{font-size:30px}
+      .legal-page .legal-hero p{font-size:13px}
+      .legal-page .legal-meta{gap:6px}
+      .legal-page .legal-meta span{font-size:10px;min-height:28px;padding:0 8px}
+      .legal-page .legal-toc{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px}
+      .legal-page .legal-content{padding:20px 17px;border-radius:16px;font-size:13px;line-height:1.75}
+      .legal-page .legal-content h2{font-size:20px}
+      .legal-page .form-row{grid-template-columns:1fr;gap:0}
+      .legal-page .form-card{padding:14px}
+      .legal-page .footer-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:22px 0}
+      .legal-page .footer-brand{grid-column:1/-1}
+    }
+  </style>
 </head>
 <body class="legal-page">
 <header class="site-header" id="top">
