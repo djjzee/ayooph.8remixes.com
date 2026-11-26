@@ -108,4 +108,7 @@ $organizerMap=file_get_contents($root.'/admin/_store_organizer_map.php');
 ppGuard(str_contains($organizerPage,'soVisibilitySwitch')&&str_contains($organizerWorkspace,"'city',ayooPcVisibilityCity")&&str_contains($organizerWorkspace,"'branch',\$row['branch_key']"),'Brand, city and branch visibility controls');
 ppGuard(str_contains($organizerActions,'organizer.visibility_changed')&&str_contains($organizerActions,'DELETE FROM ayoo_so_visibility'),'Independent audited visibility overrides');
 ppGuard(str_contains($discovery,'ayooPcVisibilityAllowed')&&str_contains($organizerDispatch,'ayooPcPartnerDiscoveryAllowed')&&str_contains($organizerMap,'ayooPcPartnerDiscoveryAllowed'),'Visibility checked in discovery, checkout and map');
+ppGuard(!str_contains($organizerPage,"soVisibilitySwitch(\$pdo,\$rail")&&str_contains($organizerPage,'so-brand-toggle')&&str_contains($organizerPage,'so-brand-card-link'),'Brand switches belong to cards, not sidebar');
+ppGuard(str_contains($organizerPage,'$on=$ownOn&&!$parentHidden')&&str_contains($organizerPage,"(\$parentHidden?' disabled':'')"),'Parent hidden renders child switch off and disabled');
+ppGuard(str_contains($organizerPage,'min-height:0!important')&&str_contains($organizerPage,'height:23px!important'),'Compact switch overrides generic minimum button height');
 echo "Partner portal static safety checks passed\n";
