@@ -34,7 +34,7 @@ $branchJoin='b.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin A
 ppGuard(substr_count($list,$branchJoin)===1,'List lookup normalizes mixed UTF8MB4 identifier collations');
 ppGuard(str_contains($list,'s.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin'),'Catalog store join normalizes identifier collation');
 $settings=file_get_contents($root.'/pabili/partner/_settings.php');
-ppGuard(str_contains($portal,'?tab=settings'),'Partner Settings tab');
+ppGuard(str_contains($portal,"ppPortalNav('tab=settings')"),'Partner Settings tab preserves scoped navigation');
 ppGuard(str_contains($settings,'password_verify'),'Payment account edits require current password');
 ppGuard(str_contains($settings,"VALUES(?,?,?,'pending')"),'Additional personal accounts are pending only');
 ppGuard(!str_contains($settings,'ON DUPLICATE KEY UPDATE account_type'),'Adding accounts cannot overwrite registration account');
