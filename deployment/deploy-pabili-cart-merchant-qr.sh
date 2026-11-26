@@ -75,8 +75,8 @@ declare -A EXPECTED_NEW=(
  ["api/v1/_store_organizer_dispatch.php"]="490b407499f996e0b7db9c860dd487db1a7d3632"
  ["assets/landing.js"]="ce1e39066ad95269a2c69916ad4b0690ff04c444"
  ["index.php"]="e466458a4d0c1ff8a1c6daf549ba2bd4b5e3583f"
- ["api/v1/_pabili_catalog.php"]="ec5a9308ee5fb4f117125c1674cd16a7477f7ec7"
- ["api/v1/_store_organizer_storefront.php"]="9b6235e8ad6ba91dc6b977c357675767317f4c9a"
+ ["api/v1/_pabili_catalog.php"]="80766fcfe7ce800a33eddef49ca7dfe9c24b9390"
+ ["api/v1/_store_organizer_storefront.php"]="6cec86f42489beb7bc2af2bc482e6191a7ab51a5"
  ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
  ["api/v1/_smart_pabili_v3_payments.php"]="aa03999fb7d1bf09f5108350ab8b1bef843b1c3b"
  ["api/v1/_smart_pabili_v3.php"]="fdc650929d9fdc6c1d07b4b50df0c757c768e2a2"
@@ -108,7 +108,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$src")" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: source not reviewed: $rel"; exit 1; }
  if [[ "$rel" == *.php ]]; then php -l "$src" >/dev/null; fi
  sha="$(git hash-object "$dst")"
- [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${APPROVED_PREVIOUS[$rel]:-}" || "$sha" == "${APPROVED_CHECKOUT_RELEASE[$rel]:-}" || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "d2769dd4a9a01a9a1051de3ee55d772b5ffe560a" ) || ( "$rel" == "api/v1/_smart_pabili_v3_payments.php" && "$sha" == "e5b54415609faf327232035501392294eb8fd9c2" ) ]] || {
+ [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${APPROVED_PREVIOUS[$rel]:-}" || "$sha" == "${APPROVED_CHECKOUT_RELEASE[$rel]:-}" || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "ec5a9308ee5fb4f117125c1674cd16a7477f7ec7" ) || ( "$rel" == "api/v1/_store_organizer_storefront.php" && "$sha" == "9b6235e8ad6ba91dc6b977c357675767317f4c9a" ) || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "d2769dd4a9a01a9a1051de3ee55d772b5ffe560a" ) || ( "$rel" == "api/v1/_smart_pabili_v3_payments.php" && "$sha" == "e5b54415609faf327232035501392294eb8fd9c2" ) ]] || {
   echo "ERROR: unknown production version for $rel ($sha); nothing changed"; exit 1;
  }
  [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false

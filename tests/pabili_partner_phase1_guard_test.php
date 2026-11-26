@@ -71,4 +71,11 @@ ppGuard(str_contains($core,'function ppUncategorized')&&str_contains($portal,'Un
 ppGuard(str_contains($portal,'UPDATE ayoo_pp_products SET category_id=? WHERE partner_id=? AND category_id=?')&&str_contains($portal,'DELETE FROM ayoo_pp_categories WHERE partner_id=? AND id=?'),'Category deletion reassigns products before removing category');
 ppGuard(!str_contains($portal,'DELETE FROM ayoo_pp_products'),'Category actions never delete products');
 ppGuard(str_contains($portal,"ppHidden('move_product')")&&str_contains($bridge,'ppSellerPublishCategoryChanges'),'Quick category move and live sync');
+$discovery=file_get_contents($root.'/api/v1/_pabili_catalog.php');
+$storefront=file_get_contents($root.'/api/v1/_store_organizer_storefront.php');
+ppGuard(str_contains($discovery,"if(!\$hasPoint)return ['stores'=>[]"),'Pabili discovery requires a delivery pin');
+ppGuard(str_contains($storefront,"if(\$model==='smart_pabili'&&!\$point)return []"),'Organizer Smart Pabili storefront requires a delivery pin');
+ppGuard(str_contains($discovery,'ayooPcPartnerDiscoveryAllowed')&&str_contains($storefront,'ayooPcPartnerDiscoveryAllowed'),'Both catalogs enforce approved partner store visibility');
+ppGuard(str_contains($discovery,"\$row['status']==='verified'")&&str_contains($discovery,"\$row['branch_status']==='active'"),'Partner publication requires verified account and active branch');
+ppGuard(str_contains($discovery,'ayooPcDiscoveryRoute')&&str_contains($storefront,'ayooPcDiscoveryRoute'),'Existing configurable coverage filtering retained');
 echo "Partner portal static safety checks passed\n";
