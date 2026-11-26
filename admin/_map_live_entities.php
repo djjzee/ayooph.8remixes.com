@@ -44,6 +44,7 @@ function ayooMapEntities(PDO $pdo, bool $includeCustomerActivity=false, bool $re
             if(!ayooMapValidPoint($branch['latitude'],$branch['longitude'])) continue;
             $operating=ayooBrandOperatingStatus($pdo,$branch['branch_key']);
             $pc=$pcRows[$branch['branch_key']]??null;
+            if($pc&&!ayooPcPartnerDiscoveryAllowed($pdo,(string)$branch['brand_slug'],(string)$branch['branch_key']))continue;
             $items[]=array_merge($operating,['catalog_source'=>$pc?'pabili':null,'type'=>'store','id'=>'branch-'.$branch['branch_key'],'branch_key'=>$branch['branch_key'],'directory_status'=>$pc&&$pc['listed']?'Pabili catalog':'For verification','name'=>$branch['display_name'].' · '.$branch['branch_name'],
                 'logo_url'=>$branch['logo_path']?'/'.ltrim($branch['logo_path'],'/'):null,'address'=>$branch['address_text'],
                 'latitude'=>(float)$branch['latitude'],'longitude'=>(float)$branch['longitude'],'account_status'=>'pending',
@@ -105,7 +106,7 @@ function ayooMapEntities(PDO $pdo, bool $includeCustomerActivity=false, bool $re
     require_once dirname(__DIR__).'/pabili/partner/_core.php';
     foreach(ppMapRows($pdo) as $partner){
         $link=ppCatalogLinkReady($pdo)?ppCatalogLink($pdo,(int)$partner['id']):null;
-        if($link){$matched=false;foreach($items as &$entry){if(($entry['branch_key']??null)===$link['branch_key']){$entry['pabili_partner_id']=(int)$partner['id'];if(preg_match('/^[a-f0-9]{48}$/D',(string)$partner['logo_token']))$entry['logo_url']='/pabili/partner/media.php?id='.$partner['logo_token'];$matched=true;}}unset($entry);if($matched)continue;}
+        if($link){if(!ayooPcPartnerDiscoveryAllowed($pdo,(string)$link['brand_slug'],(string)$link['branch_key']))continue;$matched=false;foreach($items as &$entry){if(($entry['branch_key']??null)===$link['branch_key']){$entry['pabili_partner_id']=(int)$partner['id'];if(preg_match('/^[a-f0-9]{48}$/D',(string)$partner['logo_token']))$entry['logo_url']='/pabili/partner/media.php?id='.$partner['logo_token'];$matched=true;}}unset($entry);if($matched)continue;}
         if(!ayooMapValidPoint($partner['latitude'],$partner['longitude']))continue;
         $items[]=['type'=>'store','id'=>'pp-'.$partner['id'],'pabili_partner_id'=>(int)$partner['id'],'name'=>$partner['business_name'],'address'=>$partner['address'],'latitude'=>(float)$partner['latitude'],'longitude'=>(float)$partner['longitude'],'logo_url'=>'/pabili/partner/media.php?id='.$partner['logo_token'],'account_status'=>$partner['status'],'online_status'=>'offline','store_status'=>'closed','ordering_status'=>'unavailable','is_open'=>false,'app_online'=>false,'operating_label'=>'Pabili Partner · '.ucfirst($partner['status'])];
     }

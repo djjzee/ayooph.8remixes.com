@@ -14,6 +14,23 @@ function ayooSoAdminAction(PDO $p,array $admin,array $in):?string {
     $action=ayooSoText($in,'action',40,true);$actor=(int)$admin['id'];$brand=ayooSoText($in,'brand',80);
     if(in_array($action,['master_create','category_save','bulk_preview','consolidate','review_resolve','branch_product_save','master_order','product_image_upload','product_image_pick','photo_catalog_import','photo_draft_create','branch_price_save'],true)&&!adminHasPermission('products.manage',$admin))throw new RuntimeException('Product management permission required.');
     $rate=$_SESSION['organizer_actions']??['at'=>time(),'count'=>0];if(time()-$rate['at']>60)$rate=['at'=>time(),'count'=>0];if($rate['count']>=40)throw new RuntimeException('Please wait a minute before making more changes.');$rate['count']++;$_SESSION['organizer_actions']=$rate;
+    if($action==='store_visibility'){
+        require_once dirname(__DIR__).'/api/v1/_pabili_catalog.php';
+        if(!ayooPcVisibilityReady($p))throw new RuntimeException('Apply 20261126_organizer_visibility.sql first.');
+        $scope=$in['visibility_scope']??'';$key=$in['visibility_key']??'';$visible=$in['visibility_value']??'';
+        if(!in_array($scope,['brand','city','branch'],true)||!is_string($key)||!in_array($visible,['0','1'],true))throw new RuntimeException('Invalid visibility selection.');
+        ayooSoAtomic($p,function()use($p,$brand,$scope,$key,$visible,$actor){
+            $q=$p->prepare('SELECT brand_slug FROM ayoo_so_brands WHERE brand_slug=? FOR UPDATE');$q->execute([$brand]);if(!$q->fetchColumn())throw new RuntimeException('Brand not found.');
+            if($scope==='brand'){if($key!=='*')throw new RuntimeException('Invalid brand scope.');}
+            else{
+                $valid=false;foreach(ayooSoBranches($p,$brand) as $r){if($r['model']!=='smart_pabili')continue;if(($scope==='branch'&&$r['branch_key']===$key)||($scope==='city'&&ayooPcVisibilityCity((string)$r['city'])===$key)){$valid=true;break;}}
+                if(!$valid)throw new RuntimeException('Select a Smart Pabili city or branch in this brand.');
+            }
+            if($visible==='1')$p->prepare('DELETE FROM ayoo_so_visibility WHERE brand_slug=? AND scope_kind=? AND scope_key=?')->execute([$brand,$scope,$key]);
+            else $p->prepare('INSERT INTO ayoo_so_visibility(brand_slug,scope_kind,scope_key,updated_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE updated_by=VALUES(updated_by),updated_at=CURRENT_TIMESTAMP')->execute([$brand,$scope,$key,$actor]);
+            ayooBrandAudit($p,$actor,'organizer.visibility_changed',$scope==='branch'?$key:null,['brand'=>$brand,'scope'=>$scope,'scope_key'=>$key,'visible'=>$visible==='1']);
+        });return null;
+    }
     if(str_starts_with($action,'workspace_')){ayooSoWorkspaceAction($p,$admin,$in,$brand,$action);return null;}
     if($action==='bulk_preview')return ayooSoStage($p,$actor,'bulk_products',$brand,ayooSoBulkPreview($p,$brand,$in));
     if($action==='batch_apply'){$batch=ayooSoBatch($p,ayooSoText($in,'batch',48,true),$actor);if($batch['kind']!=='bulk_products')throw new RuntimeException('CSV imports have been retired.');if(!adminHasPermission('products.manage',$admin))throw new RuntimeException('Product management permission required.');ayooSoApplyBatch($p,$batch['id'],$actor);return $batch['id'];}

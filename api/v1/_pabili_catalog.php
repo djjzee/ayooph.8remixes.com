@@ -89,14 +89,36 @@ function ayooPcAssertVendor(PDO $p,int $vendor,?float $lat,?float $lng):void {
     ayooRequirePublicVendor($p,$vendor);
     if(ayooPcHidden($p,$vendor))throw new RuntimeException('This test store has been archived from ordering.');
     $r=ayooPcVendor($p,$vendor);if(!$r)return;
+    if(!ayooPcPartnerDiscoveryAllowed($p,(string)$r['brand_slug'],(string)$r['branch_key']))throw new RuntimeException('This Pabili store is temporarily hidden.');
     if(!$r['listed']||!$r['checkout_enabled']||!$r['pickup_verified'])throw new RuntimeException('Pabili branch pickup and purchasing setup is incomplete.');
     if(ayooSpMode($p,$vendor)!=='smart_pabili')throw new RuntimeException('Pabili branch fulfillment mode changed. Review your cart.');
     if(ayooBrandOperatingStatus($p,$r['branch_key'])['operating_is_open']!==true)throw new RuntimeException('This Pabili branch is closed at this time.');
     if(!ayooBrandPoint($lat,$lng)||!($route=ayooPcRoute($p,$r,(float)$lat,(float)$lng)))throw new RuntimeException('No branch available within the configured road-distance coverage of your delivery address.');
     if(!ayooPabiliFlowReady($p))throw new RuntimeException('Pabili finding-rider SQL patch is required.');
 }
+/** Independent visibility overrides. Missing migration preserves existing rollout behavior. */
+function ayooPcVisibilityReady(PDO $p):bool{
+    static $ready=[];$id=spl_object_id($p);
+    if(!array_key_exists($id,$ready)){$q=$p->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='ayoo_so_visibility'");$ready[$id]=(int)$q->fetchColumn()===1;}
+    return $ready[$id];
+}
+function ayooPcVisibilityCity(string $city):string{return hash('sha256',mb_strtolower(trim($city)?:'Unassigned city'));}
+function ayooPcVisibilityFlags(PDO $p,string $brand):array{
+    if(!ayooPcVisibilityReady($p))return [];
+    $q=$p->prepare('SELECT scope_kind,scope_key FROM ayoo_so_visibility WHERE brand_slug=?');$q->execute([$brand]);$flags=[];
+    foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$flags[$r['scope_kind'].':'.$r['scope_key']]=true;
+    return $flags;
+}
+function ayooPcVisibilityAllowed(PDO $p,string $brand,string $branch):bool{
+    $flags=ayooPcVisibilityFlags($p,$brand);
+    if(!$flags)return true;
+    if(isset($flags['brand:*'])||isset($flags['branch:'.$branch]))return false;
+    $q=$p->prepare('SELECT city FROM ayoo_food_branch_candidates WHERE brand_slug=? AND branch_key=?');$q->execute([$brand,$branch]);$city=$q->fetchColumn();
+    return $city!==false&&!isset($flags['city:'.ayooPcVisibilityCity((string)$city)]);
+}
 /** Partner-owned branches are public only after explicit store approval and activation. */
 function ayooPcPartnerDiscoveryAllowed(PDO $p,string $brand,string $key):bool {
+    if(!ayooPcVisibilityAllowed($p,$brand,$key))return false;
     if(!preg_match('/^pp-[0-9]+$/D',$brand))return true;
     if($key!==$brand.'-pickup')return false;
     try{

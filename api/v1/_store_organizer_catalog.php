@@ -23,6 +23,7 @@ function ayooSoOfferDetail(PDO $p,int $offer,?int $vendor,bool $customer,?array 
     $branchVisible=($b['model']==='smart_pabili'||ayooVendorPubliclyVisible($p,(int)($b['vendor_id']??0)))&&($b['model']==='smart_pabili'
         ?(!empty($b['vendor_id'])&&$b['brand_status']==='active'&&!empty($b['type_active']))
         :($b['status']==='active'&&!empty($b['pin_verified'])&&!empty($b['owner_verified'])&&!empty($b['vendor_id'])&&$b['brand_status']==='active'&&!empty($b['type_active'])));
+    if($customer&&$b['model']==='smart_pabili'){require_once __DIR__.'/_pabili_catalog.php';if(!ayooPcPartnerDiscoveryAllowed($p,(string)$b['brand_slug'],(string)$b['branch_key']))throw new OutOfBoundsException('Product not found.');}
     if($customer&&(!$branchVisible||!$a['category_active']||$a['review_required']||in_array($a['availability'],['hidden','not_sold'],true)))throw new OutOfBoundsException('Product not found.');
     $d=$masterDetail??ayooCatalogDetail($p,(int)$a['product_id'],null,false);$product=&$d['product'];$canonicalId=(int)$product['id'];$config=ayooSoJson($a['configuration_overrides_json']);
     if($customer&&$product['service_type']==='pharmacy'&&$product['regulatory_status']!=='approved')throw new OutOfBoundsException('Product not found.');
