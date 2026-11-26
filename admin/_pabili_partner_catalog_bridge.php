@@ -164,18 +164,20 @@ function ppSellerLiveContext(PDO $p,int $id):?array{
     if($branch['status']!=='active'||!(int)$branch['user_id'])return null;
     return $link+['actor'=>(int)$branch['user_id']];
 }
-function ppSellerPublish(PDO $p,int $id,?int $productId=null):bool{
+function ppSellerPublish(PDO $p,int $id,?int $productId=null,?array $admin=null):bool{
     $scope=ppSellerLiveContext($p,$id);if(!$scope)return false;
+    if($admin!==null){if(!adminHasPermission('vendors.manage',$admin)||($productId!==null&&!adminHasPermission('products.manage',$admin)))throw new RuntimeException('Store management permission required.');$scope['actor']=(int)$admin['id'];}
     if($productId!==null)ppBridgeSyncProducts($p,$id,$scope['brand_slug'],$scope['branch_key'],$scope['actor'],$productId);
     else ppPublishStorePresentation($p,$id,$scope['branch_key'],$scope['actor']);
     if($productId!==null)$p->prepare('UPDATE ayoo_pp_catalog_links SET synced_at=CURRENT_TIMESTAMP WHERE partner_id=?')->execute([$id]);
-    ayooBrandAudit($p,$scope['actor'],'pabili_partner.self_service_published',$scope['branch_key'],['partner_id'=>$id,'product_id'=>$productId,'payment_authorized'=>false]);
+    ayooBrandAudit($p,$scope['actor'],$admin!==null?'pabili_partner.admin_published':'pabili_partner.self_service_published',$scope['branch_key'],['partner_id'=>$id,'product_id'=>$productId,'payment_authorized'=>false]);
     return true;
 }
 
 /** Category-only edits preserve existing catalog IDs, price, image, availability and active orders. */
-function ppSellerPublishCategoryChanges(PDO $p,int $id,array $productIds):void{
+function ppSellerPublishCategoryChanges(PDO $p,int $id,array $productIds,?array $admin=null):void{
     $scope=ppSellerLiveContext($p,$id);if(!$scope)return;
+    if($admin!==null){if(!adminHasPermission('vendors.manage',$admin)||!adminHasPermission('products.manage',$admin))throw new RuntimeException('Product management permission required.');$scope['actor']=(int)$admin['id'];}
     foreach(array_unique(array_map('intval',$productIds)) as $pid){
         $q=$p->prepare('SELECT c.name FROM ayoo_pp_products x JOIN ayoo_pp_categories c ON c.id=x.category_id AND c.partner_id=x.partner_id WHERE x.id=? AND x.partner_id=?');$q->execute([$pid,$id]);$category=$q->fetchColumn();
         if(!is_string($category))throw new RuntimeException('Product category not found.');
