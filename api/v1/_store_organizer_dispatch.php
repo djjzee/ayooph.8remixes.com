@@ -90,6 +90,7 @@ function ayooSoAssertCheckout(PDO $p,int $vendor,?float $lat,?float $lng,string 
     if(!ayooSoPublicReady($p)||!($b=ayooSoBranchVendor($p,$vendor)))return;
     $modeColumn=ayooSpReady($p)?'v.fulfillment_mode':"'partner_vendor' fulfillment_mode";
     $q=$p->prepare('SELECT s.revision,s.model,s.status,s.pin_verified,s.owner_verified,v.is_open,'. $modeColumn .',u.status account_status,br.status brand_status,t.active type_active FROM ayoo_so_branches s JOIN vendors v ON v.id=s.vendor_id JOIN users u ON u.id=v.user_id JOIN ayoo_so_brands br ON br.brand_slug=s.brand_slug JOIN ayoo_so_store_types t ON t.id=br.type_id WHERE s.vendor_id=?'.($p->inTransaction()?' FOR UPDATE':''));$q->execute([$vendor]);$current=$q->fetch(PDO::FETCH_ASSOC);
+    if($b['model']==='smart_pabili'&&!ayooPcPartnerDiscoveryAllowed($p,(string)$b['brand_slug'],(string)$b['branch_key']))throw new RuntimeException('This Pabili store is temporarily hidden.');
     $catalogTest=ayooSpCatalogTestCheckout($p,$vendor);
     $testPabili=$current&&$current['model']==='smart_pabili'&&($catalogTest||ayooSpSandboxCodCheckout($p,$vendor));
     $currentOwnerReady=$current&&($current['model']==='smart_pabili'||(bool)$current['owner_verified']);$currentPinReady=$current&&($testPabili||(bool)$current['pin_verified']);

@@ -100,4 +100,12 @@ ppGuard(!str_contains($portal,'Admin preview is read-only.')&&!str_contains($por
 ppGuard(str_contains($portal,"ppPortalNav('tab=products')")&&str_contains($portal,"ppPortalNav('draft_image='"),'Admin product form and draft image preserve store scope');
 ppGuard(str_contains($personalReview,'frame-ancestors')&&str_contains($personalReview,'SAMEORIGIN'),'Only same-origin embedded GCash review');
 ppGuard(str_contains($bridge,'ppSetStoreVisibility')&&str_contains($bridge,'SET listed=?,updated_by=?'),'Visibility updates existing listed gate without payment mutations');
+$organizerPage=file_get_contents($root.'/admin/store_organizer.php');
+$organizerWorkspace=file_get_contents($root.'/admin/_store_organizer_branch_workspace.php');
+$organizerActions=file_get_contents($root.'/admin/_store_organizer_actions.php');
+$organizerDispatch=file_get_contents($root.'/api/v1/_store_organizer_dispatch.php');
+$organizerMap=file_get_contents($root.'/admin/_store_organizer_map.php');
+ppGuard(str_contains($organizerPage,'soVisibilitySwitch')&&str_contains($organizerWorkspace,"'city',ayooPcVisibilityCity")&&str_contains($organizerWorkspace,"'branch',\$row['branch_key']"),'Brand, city and branch visibility controls');
+ppGuard(str_contains($organizerActions,'organizer.visibility_changed')&&str_contains($organizerActions,'DELETE FROM ayoo_so_visibility'),'Independent audited visibility overrides');
+ppGuard(str_contains($discovery,'ayooPcVisibilityAllowed')&&str_contains($organizerDispatch,'ayooPcPartnerDiscoveryAllowed')&&str_contains($organizerMap,'ayooPcPartnerDiscoveryAllowed'),'Visibility checked in discovery, checkout and map');
 echo "Partner portal static safety checks passed\n";
