@@ -92,3 +92,42 @@ window.AyooPartnerBannerCrop = async function(file, ratio=1) {
 })();
 
 (() => {document.querySelectorAll('[data-delete-category]').forEach(form=>form.addEventListener('submit',e=>{if(!window.confirm('Delete this category? All its products will move to Uncategorized. No products will be deleted.'))e.preventDefault();}));})();
+
+(() => {
+  const dialog=document.getElementById('pp-product-modal'),form=document.getElementById('pp-product-form');if(!dialog||!form)return;
+  const products=JSON.parse(document.getElementById('pp-product-data').textContent),initial=JSON.parse(document.getElementById('pp-product-initial').textContent);
+  const zone=form.querySelector('[data-pp-product-drop]'),source=zone.querySelector('[data-product-source]'),cropped=zone.querySelector('[data-product-cropped]'),preview=zone.querySelector('[data-product-preview]'),placeholder=zone.querySelector('[data-product-placeholder]'),status=zone.querySelector('[data-product-status]'),save=form.querySelector('[data-product-save]');
+  let busy=false,previewUrl='',existingPhoto='';
+  function showPhoto(url){preview.hidden=!url;placeholder.hidden=!!url;if(url)preview.src=url;else preview.removeAttribute('src');}
+  function sync(){save.disabled=busy||(!existingPhoto&&!cropped.files.length);}
+  function open(data=null,category=initial.default){
+    if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl='';form.reset();source.value='';cropped.value='';busy=false;
+    const edit=!!data?.id;existingPhoto=data?.photo||'';
+    form.elements.action.value=edit?'edit_product':'product';form.elements.product_id.value=edit?data.id:'';
+    form.elements.category_id.value=String(data?.category_id??category);form.elements.product_name.value=data?.name??'';form.elements.description.value=data?.description??'';form.elements.price.value=data?.price??'';form.elements.available.checked=data?.available??true;
+    document.getElementById('pp-product-modal-title').textContent=edit?'Edit Product':'Add Product';showPhoto(existingPhoto);status.textContent=existingPhoto?'Current photo. Drop a new image to replace it.':'';sync();if(!dialog.open)dialog.showModal();
+  }
+  async function choose(file){
+    if(!file||busy)return;
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){status.textContent='Choose JPG, PNG or WebP up to 5 MB.';return;}
+    busy=true;sync();
+    try{const result=await window.AyooPartnerBannerCrop(file,1);
+      if(!result){status.textContent='Crop cancelled. Previous photo preserved.';return;}
+      const transfer=new DataTransfer();transfer.items.add(result);cropped.files=transfer.files;
+      if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(result);showPhoto(previewUrl);status.textContent='Square WebP photo ready.';
+    }catch(e){status.textContent=e.message||'Unable to crop photo.';}finally{busy=false;sync();}
+  }
+  document.querySelectorAll('[data-pp-add-product]').forEach(btn=>btn.addEventListener('click',()=>open(null,+btn.dataset.category)));
+  document.querySelectorAll('.pp-product-edit').forEach(link=>link.addEventListener('click',e=>{const id=Number(new URL(link.href).searchParams.get('edit')),product=products.find(x=>x.id===id);if(product){e.preventDefault();open(product);}}));
+  dialog.querySelectorAll('[data-pp-product-close]').forEach(btn=>btn.addEventListener('click',()=>{if(!busy)dialog.close();}));
+  dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+  dialog.addEventListener('close',()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl='';});
+  zone.querySelector('[data-product-browse]').addEventListener('click',()=>source.click());
+  source.addEventListener('change',()=>{const file=source.files[0];source.value='';choose(file);});
+  zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('dragging');});
+  zone.addEventListener('dragleave',()=>zone.classList.remove('dragging'));
+  zone.addEventListener('drop',e=>{e.preventDefault();zone.classList.remove('dragging');choose(e.dataTransfer.files[0]);});
+  form.addEventListener('submit',e=>{if(busy||(!existingPhoto&&!cropped.files.length)){e.preventDefault();status.textContent='Choose a photo and confirm the square crop.';}});
+  if(initial.failed){const old=products.find(x=>x.id===initial.failed.id);open({...old,...initial.failed,photo:old?.photo||''});}
+  else if(initial.edit){const data=products.find(x=>x.id===initial.edit);if(data)open(data);}
+})();
