@@ -27,11 +27,11 @@ foreach(['pabilipartners'=>$list,'operators'=>$operators] as $section=>$page){
     foreach(['class="app-shell"','class="main ayoo-main"','class="topbar ayoo-topbar"','data-menu-close','assets/admin.css?v=28','assets/admin.js?v=24'] as $marker)ppGuard(str_contains($page,$marker),'Shared Admin shell: '.$section.' '.$marker);
 }
 ppGuard(!str_contains($list,'/pabili/partner/portal.css'),'Do not mix public registration CSS with Admin');
-foreach(['department-tabs','table-panel','For Review','Active','Suspended','ayooBrandSaveWeek','ayooSoAdminAction','1080 × 360 WebP','960 × 540 WebP'] as $marker)ppGuard(str_contains($list,$marker),'Partner table/settings: '.$marker);
-ppGuard(str_contains($list,"'scope'=>'branch'"),'Banner upload uses linked branch, not a posted identifier');
+foreach(['department-tabs','table-panel','For Review','Active','Suspended','Manage Store','apply_pickup'] as $marker)ppGuard(str_contains($list,$marker),'Partner table/settings: '.$marker);
+ppGuard(!str_contains($list,'save_hours')&&!str_contains($list,'save_banner')&&!str_contains($list,'draft_image')&&!str_contains($list,'Submitted product catalog'),'Admin partner page does not expose seller content or mutation actions');
 ppGuard(str_contains($list,'verifyCsrf()'),'Partner settings require CSRF');
 $branchJoin='b.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin AND b.brand_slug COLLATE utf8mb4_bin=l.brand_slug COLLATE utf8mb4_bin';
-ppGuard(substr_count($list,$branchJoin)===2,'Both list and settings lookups normalize mixed UTF8MB4 identifier collations');
+ppGuard(substr_count($list,$branchJoin)===1,'List lookup normalizes mixed UTF8MB4 identifier collations');
 ppGuard(str_contains($list,'s.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin'),'Catalog store join normalizes identifier collation');
 $settings=file_get_contents($root.'/pabili/partner/_settings.php');
 ppGuard(str_contains($portal,'?tab=settings'),'Partner Settings tab');
@@ -41,7 +41,7 @@ ppGuard(!str_contains($settings,'ON DUPLICATE KEY UPDATE account_type'),'Adding 
 ppGuard(str_contains($portal,'Add Personal GCash Account'),'Partner can add multiple GCash accounts');
 ppGuard(str_contains($settings,'already registered for your store'),'Duplicate number rejection');
 ppGuard(str_contains($bridge,'ppApplySellerSettings'),'Reviewed settings sync exists');
-ppGuard(str_contains($list,'apply_partner_settings'),'Admin explicit settings review');
+ppGuard(str_contains($list,'apply_pickup'),'Admin reviews only pickup changes');
 require_once $root.'/pabili/partner/_settings.php';
 $hours=array_fill(1,7,['mode'=>'closed']);$hours[1]=['mode'=>'hours','open'=>'18:00','close'=>'02:00'];$hours[2]=['mode'=>'all_day'];
 $parsed=ppDraftHours($hours);ppGuard($parsed[1]===['open'=>'18:00','close'=>'02:00']&&$parsed[2]===['all_day'=>1]&&$parsed[7]===['closed'=>1],'Weekly schedule normalization');
