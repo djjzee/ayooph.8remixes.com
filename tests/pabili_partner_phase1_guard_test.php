@@ -34,7 +34,7 @@ $branchJoin='b.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin A
 ppGuard(substr_count($list,$branchJoin)===1,'List lookup normalizes mixed UTF8MB4 identifier collations');
 ppGuard(str_contains($list,'s.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin'),'Catalog store join normalizes identifier collation');
 $settings=file_get_contents($root.'/pabili/partner/_settings.php');
-ppGuard(str_contains($portal,'?tab=settings'),'Partner Settings tab');
+ppGuard(str_contains($portal,"ppPortalNav('tab=settings')"),'Partner Settings tab preserves scoped navigation');
 ppGuard(str_contains($settings,'password_verify'),'Payment account edits require current password');
 ppGuard(str_contains($settings,"VALUES(?,?,?,'pending')"),'Additional personal accounts are pending only');
 ppGuard(!str_contains($settings,'ON DUPLICATE KEY UPDATE account_type'),'Adding accounts cannot overwrite registration account');
@@ -94,7 +94,10 @@ ppGuard(str_contains($personalReview,'INSERT INTO ayoo_pp_personal_reviews')&&st
 ppGuard(str_contains($settings,'ppPersonalIdentity')&&str_contains($settings,'hash_equals'),'Reviewed identity must match immutable enrolled details');
 ppGuard(!str_contains($personalReview,'UPDATE ayoo_pp_payment_accounts')&&!str_contains($personalReview,'UPDATE ayoo_pp_personal_accounts')&&!str_contains($personalReview,'ayoo_sp_v3_recipients'),'Review does not change enrolled identities or authorize payment');
 ppGuard(str_contains($list,'target="_blank"')&&str_contains($list,'?admin_view=')&&str_contains($list,'data-gcash'),'Table links to scoped portal and GCash modal');
-ppGuard(str_contains($portal,'Admin preview is read-only.')&&str_contains($portal,"adminHasPermission('vendors.manage',\$actor)")&&str_contains($portal,'ppPortalNav'),'Admin portal preview requires admin access and denies writes');
+ppGuard(str_contains($portal,'ppAdminStoreCsrf')&&str_contains($portal,"adminHasPermission('vendors.manage',\$actor)")&&str_contains($portal,'ppPortalNav'),'Admin store management requires scoped admin authorization');
+ppGuard(str_contains($portal,"adminHasPermission('products.manage',\$actor)")&&str_contains($portal,'ppAdminStoreAudit')&&str_contains($portal,'This action is not available in Admin store management.'),'Admin edits enforce product permission, audit and action allowlist');
+ppGuard(!str_contains($portal,'Admin preview is read-only.')&&!str_contains($portal,'Seller account is unchanged'),'Admin portal is editable');
+ppGuard(str_contains($portal,"ppPortalNav('tab=products')")&&str_contains($portal,"ppPortalNav('draft_image='"),'Admin product form and draft image preserve store scope');
 ppGuard(str_contains($personalReview,'frame-ancestors')&&str_contains($personalReview,'SAMEORIGIN'),'Only same-origin embedded GCash review');
 ppGuard(str_contains($bridge,'ppSetStoreVisibility')&&str_contains($bridge,'SET listed=?,updated_by=?'),'Visibility updates existing listed gate without payment mutations');
 echo "Partner portal static safety checks passed\n";
