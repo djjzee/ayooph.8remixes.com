@@ -98,3 +98,18 @@ function ppCategoryName(PDO $p,int $id,string $name):string{
     if(mb_strtolower(trim($name))==='uncategorized')throw new RuntimeException('Uncategorized is a reserved category.');
     return $name;
 }
+
+/** Store only a confirmed square crop, without a second destructive crop or JPEG conversion. */
+function ppProductPhoto(PDO $p):string{
+    if(!$p->inTransaction())throw new LogicException('Product photo requires a transaction.');
+    $f=$_FILES['photo']??null;
+    if(!is_array($f)||($f['error']??null)!==UPLOAD_ERR_OK||!is_string($f['tmp_name']??null)||!is_uploaded_file($f['tmp_name'])||filesize($f['tmp_name'])>5*1024*1024)throw new RuntimeException('Choose a photo and confirm the square crop.');
+    $info=@getimagesize($f['tmp_name']);
+    if(!$info||$info[2]!==IMAGETYPE_WEBP||$info[0]!==720||$info[1]!==720)throw new RuntimeException('Confirm the 1:1 product crop before saving.');
+    if(!function_exists('imagecreatefromstring')||!function_exists('imagewebp'))throw new RuntimeException('WebP image processing unavailable.');
+    $img=@imagecreatefromstring(file_get_contents($f['tmp_name']));if(!$img)throw new RuntimeException('Invalid product image.');
+    // Re-encode validated pixels to strip extraneous data and preserve the chosen crop.
+    ob_start();$ok=imagewebp($img,null,85);$bytes=ob_get_clean();imagedestroy($img);
+    if(!$ok||!$bytes)throw new RuntimeException('Unable to optimize product image.');
+    $token=bin2hex(random_bytes(24));$p->prepare('INSERT INTO ayoo_pp_media(token,image_data) VALUES(?,?)')->execute([$token,$bytes]);return $token;
+}
