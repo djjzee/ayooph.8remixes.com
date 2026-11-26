@@ -9,7 +9,7 @@ function ayooOperatorInstall(PDO $pdo):void {
     $pdo->exec("CREATE TABLE IF NOT EXISTS ayoo_operator_applications (
       id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, first_name VARCHAR(80) NOT NULL, middle_name VARCHAR(80) NOT NULL DEFAULT '', last_name VARCHAR(80) NOT NULL, age SMALLINT UNSIGNED NOT NULL,
       address VARCHAR(1000) NOT NULL, phone VARCHAR(20) NOT NULL, email VARCHAR(190) NOT NULL, city VARCHAR(160) NOT NULL, recruit_range VARCHAR(30) NOT NULL, capital_range VARCHAR(30) NOT NULL, experience VARCHAR(10) NOT NULL, motivation VARCHAR(2000) NOT NULL, questions VARCHAR(2000) NOT NULL,
-      equipment_agreed_at DATETIME NOT NULL, consent_at DATETIME NOT NULL, preferred_at DATETIME NOT NULL, meeting_method VARCHAR(20) NOT NULL, confirmed_slot DATETIME NULL UNIQUE, status VARCHAR(30) NOT NULL DEFAULT 'pending', review_note VARCHAR(1000) NOT NULL DEFAULT '',
+      equipment_agreed_at DATETIME NOT NULL, consent_at DATETIME NOT NULL, preferred_at DATETIME NULL, meeting_method VARCHAR(20) NULL, confirmed_slot DATETIME NULL UNIQUE, status VARCHAR(30) NOT NULL DEFAULT 'pending', review_note VARCHAR(1000) NOT NULL DEFAULT '',
       reviewed_by BIGINT UNSIGNED NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_op_app_status(status), KEY idx_op_app_email(email)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $pdo->exec("CREATE TABLE IF NOT EXISTS ayoo_operators (
@@ -21,6 +21,21 @@ function ayooOperatorInstall(PDO $pdo):void {
       rider_id BIGINT UNSIGNED PRIMARY KEY, operator_id BIGINT UNSIGNED NOT NULL, application_id BIGINT UNSIGNED NOT NULL UNIQUE, linked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(operator_id) REFERENCES ayoo_operators(id), FOREIGN KEY(rider_id) REFERENCES riders(id), FOREIGN KEY(application_id) REFERENCES partner_applications(id), KEY idx_op_riders(operator_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+/** Existing installations require an explicit, management-authorized schema upgrade. */
+function ayooOperatorOptionalMeetingReady(PDO $pdo):bool {
+    try {
+        $q=$pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ayoo_operator_applications' AND COLUMN_NAME IN('preferred_at','meeting_method') AND IS_NULLABLE='YES'");
+        return (int)$q->fetchColumn()===2;
+    } catch(Throwable $e){return false;}
+}
+function ayooOperatorUpgradeOptionalMeeting(PDO $pdo):void {
+    if($pdo->inTransaction())throw new RuntimeException('Finish the current transaction first.');
+    if(!ayooOperatorReady($pdo))throw new RuntimeException('Install the operator tables first.');
+    if(!ayooOperatorOptionalMeetingReady($pdo)){
+        $pdo->exec("ALTER TABLE ayoo_operator_applications MODIFY preferred_at DATETIME NULL, MODIFY meeting_method VARCHAR(20) NULL");
+    }
+    if(!ayooOperatorOptionalMeetingReady($pdo))throw new RuntimeException('Unable to enable optional meeting requests.');
 }
 function ayooOperatorCode(string $code):string {
     $code=strtoupper(trim($code));
@@ -70,9 +85,16 @@ function ayooOperatorApplication(array $in):array {
     $v['email']=strtolower($v['email']);if(!filter_var($v['email'],FILTER_VALIDATE_EMAIL))throw new RuntimeException('Enter a valid email.');
     $age=filter_var($in['age']??null,FILTER_VALIDATE_INT);if($age===false||$age<18||$age>120)throw new RuntimeException('Applicants must be at least 18 years old.');$v['age']=$age;
     $phone=preg_replace('/\D/','',ayooOperatorText($in,'phone',30));if(strlen($phone)===12&&str_starts_with($phone,'63'))$phone=substr($phone,2);if(strlen($phone)===11&&str_starts_with($phone,'0'))$phone=substr($phone,1);if(!preg_match('/^9[0-9]{9}$/D',$phone))throw new RuntimeException('Enter a valid Philippine mobile number.');$v['phone']='+63'.$phone;
-    foreach(['recruit_range'=>['1-10','11-25','26-50','51-100','100+'],'capital_range'=>['below-25000','25000-49999','50000-99999','100000-249999','250000+'],'experience'=>['yes','no'],'meeting_method'=>['online','face-to-face']] as $k=>$choices){$v[$k]=ayooOperatorText($in,$k,30);if(!in_array($v[$k],$choices,true))throw new RuntimeException('Select '.str_replace('_',' ',$k).'.');}
+    foreach(['recruit_range'=>['1-10','11-25','26-50','51-100','100+'],'capital_range'=>['below-25000','25000-49999','50000-99999','100000-249999','250000+'],'experience'=>['yes','no']] as $k=>$choices){$v[$k]=ayooOperatorText($in,$k,30);if(!in_array($v[$k],$choices,true))throw new RuntimeException('Select '.str_replace('_',' ',$k).'.');}
     if(($in['equipment']??'')!=='1'||($in['consent']??'')!=='1')throw new RuntimeException('Confirm equipment requirements and privacy consent.');
-    $v['preferred_at']=ayooOperatorDate(ayooOperatorText($in,'meeting_date',10),ayooOperatorText($in,'meeting_time',5));
+    if(($in['skip_meeting']??'')==='1'){
+        $v['meeting_method']=null;
+        $v['preferred_at']=null;
+    }else{
+        $v['meeting_method']=ayooOperatorText($in,'meeting_method',30);
+        if(!in_array($v['meeting_method'],['online','face-to-face'],true))throw new RuntimeException('Select meeting method.');
+        $v['preferred_at']=ayooOperatorDate(ayooOperatorText($in,'meeting_date',10),ayooOperatorText($in,'meeting_time',5));
+    }
     return $v;
 }
 function ayooOperatorShareBps(mixed $raw):int {
