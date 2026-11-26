@@ -53,11 +53,25 @@ function ppDraftImage(array $draft,string $kind):?string{
 function ppPersonalAccountsReady(PDO $p):bool{
     try{$p->query('SELECT id,partner_id,holder_name,mobile_number,status FROM ayoo_pp_personal_accounts LIMIT 0');return true;}catch(PDOException $e){return false;}
 }
+function ppPersonalReviewReady(PDO $p):bool{
+    try{$p->query('SELECT id,partner_id,account_source,account_id,identity_hash,decision,reviewed_by,review_note,created_at FROM ayoo_pp_personal_reviews LIMIT 0');return true;}catch(PDOException $e){return false;}
+}
+function ppPersonalIdentity(array $row):string{
+    return hash('sha256',json_encode([(string)$row['source'],(int)$row['account_id'],(string)$row['holder_name'],(string)$row['mobile_number']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+}
 function ppPersonalAccounts(PDO $p,int $id):array{
-    // Retain the original registration account and its private QR evidence.
-    $q=$p->prepare("SELECT holder_name,mobile_number,status FROM ayoo_pp_payment_accounts WHERE partner_id=? AND account_type='personal' AND provider='gcash'");$q->execute([$id]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+    // The original registration and every additional account remain immutable.
+    $q=$p->prepare("SELECT 'registration' source,0 account_id,holder_name,mobile_number,status FROM ayoo_pp_payment_accounts WHERE partner_id=? AND account_type='personal' AND provider='gcash'");$q->execute([$id]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
     if(ppPersonalAccountsReady($p)){
-        $q=$p->prepare('SELECT holder_name,mobile_number,status FROM ayoo_pp_personal_accounts WHERE partner_id=? ORDER BY id');$q->execute([$id]);$rows=array_merge($rows,$q->fetchAll(PDO::FETCH_ASSOC));
+        $q=$p->prepare("SELECT 'additional' source,id account_id,holder_name,mobile_number,status FROM ayoo_pp_personal_accounts WHERE partner_id=? ORDER BY id");$q->execute([$id]);$rows=array_merge($rows,$q->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if($rows&&ppPersonalReviewReady($p)){
+        $q=$p->prepare('SELECT r.* FROM ayoo_pp_personal_reviews r JOIN (SELECT MAX(id) latest FROM ayoo_pp_personal_reviews WHERE partner_id=? GROUP BY account_source,account_id) x ON x.latest=r.id');$q->execute([$id]);$reviews=[];
+        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$reviews[$r['account_source'].':'.$r['account_id']]=$r;
+        foreach($rows as &$row){
+            $r=$reviews[$row['source'].':'.$row['account_id']]??null;
+            if($r&&hash_equals((string)$r['identity_hash'],ppPersonalIdentity($row))){$row['status']=$r['decision'];$row['review_id']=(int)$r['id'];$row['reviewed_at']=$r['created_at'];}
+        }unset($row);
     }
     return $rows;
 }

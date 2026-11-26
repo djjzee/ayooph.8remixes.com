@@ -88,4 +88,9 @@ ppGuard(str_contains($portal,'$groupedProducts')&&str_contains($portal,'pp-produ
 ppGuard(str_contains($core,'function ppProductPhoto')&&str_contains($core,'IMAGETYPE_WEBP')&&str_contains($core,'Confirm the 1:1 product crop'),'Server validates square WebP product crop');
 ppGuard(str_contains($portalJs,'AyooPartnerBannerCrop(file,1)')&&str_contains($portalJs,'data-pp-product-drop'),'Product drop and square crop');
 ppGuard(str_contains($media,"IMAGETYPE_JPEG=>'image/jpeg'")&&str_contains($media,"IMAGETYPE_WEBP=>'image/webp'"),'Existing JPEG and new WebP media remain compatible');
+$personalReview=file_get_contents($root.'/admin/pabili_partner_payment_review.php');
+ppGuard(str_contains($personalReview,'verifyCsrf()')&&str_contains($personalReview,'adminContactAccess')&&str_contains($personalReview,'ppLockAccount'),'Private account review is permission-scoped, CSRF protected and locked');
+ppGuard(str_contains($personalReview,'INSERT INTO ayoo_pp_personal_reviews')&&str_contains($personalReview,'confirm_identity'),'Append-only independent identity review');
+ppGuard(str_contains($settings,'ppPersonalIdentity')&&str_contains($settings,'hash_equals'),'Reviewed identity must match immutable enrolled details');
+ppGuard(!str_contains($personalReview,'UPDATE ayoo_pp_payment_accounts')&&!str_contains($personalReview,'UPDATE ayoo_pp_personal_accounts')&&!str_contains($personalReview,'ayoo_sp_v3_recipients'),'Review does not change enrolled identities or authorize payment');
 echo "Partner portal static safety checks passed\n";
