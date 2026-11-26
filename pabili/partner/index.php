@@ -35,13 +35,37 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if(!$account)throw new RuntimeException('Please sign in.');
         $id=(int)$account['id'];
         if($action==='logout'){$_SESSION=[];session_destroy();ppRedirect();}
-        if($action==='category'){
-            $tab='categories';$p->beginTransaction();ppLockAccount($p,$id);$p->prepare('INSERT INTO ayoo_pp_categories(partner_id,name) VALUES(?,?)')->execute([$id,ppText('category_name',100)]);$p->commit();header('Location: ?tab=categories',true,303);exit;
+        if(in_array($action,['category','edit_category','delete_category'],true)){
+            $tab='categories';$p->beginTransaction();ppLockAccount($p,$id);$fallback=ppUncategorized($p,$id,true);$changed=[];
+            if($action==='category'){
+                $p->prepare('INSERT INTO ayoo_pp_categories(partner_id,name) VALUES(?,?)')->execute([$id,ppCategoryName($p,$id,ppText('category_name',100))]);
+            }else{
+                $category=ppCategoryTarget($p,$id,(int)($_POST['category_id']??0));
+                if($category===$fallback)throw new RuntimeException('Uncategorized cannot be renamed or deleted.');
+                $q=$p->prepare('SELECT id FROM ayoo_pp_products WHERE partner_id=? AND category_id=? ORDER BY id FOR UPDATE');$q->execute([$id,$category]);$changed=$q->fetchAll(PDO::FETCH_COLUMN);
+                if($action==='edit_category'){
+                    $p->prepare('UPDATE ayoo_pp_categories SET name=? WHERE partner_id=? AND id=?')->execute([ppCategoryName($p,$id,ppText('category_name',100)),$id,$category]);
+                }else{
+                    // Preserve all products, photos, prices and availability before deleting category.
+                    $p->prepare('UPDATE ayoo_pp_products SET category_id=? WHERE partner_id=? AND category_id=?')->execute([$fallback,$id,$category]);
+                    $p->prepare('DELETE FROM ayoo_pp_categories WHERE partner_id=? AND id=?')->execute([$id,$category]);
+                }
+            }
+            if($changed){require_once dirname(__DIR__,2).'/admin/_pabili_partner_catalog_bridge.php';ppSellerPublishCategoryChanges($p,$id,$changed);}
+            $p->commit();header('Location: ?tab=categories&saved=1',true,303);exit;
+        }
+        if($action==='move_product'){
+            $tab='products';$pid=(int)($_POST['product_id']??0);$p->beginTransaction();ppLockAccount($p,$id);
+            $category=ppCategoryTarget($p,$id,(int)($_POST['category_id']??0));
+            $q=$p->prepare('SELECT id FROM ayoo_pp_products WHERE partner_id=? AND id=? FOR UPDATE');$q->execute([$id,$pid]);if(!$q->fetchColumn())throw new RuntimeException('Product not found.');
+            $p->prepare('UPDATE ayoo_pp_products SET category_id=? WHERE partner_id=? AND id=?')->execute([$category,$id,$pid]);
+            require_once dirname(__DIR__,2).'/admin/_pabili_partner_catalog_bridge.php';ppSellerPublishCategoryChanges($p,$id,[$pid]);
+            $p->commit();header('Location: ?tab=products&saved=1',true,303);exit;
         }
         if($action==='product'||$action==='edit_product'){
-            $category=(int)($_POST['category_id']??0);$q=$p->prepare('SELECT id FROM ayoo_pp_categories WHERE partner_id=? AND id=?');$q->execute([$id,$category]);if(!$q->fetchColumn())throw new RuntimeException('Select one of your categories.');
+            $category=(int)($_POST['category_id']??0);
             $name=ppText('product_name',180);$description=ppText('description',3000);$price=ppText('price',12);if(!preg_match('/^\d{1,8}(\.\d{1,2})?$/D',$price)||(float)$price<=0)throw new RuntimeException('Enter a valid positive peso price.');
-            $p->beginTransaction();ppLockAccount($p,$id);
+            $p->beginTransaction();ppLockAccount($p,$id);$category=ppCategoryTarget($p,$id,$category);
             if($action==='product'){
                 $photo=ppImage($p,'photo');$p->prepare('INSERT INTO ayoo_pp_products(partner_id,category_id,name,description,price,photo_token,available) VALUES(?,?,?,?,?,?,?)')->execute([$id,$category,$name,$description,$price,$photo,isset($_POST['available'])?1:0]);$pid=(int)$p->lastInsertId();
             }else{
@@ -87,7 +111,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         throw new RuntimeException('Unsupported action.');
     }catch(Throwable $e){if($p->inTransaction())$p->rollBack();$error=$e instanceof PDOException?'Unable to save. Check for duplicate email or category.':($e instanceof RuntimeException?$e->getMessage():'Unable to complete request.');}
 }
-$cats=$products=[];$edit=null;$receiving=[];$personalAccounts=[];$hours=[];$linked=null;$liveMedia=[];$storeLive=false;
+$cats=$products=[];$edit=null;$fallbackId=0;$categoryCounts=[];$categoryEdit=null;$receiving=[];$personalAccounts=[];$hours=[];$linked=null;$liveMedia=[];$storeLive=false;
 if($account){
     $linked=ppCatalogLink($p,(int)$account['id']);$parts=ppLocationParts($p,(int)$account['id']);
     if($linked&&empty($parts['city'])){try{$q=$p->prepare('SELECT city,province FROM ayoo_food_branch_candidates WHERE branch_key=?');$q->execute([$linked['branch_key']]);$existingParts=$q->fetch(PDO::FETCH_ASSOC)?:[];foreach(['city','province'] as $field)if(empty($parts[$field]))$parts[$field]=$existingParts[$field]??'';}catch(PDOException $e){}}
@@ -96,9 +120,10 @@ if($account){
     $q=$p->prepare('SELECT account_type,provider,holder_name,mobile_number,status FROM ayoo_pp_payment_accounts WHERE partner_id=?');$q->execute([$account['id']]);$receiving=$q->fetch(PDO::FETCH_ASSOC)?:[];$personalAccounts=ppPersonalAccounts($p,(int)$account['id']);
     if($draft&&$draft['hours_json'])$hours=json_decode($draft['hours_json'],true)?:[];
     elseif($linked){try{$q=$p->prepare('SELECT weekday,opens_at,closes_at,is_closed,is_24_hours FROM ayoo_brand_branch_hours WHERE branch_key=?');$q->execute([$linked['branch_key']]);foreach($q->fetchAll(PDO::FETCH_ASSOC) as $h)$hours[(int)$h['weekday']]=$h['is_closed']?['closed'=>1]:($h['is_24_hours']?['all_day'=>1]:['open'=>substr((string)$h['opens_at'],0,5),'close'=>substr((string)$h['closes_at'],0,5)]);}catch(PDOException $e){}}
-    $q=$p->prepare('SELECT * FROM ayoo_pp_categories WHERE partner_id=? ORDER BY name');$q->execute([$account['id']]);$cats=$q->fetchAll(PDO::FETCH_ASSOC);
+    $q=$p->prepare('SELECT * FROM ayoo_pp_categories WHERE partner_id=? ORDER BY name');$q->execute([$account['id']]);$cats=$q->fetchAll(PDO::FETCH_ASSOC);$fallbackId=ppUncategorized($p,(int)$account['id']);if(!$fallbackId)$cats[]=['id'=>0,'name'=>'Uncategorized'];
+    if($tab==='categories')foreach($cats as $cat)if((int)$cat['id']!==$fallbackId&&(int)$cat['id']===(int)($_GET['edit_category']??0))$categoryEdit=$cat;
     $q=$p->prepare('SELECT p.*,c.name category_name FROM ayoo_pp_products p JOIN ayoo_pp_categories c ON c.id=p.category_id AND c.partner_id=p.partner_id WHERE p.partner_id=? ORDER BY p.id DESC');$q->execute([$account['id']]);$products=$q->fetchAll(PDO::FETCH_ASSOC);
-    foreach($products as $product)if((int)$product['id']===(int)($_GET['edit']??0))$edit=$product;
+    foreach($products as $product){$cid=(int)$product['category_id'];$categoryCounts[$cid]=($categoryCounts[$cid]??0)+1;if((int)$product['id']===(int)($_GET['edit']??0))$edit=$product;}
 }
 function ppHidden(string $action):void{echo '<input type="hidden" name="csrf" value="'.ppEsc(ppCsrf()).'"><input type="hidden" name="action" value="'.ppEsc($action).'">';}
 function ppField(string $name,string $label,string $type='text',string $value='',bool $required=true):void{echo '<label>'.ppEsc($label).'<input name="'.ppEsc($name).'" type="'.ppEsc($type).'" value="'.ppEsc($value).'" '.($required?'required':'').'></label>';}
@@ -106,7 +131,7 @@ function ppLocation(?array $account):void{
     echo '<div class="pp-location-fields">';ppField('address','Street, building / house no. and barangay','text',$account['address']??'');ppField('city','City / Municipality','text',$account['city']??'');ppField('province','Province / Region','text',$account['province']??'');echo '</div>';
     echo '<label>Pin your exact store entrance</label><div id="pp-map"></div><button type="button" class="secondary" id="pp-gps">Use current location</button><p id="pp-point" role="status">Tap the map or drag the pin to confirm pickup location.</p><input type="hidden" name="latitude" id="pp-lat" value="'.ppEsc($account['latitude']??'').'"><input type="hidden" name="longitude" id="pp-lng" value="'.ppEsc($account['longitude']??'').'">';
 }
-?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Pabili Partner</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.css"><link rel="stylesheet" href="portal.css?v=6"></head><body class="<?=$account?'pp-dashboard':'pp-auth'?>">
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Pabili Partner</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.css"><link rel="stylesheet" href="portal.css?v=7"></head><body class="<?=$account?'pp-dashboard':'pp-auth'?>">
 <?php if($account):?><div class="pp-app-shell"><aside class="pp-sidebar" id="pp-sidebar" aria-label="Partner navigation"><a class="pp-brand" href="./"><img src="/admin/assets/ayoo-logo-full.webp" alt="AYOO"><span>Pabili Partner</span></a><div class="pp-sidebar-store"><img src="media.php?id=<?=ppEsc($account['logo_token'])?>" alt=""><div><b><?=ppEsc($account['business_name'])?></b><small><?=ppEsc(ucfirst($account['status']))?></small></div></div><nav class="pp-nav" aria-label="Main navigation"><span class="pp-nav-label">STORE MANAGEMENT</span><a href="./" class="<?=$tab==='products'?'active':''?>" <?=$tab==='products'?'aria-current="page"':''?>><span aria-hidden="true">▦</span> Products</a><a href="?tab=categories" class="<?=$tab==='categories'?'active':''?>" <?=$tab==='categories'?'aria-current="page"':''?>><span aria-hidden="true">▤</span> Categories</a><a href="?tab=settings" class="<?=$tab==='settings'?'active':''?>" <?=$tab==='settings'?'aria-current="page"':''?>><span aria-hidden="true">⚙</span> Settings</a><div class="pp-nav-sub"><?php foreach($settingsTabs as $key=>$label):?><a href="?tab=settings&amp;section=<?=$key?>" class="<?=$tab==='settings'&&$settingsTab===$key?'active':''?>" <?=$tab==='settings'&&$settingsTab===$key?'aria-current="page"':''?>><?=ppEsc($label)?></a><?php endforeach;?></div></nav><form method="post" class="pp-sidebar-logout"><?php ppHidden('logout');?><button class="secondary">Log out</button></form></aside><button class="pp-scrim" data-pp-menu-close type="button" aria-label="Close navigation" hidden></button><div class="pp-workspace"><?php endif;?>
 <header><?php if($account):?><button type="button" class="pp-menu-button secondary" data-pp-menu aria-controls="pp-sidebar" aria-expanded="false" aria-label="Open navigation">☰</button><?php endif;?><a href="/"><img src="/admin/assets/ayoo-logo-full.webp" alt="AYOO"></a><b><?=$account?ppEsc($account['business_name']):'Pabili Partner'?></b><?php if(!$account):?><a href="?view=login">Partner login</a><?php endif;?></header>
 <main><?php if($error):?><p class="error" role="alert"><?=ppEsc($error)?></p><?php endif;?>
@@ -119,14 +144,17 @@ function ppLocation(?array $account):void{
 <?php elseif(!$account):?><section class="panel"><h1>Partner login</h1><form method="post"><?php ppHidden('login');ppField('email','Business email','email');ppField('password','Password','password');?><button>Log in</button><a href="./">Become a Pabili Partner</a></form></section>
 <?php else:?>
 <div class="pp-page-head"><span>STORE MANAGEMENT</span><h1><?=$tab==='settings'?'Settings':($tab==='categories'?'Categories':'Products')?></h1><p><?=$tab==='settings'?'Manage your store details and receiving accounts.':($tab==='categories'?'Organize your product catalog.':'Manage your product catalog.')?></p></div>
-<?php if($tab==='categories'):?><section class="panel"><h2>Product categories</h2><form method="post"><?php ppHidden('category');ppField('category_name','Category name');?><button>Add category</button></form><ul><?php foreach($cats as $c):?><li><?=ppEsc($c['name'])?></li><?php endforeach;?></ul></section>
+<?php if($tab==='categories'):?>
+<?php if(isset($_GET['saved'])):?><p class="pp-success" role="status">Category saved. Products are preserved.</p><?php endif;?>
+<section class="panel"><h2><?=$categoryEdit?'Edit category':'Add category'?></h2><form method="post" class="pp-category-form"><?php ppHidden($categoryEdit?'edit_category':'category');if($categoryEdit):?><input type="hidden" name="category_id" value="<?=(int)$categoryEdit['id']?>"><?php endif;ppField('category_name','Category name','text',$categoryEdit['name']??'');?><div class="pp-category-actions"><button><?=$categoryEdit?'Update Category':'+ Add Category'?></button><?php if($categoryEdit):?><a class="pp-action" href="?tab=categories">Cancel</a><?php endif;?></div></form></section>
+<section class="panel"><h2>Product categories</h2><p>Deleting a category moves its products to Uncategorized. No products are deleted.</p><div class="pp-category-list"><?php foreach($cats as $c):$cid=(int)$c['id'];$reserved=$cid===$fallbackId;?><div class="pp-category-row"><div><b><?=ppEsc($c['name'])?></b><small><?=($categoryCounts[$cid]??0)?> product(s)<?=$reserved?' · Default category':''?></small></div><div class="pp-category-actions"><?php if(!$reserved):?><a class="pp-action" href="?tab=categories&amp;edit_category=<?=$cid?>">Edit</a><form method="post" data-delete-category><?php ppHidden('delete_category');?><input type="hidden" name="category_id" value="<?=$cid?>"><button class="pp-danger" type="submit">Delete</button></form><?php else:?><span class="pp-category-default">Protected</span><?php endif;?></div></div><?php endforeach;?></div></section>
 
-<?php elseif($tab==='products'):?><div class="stats pp-product-stats"><b><?=count($cats)?> categories</b><b><?=count($products)?> products</b><a href="?tab=categories">Manage categories</a></div>
+<?php elseif($tab==='products'):?><?php if(isset($_GET['saved'])):?><p class="pp-success" role="status">Product saved.</p><?php endif;?><div class="stats pp-product-stats"><b><?=count($cats)?> categories</b><b><?=count($products)?> products</b><a href="?tab=categories">Manage categories</a></div>
 <section class="panel"><h2><?=$edit?'Edit product':'Add product'?></h2><?php if(!$cats):?><p>Add a category first.</p><?php else:?><form method="post" enctype="multipart/form-data"><?php ppHidden($edit?'edit_product':'product');?><?php if($edit):?><input type="hidden" name="product_id" value="<?=(int)$edit['id']?>"><?php endif;?>
-<label>Product category<select name="category_id" required><?php foreach($cats as $c):?><option value="<?=(int)$c['id']?>" <?=($edit&&(int)$edit['category_id']===(int)$c['id'])?'selected':''?>><?=ppEsc($c['name'])?></option><?php endforeach;?></select></label>
+<label>Product category<select name="category_id" required><?php foreach($cats as $c):?><option value="<?=(int)$c['id']?>" <?=($edit?(int)$edit['category_id']===(int)$c['id']:(int)$c['id']===$fallbackId)?'selected':''?>><?=ppEsc($c['name'])?></option><?php endforeach;?></select></label>
 <?php ppField('product_name','Product name','text',$edit['name']??'');?><label>Product details<textarea name="description" required maxlength="3000"><?=ppEsc($edit['description']??'')?></textarea></label>
 <?php ppField('price','Price (PHP)','text',$edit['price']??'');?><label>Product photo (automatically cropped to 800 × 800)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" <?=$edit?'':'required'?>></label><label class="check"><input type="checkbox" name="available" <?=!$edit||$edit['available']?'checked':''?>> Available</label><button>Save product</button><?php if($edit):?><a href="./">Cancel edit</a><?php endif;?></form><?php endif;?></section>
-<section class="panel"><h2>My products</h2><div class="products"><?php foreach($products as $product):?><article><img src="media.php?id=<?=ppEsc($product['photo_token'])?>" alt="" loading="lazy"><h3><?=ppEsc($product['name'])?></h3><p><?=ppEsc($product['category_name'])?> · ₱<?=ppEsc($product['price'])?></p><p><?=$product['available']?'Available':'Unavailable'?></p><a href="?edit=<?=(int)$product['id']?>">Edit product</a></article><?php endforeach;?></div></section>
+<section class="panel"><h2>My products</h2><div class="products"><?php foreach($products as $product):?><article><img src="media.php?id=<?=ppEsc($product['photo_token'])?>" alt="" loading="lazy"><h3><?=ppEsc($product['name'])?></h3><p><?=ppEsc($product['category_name'])?> · ₱<?=ppEsc($product['price'])?></p><p><?=$product['available']?'Available':'Unavailable'?></p><a href="?edit=<?=(int)$product['id']?>">Edit product</a><form class="pp-move-product" method="post"><?php ppHidden('move_product');?><input type="hidden" name="product_id" value="<?=(int)$product['id']?>"><label>Move to category<select name="category_id"><?php foreach($cats as $c):?><option value="<?=(int)$c['id']?>" <?=((int)$product['category_id']===(int)$c['id'])?'selected':''?>><?=ppEsc($c['name'])?></option><?php endforeach;?></select></label><button class="secondary">Move</button></form></article><?php endforeach;?></div></section>
 <?php else:?>
 <?php if(isset($_GET['saved'])):?><p class="pp-success" role="status"><?=isset($_GET['published'])?'Saved and published.':($settingsTab==='personal'?'Account saved for verification.':($settingsTab==='location'&&$linked?'Location change submitted.':'Saved.'))?></p><?php endif;?>
 <nav class="pp-tabs pp-settings-tabs" aria-label="Settings sections"><?php foreach($settingsTabs as $key=>$label):?><a class="<?=$settingsTab===$key?'active':''?>" href="?tab=settings&amp;section=<?=$key?>" <?=$settingsTab===$key?'aria-current="page"':''?>><?=ppEsc($label)?></a><?php endforeach;?></nav>
@@ -142,4 +170,4 @@ function ppLocation(?array $account):void{
 <p>Personal QR payments are not enabled yet. AYOO must independently verify the receiving account and supported payment provider integration.</p></section>
 <?php endif;?>
 <?php endif;?>
-<?php endif;?></main><?php if($account):?></div></div><?php endif;?><script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js"></script><script src="portal.js?v=6"></script></body></html>
+<?php endif;?></main><?php if($account):?></div></div><?php endif;?><script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.16.0/dist/maplibre-gl.js"></script><script src="portal.js?v=7"></script></body></html>
