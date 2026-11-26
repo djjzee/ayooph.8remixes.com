@@ -93,4 +93,8 @@ ppGuard(str_contains($personalReview,'verifyCsrf()')&&str_contains($personalRevi
 ppGuard(str_contains($personalReview,'INSERT INTO ayoo_pp_personal_reviews')&&str_contains($personalReview,'confirm_identity'),'Append-only independent identity review');
 ppGuard(str_contains($settings,'ppPersonalIdentity')&&str_contains($settings,'hash_equals'),'Reviewed identity must match immutable enrolled details');
 ppGuard(!str_contains($personalReview,'UPDATE ayoo_pp_payment_accounts')&&!str_contains($personalReview,'UPDATE ayoo_pp_personal_accounts')&&!str_contains($personalReview,'ayoo_sp_v3_recipients'),'Review does not change enrolled identities or authorize payment');
+ppGuard(str_contains($list,'target="_blank"')&&str_contains($list,'?admin_view=')&&str_contains($list,'data-gcash'),'Table links to scoped portal and GCash modal');
+ppGuard(str_contains($portal,'Admin preview is read-only.')&&str_contains($portal,"adminHasPermission('vendors.manage',\$actor)")&&str_contains($portal,'ppPortalNav'),'Admin portal preview requires admin access and denies writes');
+ppGuard(str_contains($personalReview,'frame-ancestors')&&str_contains($personalReview,'SAMEORIGIN'),'Only same-origin embedded GCash review');
+ppGuard(str_contains($bridge,'ppSetStoreVisibility')&&str_contains($bridge,'SET listed=?,updated_by=?'),'Visibility updates existing listed gate without payment mutations');
 echo "Partner portal static safety checks passed\n";

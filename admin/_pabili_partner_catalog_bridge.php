@@ -189,3 +189,16 @@ function ppSellerPublishCategoryChanges(PDO $p,int $id,array $productIds):void{
     $p->prepare('UPDATE ayoo_pp_catalog_links SET synced_at=CURRENT_TIMESTAMP WHERE partner_id=?')->execute([$id]);
     ayooBrandAudit($p,$scope['actor'],'pabili_partner.categories_updated',$scope['branch_key'],['partner_id'=>$id,'products'=>count($productIds)]);
 }
+
+/** Hide/show discovery without changing checkout permissions, store status, or active orders. */
+function ppSetStoreVisibility(PDO $p,array $admin,int $id,bool $visible):void{
+    if(!adminHasPermission('vendors.manage',$admin))throw new RuntimeException('Store management permission required.');
+    ayooSoAtomic($p,function()use($p,$admin,$id,$visible){
+        ppLockAccount($p,$id);$link=ppCatalogLink($p,$id);
+        if(!$link||$link['brand_slug']!=='pp-'.$id||$link['branch_key']!==$link['brand_slug'].'-pickup')throw new RuntimeException('Approve the store first.');
+        $q=$p->prepare("SELECT a.status,b.status branch_status,b.model,s.pickup_verified,s.listed FROM ayoo_pp_accounts a JOIN ayoo_pp_catalog_links l ON l.partner_id=a.id JOIN ayoo_so_branches b ON b.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin AND b.brand_slug COLLATE utf8mb4_bin=l.brand_slug COLLATE utf8mb4_bin JOIN ayoo_pabili_catalog_stores s ON s.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin WHERE a.id=? FOR UPDATE");$q->execute([$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$row||$row['status']!=='verified'||$row['branch_status']!=='active'||$row['model']!=='smart_pabili'||!(int)$row['pickup_verified'])throw new RuntimeException('Only approved, active stores with verified pickup can be shown or hidden.');
+        $p->prepare('UPDATE ayoo_pabili_catalog_stores SET listed=?,updated_by=?,revision=revision+1 WHERE branch_key=?')->execute([$visible?1:0,(int)$admin['id'],$link['branch_key']]);
+        ayooBrandAudit($p,(int)$admin['id'],'pabili_partner.visibility_changed',$link['branch_key'],['partner_id'=>$id,'listed'=>$visible,'payment_authorized'=>false]);
+    });
+}
