@@ -6,7 +6,7 @@ function ayooSpV3Incident(PDO $pdo,int $order,int $actor,string $kind,string $no
 }
 function ayooSpV3ProofChallenge(PDO $pdo,int $order,int $actor,string $device,string $kind):array {
  if(!in_array($kind,['receipt','pickup_items','dropoff_package'],true))throw new RuntimeException('Unsupported proof type.');
- $o=ayooSpV3Context($pdo,$order,$actor,$device,$kind!=='dropoff_package');
+ $o=ayooSpV3Context($pdo,$order,$actor,$device,$kind!=='dropoff_package',true);
  if(!ayooSpV2StorePaid($pdo,$order))throw new RuntimeException('store_not_paid: Confirmed store payment is required before purchase evidence.');
  if($kind==='dropoff_package'){
   if(!in_array($o['status'],['picked_up','on_the_way'],true))throw new RuntimeException('Start delivery before capturing the drop-off package.');ayooSpV3DropoffGps($pdo,$o);
@@ -24,7 +24,7 @@ function ayooSpV3DropoffGps(PDO $pdo,array $o):void {
  throw new RuntimeException('dropoff_location_required: Move closer to the customer location, then take the drop-off photo.');
 }
 function ayooSpV3Upload(PDO $pdo,int $order,int $actor,string $device,array $in):array {
- $kind=(string)($in['kind']??'');$o=ayooSpV3Context($pdo,$order,$actor,$device,$kind!=='dropoff_package');$token=(string)($in['challenge']??'');$hash=hash('sha256',$token);
+ $kind=(string)($in['kind']??'');$o=ayooSpV3Context($pdo,$order,$actor,$device,$kind!=='dropoff_package',true);$token=(string)($in['challenge']??'');$hash=hash('sha256',$token);
  $q=$pdo->prepare('SELECT *,expires_at_utc>UTC_TIMESTAMP(6) valid FROM ayoo_sp_v3_proof_challenges WHERE token_hash=? AND order_id=? AND rider_id=? FOR UPDATE');$q->execute([$hash,$order,(int)$o['rider_id']]);$c=$q->fetch(PDO::FETCH_ASSOC);
  if(!$c||$c['kind']!==$kind||!$c['valid']||($in['source']??'')!=='camera')throw new RuntimeException('camera_challenge_required: Capture a new camera image using this order-bound challenge. Gallery substitution needs separate review.');
  if($c['used_at_utc']!==null){$q=$pdo->prepare('SELECT id,state FROM ayoo_sp_v3_proofs WHERE challenge_hash=?');$q->execute([$hash]);return $q->fetch(PDO::FETCH_ASSOC)?:[];}
