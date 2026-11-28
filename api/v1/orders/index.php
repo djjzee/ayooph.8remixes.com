@@ -15,7 +15,7 @@ if (($user['role'] ?? '') !== 'customer') {
     ayooJson(['success' => false, 'message' => 'Customer account required.'], 403);
 }
 if(ayooPabiliFlowReady($pdo)){
- $pending=$pdo->prepare("SELECT id FROM orders WHERE customer_id=? AND financial_livemode=? AND fulfillment_mode='smart_pabili' AND status='ready_for_pickup' AND rider_id IS NULL ORDER BY id LIMIT 30");$pending->execute([(int)$user['id'],ayooFinancialLivemode()]);foreach($pending->fetchAll(PDO::FETCH_COLUMN) as $id)ayooPabiliMaintain($pdo,(int)$id);
+ $pending=$pdo->prepare("SELECT id FROM orders WHERE customer_id=? AND financial_livemode=? AND fulfillment_mode='smart_pabili' AND status='ready_for_pickup' AND rider_id IS NULL ORDER BY id LIMIT 30");$pending->execute([(int)$user['id'],ayooFinancialLivemode()]);foreach($pending->fetchAll(PDO::FETCH_COLUMN) as $id){try{ayooPabiliMaintain($pdo,(int)$id);}catch(Throwable $maintenanceError){error_log('[AYOO order maintenance] order_id='.(int)$id.' '.$maintenanceError->getMessage());}}
 }
 
 function ayooOrderStatusLabel(string $status): string
