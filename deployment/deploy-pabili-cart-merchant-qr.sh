@@ -91,7 +91,7 @@ declare -A EXPECTED_OLD=(
  ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
 )
 declare -A EXPECTED_NEW=(
- ["admin/cod.php"]="03ccab69ae916c7f7faacc08469281c995f007cd"
+ ["admin/cod.php"]="8fbfcfecfcda705275363701e513c4ce7cb21a83"
  ["admin/shared_trips.php"]="e6a959466bfede728e0b7cee25311cda371d9ef8"
  ["api/v1/_cod_allocation_policy.php"]="ffcc4c8333629866b6fb2bfcce0f6f5c6a115029"
  ["api/v1/browser/_checkout_common.php"]="85adefdb377fa10a269818a37f28d065315c4ccd"
