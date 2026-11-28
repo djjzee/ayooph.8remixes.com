@@ -17,7 +17,7 @@ function ayooSpV3VerifiedPrepaidWithAdjustment(array $o):bool {
     && $final!==null && (int)$final>0 && $net>0 && $net<(int)$final
     && (string)($o['payment_status']??'')==='unpaid';
 }
-function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo=true):array {
+function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo=true,bool $cashOnly=false):array {
  $q=$pdo->prepare("SELECT o.*,s.version shopping_version,s.secure_state,s.prepaid_verified_at_utc,s.purchase_authorized_total_cents,s.handling_cents,s.original_total_cents,s.estimated_cents,s.collected_cents,s.refunded_cents,s.final_total_cents,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$order]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('order_not_found: Active-mode secure shopping order required.');
  $q=$pdo->prepare("SELECT r.*,r.id rider_id,u.status account_status,TIMESTAMPDIFF(SECOND,r.last_location_at,NOW()) gps_age FROM riders r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=? AND u.role='rider' FOR UPDATE");$q->execute([(int)$o['rider_id'],$actor]);$r=$q->fetch(PDO::FETCH_ASSOC);
@@ -28,7 +28,11 @@ function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo
     &&(!$o['prepaid_verified_at_utc']||($o['payment_status']!=='paid'&&!ayooSpV3VerifiedPrepaidWithAdjustment($o))))
     throw new RuntimeException('prepaid_required: Verified prepayment or separately authorized single-store live COD pilot is required.');
  if(ayooSpCatalogTestOrder($pdo,$order))ayooSpCatalogTestDevice($pdo,$o,$device);
- else{$q=$pdo->prepare("SELECT device_hash FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([(int)$o['rider_id']]);$bound=$q->fetchColumn();if(!preg_match('/^[a-f0-9]{64}$/D',$device)||!$bound||!hash_equals((string)$bound,$device))throw new RuntimeException('device_review_required: Approved rider-device binding required.');}
+ else{
+  $q=$pdo->prepare("SELECT device_hash,status FROM ayoo_sp_v3_devices WHERE rider_id=?");$q->execute([(int)$o['rider_id']]);$bound=$q->fetch(PDO::FETCH_ASSOC);
+  $ordinaryCash=$cashOnly&&ayooSpV3LiveCashCodOrder($o)&&!$bound;
+  if(!preg_match('/^[a-f0-9]{64}$/D',$device)||(!$ordinaryCash&&(!$bound||$bound['status']!=='approved'||!hash_equals((string)$bound['device_hash'],$device))))throw new RuntimeException('device_review_required: Approved rider-device binding required.');
+ }
  require_once __DIR__.'/rider/_identity.php';$identity=ayooRiderIdentityState($pdo,(int)$o['rider_id']);if($identity['enabled']&&(!$identity['enrolled']||!$identity['verified_today']))throw new RuntimeException('identity_required: Complete the existing daily identity verification.');
  if($geo){
   require_once __DIR__.'/_phase4_handover.php';$q=$pdo->prepare('SELECT latitude,longitude FROM vendors WHERE id=?');$q->execute([(int)$o['vendor_id']]);$v=$q->fetch(PDO::FETCH_ASSOC);

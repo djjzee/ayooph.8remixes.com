@@ -184,7 +184,7 @@ function ayooSpAction(PDO $pdo,array $o,array $user,array $in,bool $secureCommon
    $q=$pdo->prepare('SELECT authorized_cents,state FROM ayoo_sp_purchase_funding WHERE order_id=? FOR UPDATE');$q->execute([$id]);$fund=$q->fetch(PDO::FETCH_ASSOC);
    if($secure){
     if(($fund['state']??'')==='awaiting_advance' && (int)($o['financial_livemode']??-1)===1){
-     if(!ayooSpV3CashCheckoutReady($pdo,(int)$o['vendor_id'],$actual))throw new RuntimeException('Rider-funded purchase is unavailable for this actual cashier amount.');
+     if(!ayooSpV3CashCheckoutReady($pdo,(int)$o['vendor_id'],$actual,ayooSpV3LiveCashCodOrder(array_merge($o,['prepaid_provider_reference'=>$s['prepaid_provider_reference']??null]))))throw new RuntimeException('Rider-funded purchase is unavailable for this actual cashier amount.');
      // Rider-funded retail: do not reserve company cash just to prepare the
      // authorized cashier total. QR authorization still reserves real funds.
     }else ayooSpV3Reserve($pdo,$id,$actual);
