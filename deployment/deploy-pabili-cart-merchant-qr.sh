@@ -73,7 +73,7 @@ declare -A EXPECTED_OLD=(
 declare -A EXPECTED_NEW=(
  ["api/v1/_smart_pabili_rider_cash.php"]="dd7709c1a9ee4fe247513c1b7feb6cd37e51b9ce"
  ["api/v1/_store_organizer_catalog.php"]="718401de3f1061d197fc0deb9a103b08cc568453"
- ["api/v1/_smart_pabili_shopping.php"]="56ef8a83f292d25303641e330ad2d90df6623746"
+ ["api/v1/_smart_pabili_shopping.php"]="9fde20c3615a03de683d6552e879d15cba5c2831"
  ["api/v1/_smart_pabili.php"]="04fbd9ee7efacd8d71ec38694279dcf6e57e9dc3"
  ["api/v1/_smart_pabili_v2.php"]="0d703956d6d78ff9dbed5849afe06da6ed1fe7c5"
  ["api/v1/_smart_pabili_v3_orders.php"]="9e9f2908372f87a9130ca67fca28c491142f1d57"
@@ -86,7 +86,7 @@ declare -A EXPECTED_NEW=(
  ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
  ["api/v1/_smart_pabili_v3_payments.php"]="3c52b1c7fae22e0192f70ed812d1c026d4de676a"
  ["api/v1/_smart_pabili_v3.php"]="fdc650929d9fdc6c1d07b4b50df0c757c768e2a2"
- ["admin/smart_pabili_v3.php"]="2e3280b81a42df93df3ca46fe1a58901203bb84a"
+ ["admin/smart_pabili_v3.php"]="a184a97ecf74fdaf5a4e8ae2c18daa4a37b8e752"
  ["assets/pabili-catalog.js"]="22fea4759dd707b5ce8e3df3dc9b1bca80f8e6a1"
  ["api/v1/orders/purchase.php"]="86e82694537899b0ab91733e369f2c1236a82cb7"
 )
