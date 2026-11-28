@@ -36,5 +36,8 @@ cashRouteCheck(str_contains($read('api/v1/browser/checkout.php'),'ayooAssertCust
 cashRouteCheck(str_contains($orders,"['server_verified']")&&str_contains($orders,'ayooSpV3WalletCoverage'),'Online and wallet payment verification retained');
 cashRouteCheck(str_contains($web,"const methods=['wallet','cod','qrph','gcash','maya'")&&!str_contains($web,'Pabili catalog orders require verified prepaid payment.'),'Website no longer hides live COD by store model');
 $shopping=$read('api/v1/_smart_pabili_shopping.php');
-cashRouteCheck(str_contains($shopping,"'awaiting_advance'")&&str_contains($shopping,'ayooSpV3CashCheckoutReady($pdo,(int)$o[\'vendor_id\'],$actual)'),'Cashier preparation preserves cash route without reserving company funds');
+cashRouteCheck(str_contains($shopping,"'awaiting_advance'")&&str_contains($shopping,'ayooSpV3CashCheckoutReady($pdo,(int)$o[\'vendor_id\'],$actual,'),'Cashier preparation preserves cash route without reserving company funds');
+cashRouteCheck(str_contains($orders,"['cash_enabled']")&&str_contains($orders,'$liveCod'),'Dedicated cash policy only applies to marked live COD');
+cashRouteCheck(str_contains($checkout,'$deviceStatus===false')&&str_contains($checkout,'ayooSpV3LiveCashCodOrder($cashOrder)'),'Only rider-funded COD can use the existing rider session without an extra device record');
+cashRouteCheck(str_contains($qr,'$cashOnly')&&str_contains($qr,'ayooSpV3LiveCashCodOrder($o)'),'Cash-only context is separate from QR authorization');
 echo "Source guards and pure marker test passed; production DB and payment integration are not exercised.\n";
