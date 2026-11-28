@@ -32,6 +32,13 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')!=='cash_ins
    if($kind==='settings'){$key=(string)($_POST['setting']??'');$payload=[$key=>$key==='pilot_areas'?trim((string)($_POST['value']??'')):(int)($_POST['value']??0)];}
    ayooSpV3Change($pdo,$actor,$kind,$payload,(string)($_POST['reason']??''));
   }elseif($action==='approve')ayooSpV3Approve($pdo,(int)$_POST['change_id'],$actor);
+  elseif($action==='live_cash_cod'){
+   $q=$pdo->prepare("SELECT admin_level FROM admin_profiles WHERE user_id=?");$q->execute([$actor]);
+   if(!in_array($q->fetchColumn(),['master','ceo'],true)||ayooFinancialLivemode()!==1)throw new RuntimeException('LIVE rider-funded COD requires Master or CEO authorization.');
+   if(!ayooSpV2Ready($pdo)||!ayooSpCashReady($pdo))throw new RuntimeException('Install the purchase and cash advance ledgers first.');
+   $enable=($_POST['enable']??'')==='1'?1:0;
+   $pdo->prepare("UPDATE ayoo_sp_v3_settings SET cash_enabled=?,revision=revision+1,updated_at_utc=UTC_TIMESTAMP(6) WHERE livemode=1")->execute([$enable]);
+  }
   elseif($action==='freeze'){
    if(mb_strlen(trim((string)($_POST['reason']??'')))<10)throw new RuntimeException('Enter a meaningful freeze reason.');
    $pdo->prepare('UPDATE ayoo_sp_v3_stores SET frozen=1,revision=revision+1 WHERE vendor_id=?')->execute([(int)$_POST['vendor_id']]);
@@ -63,9 +70,12 @@ $orders=$pdo->query("SELECT o.id,o.order_no,o.status,s.secure_state,s.financial_
 $proofs=$pdo->query("SELECT p.id,p.order_id,p.kind,p.state FROM ayoo_sp_v3_proofs p JOIN orders o ON o.id=p.order_id WHERE o.financial_livemode=$mode ORDER BY p.id DESC LIMIT 100")->fetchAll();
 $incidents=$pdo->query("SELECT i.id,i.order_id,i.kind,i.status,i.note FROM ayoo_sp_v3_incidents i JOIN orders o ON o.id=i.order_id WHERE o.financial_livemode=$mode ORDER BY i.id DESC LIMIT 100")->fetchAll();
 $cashReady=ayooSpCashReady($pdo);
+$q=$pdo->prepare("SELECT admin_level FROM admin_profiles WHERE user_id=?");$q->execute([$actor]);$canEnableLiveCash=$mode===1&&in_array($q->fetchColumn(),['master','ceo'],true);
+$liveCashEnabled=!empty($settings['cash_enabled']);
+
 $codChecks=[
  ['Payment mode',$mode===1,'Switch to the correct LIVE environment.'],
- ['Smart Pabili enabled',!empty($settings['model2_enabled']),'Use Pilot policy → model2_enabled → 1, then obtain independent Finance approval.'],
+ ['Rider-funded COD',!empty($settings['model2_enabled'])||$liveCashEnabled,'Enable LIVE rider-funded COD below. No AYOO outgoing transfer is activated.'],
  ['V2 purchase schema',ayooSpV2Ready($pdo),'Apply the existing V2 database migration.'],
  ['Cash Advance Ledger',$cashReady,'Use Install Cash Advance Ledger below.']
 ];
@@ -79,7 +89,7 @@ try{
   if(!ayooSpV3LiveCashCodOrder($row))$reason='Different funding route: review the order and its reservation.';
   elseif($row['funding_state']===null)$reason=ayooSpV3DispatchBlockMessage('pabili_funding_record_missing');
   elseif($row['funding_state']!=='awaiting_advance')$reason=ayooSpV3DispatchBlockMessage('pabili_funding_state_unready');
-  else{$block=ayooSpV3CashCheckoutBlock($pdo,(int)$row['vendor_id'],ayooSpCents($row['subtotal']));if($block!==null)$reason=ayooSpV3DispatchBlockMessage($block);}
+  else{$block=ayooSpV3CashCheckoutBlock($pdo,(int)$row['vendor_id'],ayooSpCents($row['subtotal']),true);if($block!==null)$reason=ayooSpV3DispatchBlockMessage($block);}
   $row['readiness']=$reason;$codRows[]=$row;
  }
  if($lookupRider){$q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([$lookupRider]);$deviceApproved=(bool)$q->fetchColumn();}
@@ -96,10 +106,11 @@ function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ char
 <table style="width:100%;border-collapse:collapse"><thead><tr><th scope="col" style="text-align:left">Requirement</th><th scope="col" style="text-align:left">Status / next step</th></tr></thead><tbody>
 <?php foreach($codChecks as [$label,$ready,$next]):?><tr style="border-bottom:1px solid #ddd"><td style="padding:10px"><?=e($label)?></td><td style="padding:10px"><strong style="color:<?=$ready?'#16744b':'#a53b21'?>"><?=$ready?'Ready':'Needs setup'?></strong><?php if(!$ready):?><br><?=e($next)?><?php endif;?></td></tr><?php endforeach;?>
 </tbody></table>
+<?php if($canEnableLiveCash):?><form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="live_cash_cod"><input type="hidden" name="enable" value="<?=$liveCashEnabled?'0':'1'?>"><p>Rider pays using their own funds; AYOO never transfers money automatically. Existing COD and purchase safeguards remain.</p><button class="btn <?=$liveCashEnabled?'danger':'primary'?>"><?=$liveCashEnabled?'Disable dedicated rider-funded COD':'Enable LIVE rider-funded COD'?></button></form><?php endif;?>
 <?php if(!$cashReady):?><form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="cash_install"><button class="btn primary">Install Cash Advance Ledger</button></form><?php endif;?>
 <p><a href="#rider-device-review">Rider device approval</a> · <a href="#pilot-policy">Model 2 policy</a> · <a href="pabili_partners.php">Pabili Partners / GCash</a></p>
 <form method="get"><label>Check rider device by Rider ID <input type="number" min="1" name="rider_id" value="<?=$lookupRider?:''?>" required></label><button class="btn primary">Check rider</button></form>
-<?php if($deviceApproved!==null):?><p>Rider #<?=$lookupRider?>: <strong><?=$deviceApproved?'Approved device record exists':'Device approval needed'?></strong>. The app installation must match the approved record.</p><?php endif;?>
+<?php if($deviceApproved!==null):?><p>Rider #<?=$lookupRider?>: <strong><?=$deviceApproved?'Approved device record exists':'No separate QR payment device record'?></strong>. Ordinary rider-funded LIVE COD can use the existing rider account if no separate device record exists. Outgoing QR payments still require an approved device.</p><?php endif;?>
 <h3>Unassigned COD orders</h3>
 <?php if($codReadError):?><p role="alert">Some readiness data could not be loaded. Check the database schema and permissions.</p><?php endif;?>
 <?php if(!$codRows):?><p>No unassigned V3 COD orders found in this payment mode.</p><?php endif;?>
