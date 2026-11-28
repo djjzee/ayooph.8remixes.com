@@ -124,7 +124,7 @@ try {
         }
         $quote = ayooFulfillmentQuote($pdo,$fulfillment,$g['latitude'],$g['longitude'],$lat,$lng);
         $deliveryFee = !empty($g['merge_parent_id']) ? 0.0 : (float)$quote['delivery_fee'];
-        $markup = ayooCustomerOrderMarkup($pdo,(float)$g['subtotal']);
+        $markup = ayooCustomerOrderMarkup($pdo,(float)$g['subtotal'],(int)$g['vendor_id']);
         $purchaseSubtotal = (float)$markup['purchase_subtotal'];
         $total = round($purchaseSubtotal + $deliveryFee,2);
         $mode=ayooSpMode($pdo,(int)$g['vendor_id']);
