@@ -3,6 +3,73 @@ declare(strict_types=1);
 require_once __DIR__.'/_stage2.php';
 require_once dirname(__DIR__).'/api/v1/_smart_pabili_shopping.php';
 $admin=requireAdminPermission('finance.manage');$pdo=adminDb();$actor=(int)$admin['id'];$error='';
+// Central pricing uses the same settings table as the existing checkout engine.
+if(($_GET['view']??'')==='pricing'){
+ require_once dirname(__DIR__).'/api/v1/_pricing.php';
+ require_once dirname(__DIR__).'/api/v1/_service_area.php';
+ if(!adminHasPermission('settings.manage',$admin)||!in_array((string)($admin['admin_level']??''),['master','ceo'],true)){http_response_code(403);exit('Master/CEO settings permission required.');}
+ $cities=[];
+ if(ayooServiceCitiesTableReady($pdo)){
+  $cities=$pdo->query("SELECT id,city_name,province_name,is_active,CASE WHEN boundary_geojson IS NOT NULL AND boundary_geojson<>'' THEN 1 ELSE 0 END boundary_ready FROM service_cities ORDER BY city_name")->fetchAll(PDO::FETCH_ASSOC);
+ }
+ $cityId=(int)($_GET['city']??0);$selected=null;
+ foreach($cities as $city)if((int)$city['id']===$cityId)$selected=$city;
+ if($cityId&&!$selected){http_response_code(404);exit('Service city not found.');}
+ $profile=ayooMasterDeliveryProfile($pdo,$cityId?:null);
+ $all=ayooSettings($pdo);
+ $enabled=$cityId?($all['master_city_'.$cityId.'_enabled']??'0')==='1':true;
+ $engine=ayooSettingFloat($pdo,'rider_pricing_enabled',1)>=0.5;
+ $error='';
+ $fields=['customer_base'=>['Customer delivery base fee',0,200,1],'rider_base'=>['Rider base earnings',0,200,1],'per_km'=>['Additional fee per started road km (customer and rider)',0,50,1],'cost_reserve'=>['Estimated costs reserve per order',0,50,1],'minimum_margin'=>['Minimum delivery margin after reserve',0,30,1]];
+ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
+  verifyCsrf();
+  try{
+   if(!$engine)throw new RuntimeException('Official road-distance pricing is disabled. Enable it through existing settings first.');
+   $inherit=$cityId&&($_POST['inherit']??'')==='1';
+   $candidate=[];
+   if(!$inherit){
+    if($cityId&&(!(int)$selected['is_active']||!(int)$selected['boundary_ready']))throw new RuntimeException('Activate this city and configure its boundary first.');
+    foreach($fields as $key=>[$label,$min,$max,$step]){
+     $raw=$_POST[$key]??null;
+     if(!is_scalar($raw)||!is_numeric($raw)||!is_finite((float)$raw)||(float)$raw<$min||(float)$raw>$max)throw new RuntimeException('Invalid value: '.$label);
+     $candidate[$key]=round((float)$raw,2);
+    }
+    if(!ayooMasterDeliverySpreadValid($candidate))throw new RuntimeException('Customer base must cover rider base, estimated costs reserve and minimum margin. No subsidy allowed in this delivery fare configuration.');
+   }
+   $prefix=$cityId?'master_city_'.$cityId.'_':'master_global_';
+   $values=[];
+   if($cityId)$values[$prefix.'enabled']=$inherit?'0':'1';
+   if(!$inherit){
+    foreach(['customer_base','rider_base','per_km'] as $key)$values[$cityId?$prefix.$key:(['customer_base'=>'rider_pricing_customer_base','rider_base'=>'rider_pricing_rider_base','per_km'=>'rider_pricing_per_started_km'][$key])]=(string)$candidate[$key];
+    foreach(['cost_reserve','minimum_margin'] as $key)$values[$prefix.$key]=(string)$candidate[$key];
+    $values[$prefix.'guard']='1';
+   }
+   $pdo->beginTransaction();
+   $old=[];$get=$pdo->prepare('SELECT setting_value FROM system_settings WHERE setting_key=? FOR UPDATE');
+   $put=$pdo->prepare("INSERT INTO system_settings(setting_key,setting_value,setting_group,description,updated_by) VALUES(?,?,'smart_dispatch','Master delivery pricing.',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by=VALUES(updated_by)");
+   ksort($values);
+   foreach($values as $key=>$value){$get->execute([$key]);$old[$key]=$get->fetchColumn();$put->execute([$key,$value,$actor]);}
+   $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,details_json,ip_address) VALUES(?,?,?,?,?)')->execute([$actor,'master_pricing.saved','system_settings',json_encode(['city_id'=>$cityId,'livemode'=>ayooFinancialLivemode(),'before'=>$old,'after'=>$values],JSON_THROW_ON_ERROR),substr((string)($_SERVER['REMOTE_ADDR']??''),0,64)]);
+   $pdo->commit();
+   header('Location: smart_pabili_v3.php?view=pricing&city='.$cityId.'&saved=1');exit;
+  }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$error=$ex instanceof PDOException?'Save failed; no rates changed.':$ex->getMessage();}
+ }
+ ?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Master Settings</title><link rel="stylesheet" href="assets/admin.css?v=27"><style>
+ body{background:#f6f7fa;color:#21263a}.mp{max-width:960px;margin:28px auto;padding:0 18px 40px;font:15px/1.55 system-ui,sans-serif}.mp h1{font-size:28px;margin:8px 0}.mp h2{font-size:20px;margin:0 0 12px}.mp p{margin:8px 0 14px;color:#626b7c}.mp section{background:#fff;border:1px solid #dce0e8;border-radius:12px;padding:20px;margin:16px 0}.mp a{color:#8c169c}.mp label{font-weight:600}.mp input[type=range]{width:100%;accent-color:#a000b0;cursor:pointer}.mp .r{display:flex;align-items:center;justify-content:space-between;gap:12px}.mp .field{margin:18px 0}.mp output{font-weight:700;color:#862394;font-size:20px}.mp button{padding:12px 20px;border:0;border-radius:8px;background:#a000b0;color:white;font:inherit;font-weight:600;cursor:pointer}.mp button:disabled{opacity:.45;cursor:not-allowed}.mp select{padding:10px;width:100%;border:1px solid #dce0e8;border-radius:8px}.mp .alert{color:#9b4825;background:#fff5ee;padding:12px;border-radius:8px}.mp .ok{color:#16714e}.mp .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.mp .cards div{border:1px solid #dce0e8;padding:12px;border-radius:8px}.mp .cards strong{display:block;font-size:22px}@media(max-width:600px){.mp .cards{grid-template-columns:1fr}.mp .r{align-items:start}.mp section{padding:15px}}
+ </style></head><body><main class="mp"><a href="smart_pabili_v3.php">Back to Store &amp; Payment Settings</a><h1>AYOO Master Settings</h1><p>Delivery pricing · Phase 1 · <?=ayooFinancialLivemode()===1?'LIVE':'TEST'?>. Existing confirmed orders are not repriced.</p>
+ <?php if($error):?><p class="alert" role="alert"><?=e($error)?></p><?php elseif(isset($_GET['saved'])):?><p class="ok">Pricing saved. New quotes use the selected profile.</p><?php endif;?>
+ <section><h2>City pricing</h2><form method="get"><input type="hidden" name="view" value="pricing"><label for="city">Select pricing area</label><select id="city" name="city" onchange="this.form.submit()"><option value="0">Global default</option><?php foreach($cities as $c):?><option value="<?=(int)$c['id']?>" <?=$cityId===(int)$c['id']?'selected':''?>><?=e($c['city_name'].' · '.$c['province_name'])?><?=!(int)$c['is_active']?' (inactive)':(!(int)$c['boundary_ready']?' (no boundary)':'')?></option><?php endforeach;?></select><noscript><button>Open</button></noscript></form><p><?=$cityId?($enabled?'City override is active.':'Inheriting global rates. Save to enable an override.'):'Global rates apply to unconfigured cities and existing non-store delivery services.'?> City matching uses the store pickup coordinates and configured active boundaries.</p></section>
+ <?php if(!$engine):?><p class="alert">Road-distance pricing is disabled; editing is unavailable.</p><?php endif;?>
+ <form method="post" id="pricing-form"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>">
+ <section><h2>Delivery fee &amp; rider earnings</h2><p>Existing engine: base at 0 km + every started road kilometre + configured time/remote adjustments. Customer and rider receive the same per-km increment. Vehicle-specific rates are not connected yet.</p>
+ <?php foreach($fields as $key=>[$label,$min,$max,$step]):$value=(float)$profile[$key];$max=max($max,(int)ceil($value));?><div class="field"><div class="r"><label for="<?=e($key)?>"><?=e($label)?></label><output id="<?=e($key)?>_value">₱<?=e(number_format($value,2))?></output></div><input type="range" name="<?=e($key)?>" id="<?=e($key)?>" min="<?=$min?>" max="<?=$max?>" step="0.01" value="<?=e((string)$value)?>"></div><?php endforeach;?>
+ <h2>Delivery margin protection</h2><p>Blocks a saved profile whose delivery fee cannot cover base rider pay, your estimated cost reserve and minimum margin. This is a delivery-spread guard, not a guarantee of full transaction profit after promos, fees, tax and shares.</p><div class="field"><div class="r"><label for="km">Sample road delivery distance</label><output id="km_value">2 km</output></div><input type="range" id="km" min="0" max="12" step="0.5" value="2"></div><div class="cards"><div>Customer delivery<strong id="customer-preview">—</strong></div><div>Rider earns<strong id="rider-preview">—</strong></div><div>Margin after reserve<strong id="margin-preview">—</strong></div></div><p id="preview-status" aria-live="polite"></p><p>Illustration excludes existing time/remote additions (equal on both sides), tips, merchandise and all non-delivery costs.</p><button id="save" type="submit" <?=$engine?'':'disabled'?>>Save pricing</button>
+ <?php if($cityId&&$enabled):?><button type="submit" name="inherit" value="1" formnovalidate <?=$engine?'':'disabled'?>>Use global default</button><?php endif;?></section></form>
+ <section><h2>Existing system controls</h2><p>Commission, dispatch and payment management stay in their existing screens until the full pricing and settlement integration is verified.</p><p><a href="index.php?section=settings">Commission &amp; system settings</a> · <a href="index.php?section=settings&amp;tab=smart-dispatch">Vehicle &amp; dispatch settings</a> · <a href="smart_pabili_v3.php">COD &amp; payment settings</a></p><p>Separate store-model commissions, vehicle-specific fares, pickup incentives, growth fund and order-level profit protection are not activated by this release.</p></section>
+ </main><script>
+ (()=>{const keys=['customer_base','rider_base','per_km','cost_reserve','minimum_margin','km'];const get=id=>document.getElementById(id);const money=n=>'₱'+n.toFixed(2);const render=()=>{const v={};for(const k of keys){v[k]=Number(get(k).value);get(k+'_value').textContent=k==='km'?v[k]+' km':money(v[k]);}const d=Math.ceil(v.km-0.0000001),c=v.customer_base+d*v.per_km,r=v.rider_base+d*v.per_km,m=c-r-v.cost_reserve;get('customer-preview').textContent=money(c);get('rider-preview').textContent=money(r);get('margin-preview').textContent=money(m);const ok=m+0.000001>=v.minimum_margin;get('preview-status').textContent=ok?'Delivery spread meets the target.':'Increase customer fee or lower the rider base/reserve before saving.';get('preview-status').className=ok?'ok':'alert';get('save').disabled=!ok||<?= $engine?'false':'true' ?>;};for(const k of keys)get(k).addEventListener('input',render);render();})();
+ </script></body></html><?php exit;
+}
 if(!ayooSpV3Ready($pdo)){http_response_code(503);exit('Install the Model 2 V3 SQL migration first.');}
 if(!ayooSpV3Finance($pdo,$actor)){http_response_code(403);exit('Finance access required.');}
 if(isset($_GET['proof_id'])){
@@ -90,7 +157,7 @@ if(!$advanced){
  <style>
  .simple-settings{max-width:1080px;margin:32px auto;padding:0 20px 48px;color:#202537;font:15px/1.55 system-ui,sans-serif}.simple-settings h1{font-size:28px;line-height:1.25;margin:12px 0 4px}.simple-settings h2{font-size:19px;margin:0 0 10px}.simple-settings p{margin:6px 0 14px}.simple-settings .ss-muted{color:#626b7c}.simple-settings .ss-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.simple-settings .ss-panel{background:#fff;border:1px solid #dce0e8;border-radius:12px;padding:20px;margin:16px 0;min-width:0}.simple-settings .ss-grid .ss-panel{margin:0;display:flex;flex-direction:column}.simple-settings .ss-grid a{margin-top:auto}.simple-settings .ss-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0;border-bottom:1px solid #e5e7ed}.simple-settings .ss-row:last-child{border-bottom:0}.simple-settings .ss-status{font-weight:650;color:#9b4825}.simple-settings .ss-ok{color:#16714e}.simple-settings .ss-link{color:#8c169c;text-decoration:underline;text-underline-offset:3px}.simple-settings .ss-table{overflow:auto}.simple-settings table{width:100%;border-collapse:collapse;white-space:normal}.simple-settings th,.simple-settings td{padding:12px;text-align:left;border-bottom:1px solid #e5e7ed;vertical-align:top}.simple-settings th{font-size:13px;color:#626b7c}.simple-settings .ss-alert{background:#fff5ee;border:1px solid #efd3c0;border-radius:8px;padding:12px}.simple-settings .ss-head{display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap}.simple-settings .ss-panel form{margin:0}.simple-settings .ss-button{display:inline-block;text-decoration:none;background:#a000b0;color:white;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer;text-align:center}.simple-settings .ss-secondary{background:#fff;color:#70217d;border:1px solid #d9c7df}.simple-settings .ss-divider{margin-top:22px}@media(max-width:760px){.simple-settings{padding:0 14px 32px;margin:16px auto}.simple-settings .ss-grid{grid-template-columns:1fr}.simple-settings .ss-row{align-items:flex-start;flex-direction:column}}
  </style></head><body style="background:#f6f7fa"><main class="simple-settings">
- <a class="ss-link" href="index.php">Back to Admin</a>
+ <a class="ss-link" href="index.php">Back to Admin</a> · <a class="ss-link" href="?view=pricing">Master System Settings</a>
  <div class="ss-head"><div><h1>Store &amp; Payment Settings</h1><p class="ss-muted">Manage three store types and their payment rules.</p></div><strong><?= $mode===1?'LIVE mode':'TEST mode' ?></strong></div>
  <?php if($error):?><p role="alert" class="ss-alert"><?=e($error)?></p><?php endif;?>
  <div class="ss-grid">
