@@ -65,6 +65,10 @@ function ayooRiderBoardResponse(PDO $pdo,string $service):never {
    if($service==='order'){$row=ayooDeliveryMergeAggregateRow($pdo,$row);$row['rider_to_store_km']=ayooRiderGeoKm((float)$rider['current_latitude'],(float)$rider['current_longitude'],(float)$row['vendor_latitude'],(float)$row['vendor_longitude']);$payload=ayooRiderOrderPayload($row,ayooRiderOrderItems($pdo,(int)$row['id']));$payload['display_order_no']=ayooOrderDisplayNumber($pdo,(int)$row['id']);$required=$row['payment_method']==='cod'?ayooCodBookingAmount($pdo,['service'=>'order','id'=>(int)$row['id'],'total'=>$row['total']]):0;}
    elseif($service==='pabili'){$payload=ayooRiderPabiliPayload($row);$required=$row['payment_method']==='cod'?ayooCodNetExposure($pdo,'pabili',(int)$row['id'],$row['total']):0;}
    else{$payload=ayooRiderPharmacyPayload($row);$required=$row['payment_method']==='cod'?ayooCodNetExposure($pdo,'pharmacy',(int)$row['id'],$row['total']):0;}
+   if($service==='order'){
+    $fare=ayooVehicleBookingFare($pdo,['service'=>'order','id'=>(int)$row['id']],$rider);
+    if($fare!==null){$payload['rider_earning']=$fare/100;$required=ayooVehicleBookingCodRequirement($required,['payment_method'=>$row['payment_method'],'total'=>$row['total']],$fare);}
+   }
    $eligibility=ayooRiderBoardEligibility($pdo,$service,$row,$rider,$settings,$summary,$required);if($eligibility['additional_delivery_notice'])$payload['status_label']=$eligibility['additional_delivery_notice'];
    $rows[]=array_merge($payload,$eligibility);
   }
