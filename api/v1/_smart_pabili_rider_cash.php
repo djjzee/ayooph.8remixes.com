@@ -62,7 +62,7 @@ function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string 
     if (!$pdo->inTransaction()) throw new LogicException('Cash declaration requires locked order transaction.');
     if (!ayooSpCashReady($pdo)) throw new RuntimeException('cash_advance_not_enabled: Ask AYOO Finance to install Cash Advance from Secure Pabili Admin.');
     if (!preg_match('/^[A-Za-z0-9_-]{16,100}$/D',$requestKey)) throw new RuntimeException('A persistent cash-payment request key is required.');
-    $o=ayooSpV3Context($pdo,$order,$actor,$device);
+    $o=ayooSpV3Context($pdo,$order,$actor,$device,true,true);
     if ($o['status']!=='rider_assigned') throw new RuntimeException('Cash store payment is only available before pickup.');
     $already=ayooSpCashClaimRow($pdo,$order,true);
     if ($already) {
