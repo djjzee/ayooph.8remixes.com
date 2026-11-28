@@ -292,6 +292,7 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
     if($vehicleLimits&&!ayooIsBicycleRider($rider))ayooMasterVehicleRouteCheck($booking,$rider,$vehicleLimits,$route);
     ayooPcDispatchLimit($pdo,$booking,$rider,$route);
     ayooSoDispatchLimit($pdo,$booking,$route,$branchPreflight);
+    if($vehicleFare!==null)$vehicleFare=ayooVehicleBookingFare($pdo,$booking,$rider,(int)$route['distance_meters']);
     $eta=$remaining+(int)($route['duration_seconds']??PHP_INT_MAX);
     if($eta>$s['max_pickup_eta_minutes']*60)throw new RuntimeException('outside_pickup_eta');
     $etaScore=max(0.0,100.0*(1-$eta/($s['max_pickup_eta_minutes']*60)));
@@ -377,7 +378,7 @@ function ayooSmartDispatchRoundRobinOrder(array $candidates):array {
 }
 
 /** Immutable server-created cash COD fare; no rate lookup at acceptance. */
-function ayooVehicleBookingFare(PDO $pdo,array $booking,array $rider):?int {
+function ayooVehicleBookingFare(PDO $pdo,array $booking,array $rider,?int $pickupMeters=null):?int {
     if(($booking['service']??'')!=='order'||(int)($booking['id']??0)<1)return null;
     if(!ayooSpV3Ready($pdo))return null;
     $q=$pdo->prepare("SELECT o.financial_livemode,o.payment_method,s.prepaid_provider_reference,s.store_snapshot FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=?");
@@ -389,6 +390,10 @@ function ayooVehicleBookingFare(PDO $pdo,array $booking,array $rider):?int {
     $type=ayooMasterVehicleType($rider);
     $value=$type?$fare[$type.'_cents']??null:$fare['legacy_cents']??null;
     if(!is_int($value)||$value<0)throw new RuntimeException('Invalid recorded vehicle fare.');
+    if($pickupMeters!==null){
+        require_once __DIR__.'/_pricing.php';
+        $value+=ayooMasterFundedBonus($fare,$value,$pickupMeters);
+    }
     return $value;
 }
 function ayooVehicleBookingCodRequirement(mixed $current,array $booking,?int $fare):mixed {
@@ -427,7 +432,7 @@ function ayooSmartDispatchCommit(PDO $pdo,array $booking,array $candidate,?int $
         if($fresh['target_state']!==$candidate['target_state'])throw new RuntimeException('assignment_state_changed');
         $source=ayooSmartDispatchSourceLock($pdo,$booking);if(!$source||!ayooSmartDispatchWaiting(array_merge($booking,$source)))throw new RuntimeException('booking_no_longer_available');
         $uid=(int)$lockedR['user_id'];
-        $vehicleFare=ayooVehicleBookingFare($pdo,$booking,$lockedR);
+        $vehicleFare=ayooVehicleBookingFare($pdo,$booking,$lockedR,(int)$fresh['pickup_distance_meters']);
         if($vehicleFare!==null){
             if($offerId!==null){
                 $oq=$pdo->prepare("SELECT score_breakdown_json FROM ayoo_dispatch_offers WHERE id=? AND rider_id=? AND service='order' AND service_id=? AND state='offered' AND expires_at_utc>UTC_TIMESTAMP(6) FOR UPDATE");
