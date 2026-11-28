@@ -144,6 +144,71 @@ function ayooSmartDispatchRating(PDO $pdo,int $riderId):float {
 
 require_once __DIR__.'/_smart_dispatch_reconciliation.php';
 
+/** Active vehicle coverage is independent of pricing and never changes an accepted fare. */
+function ayooMasterVehicleCoverage(PDO $pdo, ?int $cityId=null):?array {
+    require_once __DIR__.'/_pricing.php';
+    $all=ayooSettings($pdo);
+    $prefix=$cityId&&($all['master_city_'.$cityId.'_vehicle_enabled']??'0')==='1'?'master_city_'.$cityId.'_vehicle_':'master_global_vehicle_';
+    if(($all[$prefix.'enabled']??'0')!=='1')return null;
+    $out=[];
+    foreach(['bicycle','motorcycle'] as $type)foreach(['pickup','delivery','total'] as $leg){
+        $key=$type.'_'.$leg.'_km';$value=$all[$prefix.$key]??null;
+        if(!is_numeric($value)||!is_finite((float)$value)||(float)$value<0.5||(float)$value>50)throw new RuntimeException('Vehicle coverage settings are invalid. Contact AYOO Support.');
+        $out[$key]=(float)$value;
+    }
+    foreach(['bicycle','motorcycle'] as $type)if($out[$type.'_total_km']<max($out[$type.'_pickup_km'],$out[$type.'_delivery_km']))throw new RuntimeException('Vehicle total distance must cover each individual distance limit.');
+    return $out;
+}
+function ayooMasterVehicleCoverageForBooking(PDO $pdo,array $booking):?array {
+    if(($booking['service']??'')!=='order')return null;
+    require_once __DIR__.'/_pricing.php';
+    $cityId=null;
+    foreach(ayooSettings($pdo) as $key=>$value){
+        if($value==='1'&&preg_match('/^master_city_[1-9][0-9]*_vehicle_enabled$/D',(string)$key)){
+            if(isset($booking['pickup_latitude'],$booking['pickup_longitude'])&&ayooPhase2Coords((float)$booking['pickup_latitude'],(float)$booking['pickup_longitude'])){
+                require_once __DIR__.'/_service_area.php';
+                $city=ayooFindServiceCityByPoint($pdo,(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude'],null,true);
+                $cityId=$city?(int)$city['id']:null;
+            }break;
+        }
+    }
+    return ayooMasterVehicleCoverage($pdo,$cityId);
+}
+function ayooMasterVehicleType(array $rider):?string {
+    $type=strtolower(trim((string)($rider['vehicle_type']??'')));
+    return in_array($type,['bicycle','motorcycle'],true)?$type:null;
+}
+function ayooMasterVehicleLimits(?array $coverage,array $rider):?array {
+    $type=ayooMasterVehicleType($rider);
+    if($coverage===null||$type===null)return null;
+    return ['pickup_km'=>$coverage[$type.'_pickup_km'],'delivery_km'=>$coverage[$type.'_delivery_km'],'total_km'=>$coverage[$type.'_total_km']];
+}
+function ayooMasterVehicleDistanceAllowed(array $limits,int $pickup,int $delivery):bool {
+    return $pickup>=0&&$delivery>=0&&$pickup<=1000*$limits['pickup_km']&&$delivery<=1000*$limits['delivery_km']&&$pickup+$delivery<=1000*$limits['total_km'];
+}
+/** SQL prefilter must include every active profile; exact road limits apply later. */
+function ayooMasterVehicleBoardRadius(PDO $pdo,string $service,array $rider):float {
+    $legacy=ayooIsBicycleRider($rider)?min(5.0,ayooSmartDispatchSettings($pdo)['bicycle_pickup_km']):5.0;
+    $type=ayooMasterVehicleType($rider);if($service!=='order'||$type===null)return $legacy;
+    require_once __DIR__.'/_pricing.php';
+    $all=ayooSettings($pdo);$max=$legacy;
+    foreach($all as $key=>$value)if($value==='1'&&preg_match('/^master_(?:global|city_[1-9][0-9]*)_vehicle_enabled$/D',(string)$key)){
+        $prefix=substr((string)$key,0,-strlen('enabled'));
+        $v=$all[$prefix.$type.'_pickup_km']??null;
+        if(is_numeric($v))$max=max($max,min(50.0,(float)$v));
+    }
+    return $max;
+}
+function ayooMasterVehicleRouteCheck(array $booking,array $rider,array $limits,?array $pickupRoute=null):array {
+    if(ayooIsBicycleRider($rider)){
+        return ayooBicycleRouteCheck($booking,$rider,['bicycle_pickup_km'=>$limits['pickup_km'],'bicycle_delivery_km'=>$limits['delivery_km'],'bicycle_total_km'=>$limits['total_km']]);
+    }
+    $route=$pickupRoute??ayooPhase2Route((float)$rider['current_latitude'],(float)$rider['current_longitude'],(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
+    $drop=ayooPhase2Route((float)$booking['pickup_latitude'],(float)$booking['pickup_longitude'],(float)$booking['delivery_latitude'],(float)$booking['delivery_longitude']);
+    if(!ayooMasterVehicleDistanceAllowed($limits,(int)$route['distance_meters'],(int)$drop['distance_meters']))throw new RuntimeException('Booking exceeds your vehicle pickup, delivery or total road-distance limit.');
+    return $route;
+}
+
 function ayooIsBicycleRider(array $rider):bool {return strtolower(trim((string)($rider['vehicle_type']??'')))==='bicycle';}
 function ayooBicycleDistanceAllowed(array $s,int $pickup,int $delivery):bool {
     return $pickup>=0&&$delivery>=0&&$pickup<=1000*($s['bicycle_pickup_km']??1.0)&&$delivery<=1000*($s['bicycle_delivery_km']??3.0)&&$pickup+$delivery<=1000*($s['bicycle_total_km']??4.0);
@@ -170,9 +235,14 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
     require_once __DIR__.'/_store_organizer_dispatch.php';
     $rid=(int)$rider['rider_id'];
     $organizer=$branchPreflight??ayooSoOrderContext($pdo,$booking);
+    $vehicleLimits=ayooMasterVehicleLimits(ayooMasterVehicleCoverageForBooking($pdo,$booking),$rider);
+    if($vehicleLimits){
+        $s['max_pickup_radius_km']=$vehicleLimits['pickup_km'];
+        if(ayooIsBicycleRider($rider))foreach(['pickup','delivery','total'] as $leg)$s['bicycle_'.$leg.'_km']=$vehicleLimits[$leg.'_km'];
+    }
     if($organizer)ayooSoRiderPolicy($pdo,$organizer,$booking,$rid,$branchPreflight!==null);
     if(ayooLifecycleTable($pdo,'ayoo_rider_online_sessions')){$session=$pdo->prepare('SELECT (t.id IS NOT NULL AND t.expires_at>NOW()) valid_session FROM ayoo_rider_online_sessions s JOIN riders r ON r.id=s.rider_id LEFT JOIN api_tokens t ON t.id=s.token_id AND t.user_id=r.user_id WHERE s.rider_id=?');$session->execute([$rid]);$valid=$session->fetchColumn();if($valid!==false&&!(bool)$valid)throw new RuntimeException('Your online session expired. Go online again to receive jobs.');}
-    if(ayooCodCreditMode($pdo)&&!$organizer){
+    if(ayooCodCreditMode($pdo)&&!$organizer&&!$vehicleLimits){
         $km=ayooSmartDispatchHaversine((float)$rider['current_latitude'],(float)$rider['current_longitude'],(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
         if($km>5.000000001)throw new RuntimeException('This pickup is outside your 5 km nearby jobs radius.');
         $s['max_pickup_radius_km']=5.0;
@@ -215,8 +285,9 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
     }
     $route=ayooIsBicycleRider($rider)?ayooBicycleRouteCheck($booking,$rider,$s):ayooPhase2Route($originLat,$originLng,(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
     $shoppingPickup=($branchPreflight['model']??'')==='smart_pabili'||($booking['service']==='order'&&(int)$booking['id']>0&&ayooSpIsOrder($pdo,(int)$booking['id']));
-    if($shoppingPickup&&(int)$route['distance_meters']>3000)throw new RuntimeException('Pabili pickup is outside the 3 km road-distance radius.');
+    if(!$vehicleLimits&&$shoppingPickup&&(int)$route['distance_meters']>3000)throw new RuntimeException('Pabili pickup is outside the 3 km road-distance radius.');
     if($sharedPlan){$route['distance_meters']=$sharedPlan['pickup_meters'];$route['duration_seconds']=$sharedPlan['pickup_seconds'];}
+    if($vehicleLimits&&!ayooIsBicycleRider($rider))ayooMasterVehicleRouteCheck($booking,$rider,$vehicleLimits,$route);
     ayooPcDispatchLimit($pdo,$booking,$rider,$route);
     ayooSoDispatchLimit($pdo,$booking,$route,$branchPreflight);
     $eta=$remaining+(int)($route['duration_seconds']??PHP_INT_MAX);
@@ -274,7 +345,8 @@ function ayooSmartDispatchRank(PDO $pdo,array $booking,array $s):array {
     $nearby='';
     if($shopping){
         $lat=(float)$booking['pickup_latitude'];$lng=(float)$booking['pickup_longitude'];
-        $latSpan=3.01/111.0;$lngSpan=3.01/(111.0*max(0.01,cos(deg2rad($lat))));
+        $coverage=ayooMasterVehicleCoverageForBooking($pdo,$booking);$radius=$coverage?max($coverage['bicycle_pickup_km'],$coverage['motorcycle_pickup_km']):3.0;
+        $latSpan=($radius+0.01)/110.0;$lngSpan=$latSpan/max(0.01,cos(deg2rad($lat)));
         $nearby=sprintf(' AND r.current_latitude BETWEEN %.10F AND %.10F AND r.current_longitude BETWEEN %.10F AND %.10F',$lat-$latSpan,$lat+$latSpan,$lng-$lngSpan,$lng+$lngSpan);
     }
     $q=$pdo->query("SELECT r.id rider_id,r.user_id,r.vehicle_type,r.online_status,r.auto_accept_enabled,r.current_latitude,r.current_longitude,r.last_location_at,r.dispatch_available_since,r.updated_at,TIMESTAMPDIFF(SECOND,r.last_location_at,NOW()) gps_age_seconds,u.status account_status,COALESCE((SELECT pa.status FROM partner_applications pa WHERE pa.user_id=r.user_id AND pa.partner_type='rider' ORDER BY pa.id DESC LIMIT 1),'approved') application_status FROM riders r JOIN users u ON u.id=r.user_id WHERE r.online_status IN('online','busy') AND u.status='active'".$nearby.' ORDER BY r.id'.($shopping?'':' LIMIT 80'));
@@ -445,9 +517,10 @@ function ayooSmartDispatchRiderState(PDO $pdo,int $riderId):array {
     // stale automatic popup that the rider can no longer accept.
     if($offer&&ayooCodCreditMode($pdo))try{
         $b=$offer['booking'];if(!$b||!ayooSmartDispatchWaiting($b))throw new RuntimeException('Job is no longer available.');
-        $q=$pdo->prepare('SELECT current_latitude,current_longitude,TIMESTAMPDIFF(SECOND,last_location_at,NOW()) gps_age FROM riders WHERE id=?');$q->execute([$riderId]);$point=$q->fetch(PDO::FETCH_ASSOC);
+        $q=$pdo->prepare('SELECT vehicle_type,current_latitude,current_longitude,TIMESTAMPDIFF(SECOND,last_location_at,NOW()) gps_age FROM riders WHERE id=?');$q->execute([$riderId]);$point=$q->fetch(PDO::FETCH_ASSOC);
         if(!$point||$point['gps_age']===null||(int)$point['gps_age']>AYOO_RIDER_GPS_MAX_AGE_SECONDS||!ayooPhase2Coords($point['current_latitude']!==null?(float)$point['current_latitude']:null,$point['current_longitude']!==null?(float)$point['current_longitude']:null))throw new RuntimeException('Fresh GPS required.');
-        if(ayooSmartDispatchHaversine((float)$point['current_latitude'],(float)$point['current_longitude'],(float)$b['pickup_latitude'],(float)$b['pickup_longitude'])>5.000000001)throw new RuntimeException('Outside nearby radius.');
+        $limits=ayooMasterVehicleLimits(ayooMasterVehicleCoverageForBooking($pdo,$b),$point);$radius=$limits?$limits['pickup_km']:5.0;
+        if(ayooSmartDispatchHaversine((float)$point['current_latitude'],(float)$point['current_longitude'],(float)$b['pickup_latitude'],(float)$b['pickup_longitude'])>$radius+0.000000001)throw new RuntimeException('Outside nearby radius.');
         $amount=ayooCodBookingAmount($pdo,$b);if($b['payment_method']==='cod'||($b['service']==='order'&&ayooP5Money($amount)>0))ayooP5CheckOffer($pdo,$riderId,$amount);
     }catch(RuntimeException $e){if($e instanceof PDOException)throw $e;$pdo->prepare("UPDATE ayoo_dispatch_offers SET state='invalidated',responded_at_utc=UTC_TIMESTAMP(6) WHERE id=? AND state='offered'")->execute([(int)$offer['id']]);$offer=null;}
     $q=$pdo->prepare("SELECT * FROM ayoo_dispatch_assignments WHERE rider_id=? AND state='queued' ORDER BY id DESC LIMIT 1");$q->execute([$riderId]);$queued=$q->fetch(PDO::FETCH_ASSOC)?:null;if($queued)$queued['booking']=ayooSmartDispatchBooking($pdo,$queued['service'],(int)$queued['service_id']);
