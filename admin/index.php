@@ -29,6 +29,14 @@ if (!in_array($section,$allowedSections,true)) $section='dashboard';
 $rbacReady = adminRbacReady($pdo);
 if (!$rbacReady && in_array($section,['staff','roles'],true)) $section='dashboard';
 requireAdminPermission(adminSectionPermission($section));
+if($section==='settings'&&in_array((string)($admin['admin_level']??''),['master','ceo'],true)&&adminHasPermission('settings.manage',$admin)&&adminHasPermission('finance.manage',$admin)){
+    $tab=(string)($_GET['tab']??'');
+    if($tab==='password'){header('Location: account.php');exit;}
+    $query=['view'=>'pricing'];if($tab!=='')$query['tab']=$tab;
+    if(isset($_GET['dispatch_q']))$query['dispatch_q']=(string)$_GET['dispatch_q'];
+    header('Location: smart_pabili_v3.php?'.http_build_query($query));exit;
+}
+
 if(in_array($section,['orders','pabili','pharmacy','riders','customers','applications'],true)){require_once __DIR__.'/_private_contacts.php';adminContactAccess($pdo,$admin,'index:'.$section);}
 $q = trim((string)($_GET['q'] ?? ''));
 $statusFilter = strtolower(trim((string)($_GET['status'] ?? 'all')));

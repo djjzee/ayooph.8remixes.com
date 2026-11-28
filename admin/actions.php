@@ -279,6 +279,19 @@ try {
             'service_radius_km' => [0, 10000],
             'order_commission_pct' => [0, 100], 'pabili_commission_pct' => [0, 100], 'pharmacy_commission_pct' => [0, 100],
             'rider_delivery_share_pct' => [0, 100], 'vendor_min_payout' => [0, 10000000],
+            // Unique global road rules remain editable from Advanced Road Rates.
+            // Master base fares/per-km pricing have their own guarded save action.
+            'rider_pricing_max_delivery_km'=>[1,50],
+            'rider_pricing_pickup_radius_km'=>[0.5,3],
+            'rider_pricing_long_distance_km'=>[1,50],
+            'rider_pricing_return_allowance_per_km'=>[0,1000],
+            'rider_pricing_time_0000_0600'=>[0,1000],
+            'rider_pricing_time_0600_0900'=>[0,1000],
+            'rider_pricing_time_0900_1200'=>[0,1000],
+            'rider_pricing_time_1200_1500'=>[0,1000],
+            'rider_pricing_time_1500_1800'=>[0,1000],
+            'rider_pricing_time_1800_2100'=>[0,1000],
+            'rider_pricing_time_2100_2400'=>[0,1000],
         ];
         $pdo->beginTransaction();
         $changed = [];
@@ -289,8 +302,13 @@ try {
             $v = round((float)$raw, 2);
             if ($v < $min || $v > $max) throw new RuntimeException('Value outside allowed range for ' . $key . '.');
             $old = adminSetting($pdo, $key, '');
-            $stmt = $pdo->prepare('UPDATE system_settings SET setting_value=?, updated_by=? WHERE setting_key=?');
-            $stmt->execute([number_format($v,2,'.',''),$adminId,$key]);
+            if(str_starts_with($key,'rider_pricing_')){
+                $stmt=$pdo->prepare("INSERT INTO system_settings(setting_key,setting_value,setting_group,description,updated_by) VALUES(?,?,'smart_dispatch','Global road fare setting.',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by=VALUES(updated_by)");
+                $stmt->execute([$key,number_format($v,2,'.',''),$adminId]);
+            }else{
+                $stmt = $pdo->prepare('UPDATE system_settings SET setting_value=?, updated_by=? WHERE setting_key=?');
+                $stmt->execute([number_format($v,2,'.',''),$adminId,$key]);
+            }
             if ($old !== number_format($v,2,'.','')) $changed[$key] = ['from'=>$old,'to'=>number_format($v,2,'.','')];
         }
         if (array_key_exists('support_email', $_POST)) {
