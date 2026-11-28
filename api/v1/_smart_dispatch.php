@@ -82,7 +82,10 @@ function ayooSmartDispatchWaitingBookings(PDO $pdo,int $limit=12):array {
       SELECT 'order' service,o.id,o.created_at FROM orders o WHERE {$visibleOrder} AND o.status='ready_for_pickup' AND o.rider_id IS NULL AND o.fulfillment_method='delivery' AND (o.fulfillment_release_at IS NULL OR o.fulfillment_release_at<=UTC_TIMESTAMP())
       UNION ALL SELECT 'pabili',p.id,p.created_at FROM pabili_requests p WHERE {$visiblePabili} AND p.status='pending' AND p.rider_id IS NULL
       UNION ALL SELECT 'pharmacy',pr.id,pr.created_at FROM pharmacy_requests pr WHERE {$visiblePharmacy} AND pr.status='ready_for_rider' AND pr.rider_id IS NULL
-    ) x ORDER BY created_at,id LIMIT {$limit}";
+    ) x
+    WHERE NOT EXISTS(SELECT 1 FROM ayoo_dispatch_offers f WHERE f.service=x.service AND f.service_id=x.id AND f.state='offered' AND f.expires_at_utc>UTC_TIMESTAMP(6))
+      AND NOT EXISTS(SELECT 1 FROM ayoo_dispatch_assignments a WHERE a.service=x.service AND a.service_id=x.id AND a.state IN('active','queued','completed'))
+    ORDER BY COALESCE((SELECT MAX(l.id) FROM ayoo_dispatch_logs l WHERE l.service=x.service AND l.service_id=x.id),0),x.created_at,x.id LIMIT {$limit}";
     return $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
 }
 
