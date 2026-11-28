@@ -18,7 +18,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')==='cash_ins
  try{
   ayooSpCashInstall($pdo);
   $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,entity_id,details_json,ip_address) VALUES(?,?,?,?,?,?)')->execute([$actor,'model2.cash_install','system',null,json_encode(['schema'=>'20261119_rider_cash_advances'],JSON_THROW_ON_ERROR),$_SERVER['REMOTE_ADDR']??'']);
-  header('Location: smart_pabili_v3.php');exit;
+  header('Location: smart_pabili_v3.php'.((($_GET['view']??'')==='advanced')?'?view=advanced':''));exit;
  }catch(Throwable $e){$error=$e instanceof PDOException?'Cash ledger installation unavailable. Check database permissions.':$e->getMessage();}
 }
 if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')!=='cash_install'){
@@ -60,10 +60,64 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')!=='cash_ins
   }
   else throw new RuntimeException('Unsupported action.');
   $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,entity_id,details_json,ip_address) VALUES(?,?,?,?,?,?)')->execute([$actor,'model2.v3.'.$action,'order',(int)($_POST['order_id']??0)?:null,json_encode(['enable'=>$action==='live_cash_cod'?$enable:null,'change_id'=>$_POST['change_id']??null,'vendor_id'=>$_POST['vendor_id']??null,'proof_id'=>$_POST['proof_id']??null,'reason'=>mb_substr((string)($_POST['reason']??''),0,1000)],JSON_THROW_ON_ERROR),$_SERVER['REMOTE_ADDR']??'']);
-  $pdo->commit();header('Location: smart_pabili_v3.php');exit;
+  $pdo->commit();header('Location: smart_pabili_v3.php'.((($_GET['view']??'')==='advanced')?'?view=advanced':''));exit;
  }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();$error=$e instanceof PDOException?'Update failed. No financial change was committed.':$e->getMessage();}
 }
-$mode=ayooFinancialLivemode();$settings=ayooSpV3Settings($pdo);try{$fund=ayooSpV3Fund($pdo);}catch(Throwable $e){$fund=['hold'=>$e->getMessage()];}
+$mode=ayooFinancialLivemode();$settings=ayooSpV3Settings($pdo);
+$advanced=($_GET['view']??'')==='advanced';
+if(!$advanced){
+ require_once dirname(__DIR__).'/api/v1/_record_visibility.php';
+ $cashReady=ayooSpCashReady($pdo);$schemaReady=ayooSpV2Ready($pdo);
+ $cashEnabled=!empty($settings['cash_enabled'])||!empty($settings['model2_enabled']);
+ $cashOperational=$mode===1&&$cashReady&&$schemaReady&&$cashEnabled;
+ $q=$pdo->prepare('SELECT admin_level FROM admin_profiles WHERE user_id=?');$q->execute([$actor]);$canEnable=$mode===1&&in_array($q->fetchColumn(),['master','ceo'],true);
+ $qrReady=false;try{if($mode===1){ayooSpV3LiveGate($pdo);$qrReady=!empty($settings['model2_enabled']);}}catch(RuntimeException $ex){}
+ $recent=[];$recentError=false;
+ try{
+  $q=$pdo->prepare("SELECT o.id,o.order_no,o.status,o.rider_id,o.total,o.payment_method,o.vendor_id,o.subtotal,o.financial_livemode,s.prepaid_provider_reference,f.state funding_state FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id LEFT JOIN ayoo_sp_purchase_funding f ON f.order_id=o.id WHERE o.financial_livemode=? AND s.execution_mode='secure_v3' ORDER BY o.id DESC LIMIT 12");$q->execute([$mode]);
+  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
+   $row['removed']=ayooRecordIsDeleted($pdo,'order',(int)$row['id']);
+   $row['block']=null;
+   if(!$row['removed']&&$row['status']==='ready_for_pickup'&&$row['rider_id']===null&&ayooSpV3LiveCashCodOrder($row)){
+    $block=($row['funding_state']??'')!=='awaiting_advance'?'pabili_funding_state_unready':ayooSpV3CashCheckoutBlock($pdo,(int)$row['vendor_id'],ayooSpCents($row['subtotal']),true);
+    if($block!==null)$row['block']=ayooSpV3DispatchBlockMessage($block);
+   }
+   $recent[]=$row;
+  }
+ }catch(Throwable $ex){$recentError=true;}
+ ?><!doctype html>
+ <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO · Store &amp; Payment Settings</title><link rel="stylesheet" href="assets/admin.css?v=27">
+ <style>
+ .simple-settings{max-width:1080px;margin:32px auto;padding:0 20px 48px;color:#202537;font:15px/1.55 system-ui,sans-serif}.simple-settings h1{font-size:28px;line-height:1.25;margin:12px 0 4px}.simple-settings h2{font-size:19px;margin:0 0 10px}.simple-settings p{margin:6px 0 14px}.simple-settings .ss-muted{color:#626b7c}.simple-settings .ss-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.simple-settings .ss-panel{background:#fff;border:1px solid #dce0e8;border-radius:12px;padding:20px;margin:16px 0;min-width:0}.simple-settings .ss-grid .ss-panel{margin:0;display:flex;flex-direction:column}.simple-settings .ss-grid a{margin-top:auto}.simple-settings .ss-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0;border-bottom:1px solid #e5e7ed}.simple-settings .ss-row:last-child{border-bottom:0}.simple-settings .ss-status{font-weight:650;color:#9b4825}.simple-settings .ss-ok{color:#16714e}.simple-settings .ss-link{color:#8c169c;text-decoration:underline;text-underline-offset:3px}.simple-settings .ss-table{overflow:auto}.simple-settings table{width:100%;border-collapse:collapse;white-space:normal}.simple-settings th,.simple-settings td{padding:12px;text-align:left;border-bottom:1px solid #e5e7ed;vertical-align:top}.simple-settings th{font-size:13px;color:#626b7c}.simple-settings .ss-alert{background:#fff5ee;border:1px solid #efd3c0;border-radius:8px;padding:12px}.simple-settings .ss-head{display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap}.simple-settings .ss-panel form{margin:0}.simple-settings .ss-button{display:inline-block;text-decoration:none;background:#a000b0;color:white;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer;text-align:center}.simple-settings .ss-secondary{background:#fff;color:#70217d;border:1px solid #d9c7df}.simple-settings .ss-divider{margin-top:22px}@media(max-width:760px){.simple-settings{padding:0 14px 32px;margin:16px auto}.simple-settings .ss-grid{grid-template-columns:1fr}.simple-settings .ss-row{align-items:flex-start;flex-direction:column}}
+ </style></head><body style="background:#f6f7fa"><main class="simple-settings">
+ <a class="ss-link" href="index.php">Back to Admin</a>
+ <div class="ss-head"><div><h1>Store &amp; Payment Settings</h1><p class="ss-muted">Manage three store types and their payment rules.</p></div><strong><?= $mode===1?'LIVE mode':'TEST mode' ?></strong></div>
+ <?php if($error):?><p role="alert" class="ss-alert"><?=e($error)?></p><?php endif;?>
+ <div class="ss-grid">
+ <section class="ss-panel"><h2>Vendor Partner</h2><p class="ss-muted">Store manages its own products, accepts orders in the Vendor App and prepares the order for pickup.</p><p><strong>Payment:</strong> existing vendor settlement. Do not pay the same order again at pickup.</p><a class="ss-button ss-secondary" href="index.php?section=vendors">Manage Vendors</a></section>
+ <section class="ss-panel"><h2>Smart Pabili</h2><p class="ss-muted">AYOO Admin manages the store catalog, products and prices. Rider shops at the selected branch.</p><p><strong>Payment policy:</strong> genuine Business / Merchant QR Ph; no personal QR.</p><a class="ss-button ss-secondary" href="store_organizer.php">Manage Store Catalog</a></section>
+ <section class="ss-panel"><h2>Pabili Partner</h2><p class="ss-muted">Partner manages products, prices and store hours in its own portal.</p><p><strong>Payment policy:</strong> genuine Business QR or approved Personal GCash registered to that partner. Personal outgoing transfer is not yet supported.</p><a class="ss-button ss-secondary" href="pabili_partners.php">Manage Partners &amp; GCash</a></section>
+ </div>
+ <section class="ss-panel"><h2>Payment settings</h2>
+ <div class="ss-row"><div><strong>Cash on delivery (COD)</strong><p class="ss-muted">Verified customer ID, eligible rider and available COD capacity.</p></div><span>Existing COD rules</span></div>
+ <div class="ss-row"><div><strong>Rider-funded store purchase</strong><p class="ss-muted">Rider pays the cashier using personal funds and records the receipt. No AYOO transfer.</p><span class="ss-status <?=$cashOperational?'ss-ok':''?>"><?=$cashOperational?'Enabled':($mode!==1?'LIVE only':'Not ready')?></span></div>
+ <?php if($canEnable&&$cashReady&&$schemaReady):?><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="live_cash_cod"><input type="hidden" name="enable" value="<?=!empty($settings['cash_enabled'])?'0':'1'?>"><button class="ss-button <?=!empty($settings['cash_enabled'])?'ss-secondary':''?>"><?=!empty($settings['cash_enabled'])?'Disable dedicated COD':'Enable LIVE rider-funded COD'?></button></form><?php endif;?>
+ </div>
+ <div class="ss-row"><div><strong>AYOO-funded Business QR payment</strong><p class="ss-muted">Scan merchant QR, confirm recipient and exact cashier total. Requires an authorized outgoing payment provider and actual available funds.</p></div><span class="ss-status <?=$qrReady?'ss-ok':''?>"><?=$qrReady?'Provider configured — per-order checks apply':'Not available — provider authorization required'?></span></div>
+ <div class="ss-row"><div><strong>AYOO-funded Personal GCash</strong><p class="ss-muted">Only approved accounts belonging to the specific Pabili Partner may be eligible when an authorized transfer integration is implemented.</p></div><span class="ss-status">Not integrated</span></div>
+ <?php if(!$cashReady||!$schemaReady):?><p class="ss-alert">Purchase ledger setup is incomplete. <a class="ss-link" href="?view=advanced">Open Advanced Finance</a>.</p><?php endif;?>
+ </section>
+ <section class="ss-panel"><h2>Recent shopping orders</h2><p class="ss-muted">Check whether orders are waiting, assigned, cancelled or moved to Trash. This view never changes an order.</p>
+ <?php if($recentError):?><p class="ss-alert">Some order details could not be loaded. Check Advanced Finance or server logs.</p><?php endif;?>
+ <?php if(!$recent&&!$recentError):?><p>No recent shopping orders in this mode.</p><?php endif;?>
+ <?php if($recent):?><div class="ss-table"><table><thead><tr><th>Order</th><th>Total</th><th>Status</th><th>Dispatch / funding</th></tr></thead><tbody>
+ <?php foreach($recent as $row):?><tr><td><?=e($row['order_no'])?></td><td>₱<?=e(number_format((float)$row['total'],2))?> · <?=e(strtoupper($row['payment_method']))?></td><td><?=e($row['removed']?'In Trash':ucwords(str_replace('_',' ',$row['status'])))?></td><td><?php if($row['removed']):?>Hidden from rider listings. <a class="ss-link" href="index.php?section=trash">View Trash</a><?php elseif($row['block']):?><?=e($row['block'])?><?php elseif($row['rider_id']!==null):?>Assigned rider #<?=(int)$row['rider_id']?><?php elseif($row['status']==='ready_for_pickup'):?>Waiting for rider; eligibility checks apply.<?php else:?><?=e($row['funding_state']??'No funding record')?><?php endif;?></td></tr><?php endforeach;?>
+ </tbody></table></div><?php endif;?>
+ </section>
+ <p class="ss-divider"><a class="ss-link" href="?view=advanced">Advanced Finance &amp; Security</a> · <a class="ss-link" href="smart_pabili.php">Shopping operations</a></p>
+ </main></body></html><?php exit;
+}
+try{$fund=ayooSpV3Fund($pdo);}catch(Throwable $e){$fund=['hold'=>$e->getMessage()];}
 $changes=$pdo->query('SELECT id,kind,reason,proposed_by,approved_by,status,payload_json FROM ayoo_sp_v3_changes WHERE livemode='.$mode.' ORDER BY id DESC LIMIT 100')->fetchAll();
 $stores=$pdo->query('SELECT vendor_id,classification,pilot_area,enabled,frozen FROM ayoo_sp_v3_stores')->fetchAll();
 $orders=$pdo->query("SELECT o.id,o.order_no,o.status,s.secure_state,s.financial_state,s.actual_cents,s.secure_fee_cents,s.collected_cents,s.refunded_cents FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE s.execution_mode='secure_v3' AND o.financial_livemode=$mode ORDER BY o.id DESC LIMIT 100")->fetchAll();
@@ -99,7 +153,7 @@ $cashClaims=$cashReady?$pdo->query("SELECT c.id,c.order_id,c.rider_id,c.amount_c
 function v3Fields(array $fields):void{foreach($fields as $key=>$label)echo '<label>'.e($label).'<input name="'.e($key).'" required></label>';}
 function v3Start(string $kind):void{echo '<form method="post"><input type="hidden" name="csrf" value="'.e(csrfToken()).'"><input type="hidden" name="action" value="propose"><input type="hidden" name="kind" value="'.e($kind).'">';}
 function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ characters)']);echo '<button class="btn primary">Submit for independent Finance approval</button></form>';}
-?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO · Secure Pabili</title><link rel="stylesheet" href="assets/admin.css?v=27"></head><body><main class="verification-shell"><a href="smart_pabili.php">Back to operations</a><h1>Secure Smart Pabili · V3</h1><a class="btn primary" href="smart_pabili_test.php">Online Model 2 Test · PayMongo sandbox</a><p>Mode: <?= $mode?'LIVE':'TEST' ?>. Live outgoing payments are locked pending separate owner authorization and verified PayMongo account integration. Simulation is restricted to an isolated development database. All amounts below are centavos.</p><?php if($error):?><p role="alert"><?=e($error)?></p><?php endif;?><section class="panel" id="cod-readiness">
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO · Secure Pabili</title><link rel="stylesheet" href="assets/admin.css?v=27"></head><body><main class="verification-shell"><a href="smart_pabili_v3.php">Back to simple settings</a><h1>Advanced Finance &amp; Security</h1><a class="btn primary" href="smart_pabili_test.php">Online Model 2 Test · PayMongo sandbox</a><p>Mode: <?= $mode?'LIVE':'TEST' ?>. Live outgoing payments are locked pending separate owner authorization and verified PayMongo account integration. Simulation is restricted to an isolated development database. All amounts below are centavos.</p><?php if($error):?><p role="alert"><?=e($error)?></p><?php endif;?><section class="panel" id="cod-readiness">
 <h2>COD Booking Readiness</h2>
 <p>Start here when a rider cannot accept a Smart Pabili COD job. COD capacity is a collection limit, not store payment money. An approved personal GCash account verifies the receiver, not an outgoing transfer.</p>
 <p><strong>Rider-funded COD:</strong> the rider may pay the store using personal funds, record the real receipt and collect customer cash. AYOO-funded electronic transfers require separate provider and funding approval.</p>
@@ -109,7 +163,7 @@ function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ char
 <?php if($canEnableLiveCash):?><form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="live_cash_cod"><input type="hidden" name="enable" value="<?=$liveCashEnabled?'0':'1'?>"><p>Rider pays using their own funds; AYOO never transfers money automatically. Existing COD and purchase safeguards remain.</p><button class="btn <?=$liveCashEnabled?'danger':'primary'?>"><?=$liveCashEnabled?'Disable dedicated rider-funded COD':'Enable LIVE rider-funded COD'?></button></form><?php endif;?>
 <?php if(!$cashReady):?><form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="cash_install"><button class="btn primary">Install Cash Advance Ledger</button></form><?php endif;?>
 <p><a href="#rider-device-review">Rider device approval</a> · <a href="#pilot-policy">Model 2 policy</a> · <a href="pabili_partners.php">Pabili Partners / GCash</a></p>
-<form method="get"><label>Check rider device by Rider ID <input type="number" min="1" name="rider_id" value="<?=$lookupRider?:''?>" required></label><button class="btn primary">Check rider</button></form>
+<form method="get"><input type="hidden" name="view" value="advanced"><label>Check rider device by Rider ID <input type="number" min="1" name="rider_id" value="<?=$lookupRider?:''?>" required></label><button class="btn primary">Check rider</button></form>
 <?php if($deviceApproved!==null):?><p>Rider #<?=$lookupRider?>: <strong><?=$deviceApproved?'Approved device record exists':'No separate QR payment device record'?></strong>. Ordinary rider-funded LIVE COD can use the existing rider account if no separate device record exists. Outgoing QR payments still require an approved device.</p><?php endif;?>
 <h3>Unassigned COD orders</h3>
 <?php if($codReadError):?><p role="alert">Some readiness data could not be loaded. Check the database schema and permissions.</p><?php endif;?>
