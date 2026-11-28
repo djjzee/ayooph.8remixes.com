@@ -28,14 +28,34 @@ function ayooSpV3LiveCodPilot(PDO $pdo,array $o):bool {
 }
 
 /** Live rider-funded retail checkout never authorizes an AYOO outgoing transfer. */
-function ayooSpV3CashCheckoutReady(PDO $pdo,int $vendorId,int $amount=0):bool {
- if(ayooFinancialLivemode()!==1 || !ayooSpV3Ready($pdo) || !ayooSpV2Ready($pdo) || !ayooSpCashReady($pdo))return false;
- $s=ayooSpV3Settings($pdo);if(empty($s['model2_enabled']))return false;
+function ayooSpV3CashCheckoutBlock(PDO $pdo,int $vendorId,int $amount=0):?string {
+ if(ayooFinancialLivemode()!==1)return 'pabili_live_mode_required';
+ if(!ayooSpV3Ready($pdo)||!ayooSpV2Ready($pdo))return 'pabili_schema_required';
+ if(!ayooSpCashReady($pdo))return 'pabili_cash_ledger_required';
+ $s=ayooSpV3Settings($pdo);if(empty($s['model2_enabled']))return 'pabili_model2_disabled';
  // A freeze is an explicit branch hold; QR enrollment is not required for personal cash.
  $q=$pdo->prepare('SELECT frozen FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([$vendorId]);
- if((bool)$q->fetchColumn())return false;
+ if((bool)$q->fetchColumn())return 'pabili_branch_frozen';
  $cap=max(10000,min(1000000,(int)ayooEnv('AYOO_RIDER_CASH_ADVANCE_MAX_CENTS','300000')));
- return $amount>=0 && $amount<=$cap;
+ return $amount>=0 && $amount<=$cap ? null : 'pabili_purchase_limit_exceeded';
+}
+function ayooSpV3CashCheckoutReady(PDO $pdo,int $vendorId,int $amount=0):bool {
+ return ayooSpV3CashCheckoutBlock($pdo,$vendorId,$amount)===null;
+}
+function ayooSpV3DispatchBlockMessage(string $reason):string {
+ return match($reason){
+  'pabili_live_mode_required'=>'The rider-funded purchase route requires LIVE mode.',
+  'pabili_schema_required'=>'Smart Pabili database setup is incomplete. Contact AYOO Admin.',
+  'pabili_cash_ledger_required'=>'Cash Advance Ledger is not installed. Contact AYOO Admin.',
+  'pabili_model2_disabled'=>'Smart Pabili is disabled. Contact AYOO Admin.',
+  'pabili_branch_frozen'=>'This store is temporarily on hold. Contact AYOO Admin.',
+  'pabili_purchase_limit_exceeded'=>'The store purchase exceeds the allowed cash advance limit.',
+  'pabili_funding_record_missing'=>'The order has no purchase funding record. Contact AYOO Admin.',
+  'pabili_funding_state_unready'=>'The order purchase funding is not ready. Contact AYOO Admin.',
+  'approved_purchase_device_required'=>'Your shopping device needs AYOO Admin approval.',
+  'verified_customer_payment_or_test_cod_and_purchase_fund_required'=>'Store purchase funding is not ready. Contact AYOO Admin.',
+  default=>$reason
+ };
 }
 function ayooSpV3LiveCashCodOrder(array $o):bool {
  return (int)($o['financial_livemode']??-1)===1
