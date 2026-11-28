@@ -59,7 +59,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')!=='cash_ins
    $pdo->prepare("UPDATE ayoo_sp_v3_incidents SET status='closed',resolution_json=? WHERE id=?")->execute([json_encode(['resolution'=>'test_no_money_moved','reason'=>$reason,'actor'=>$actor],JSON_THROW_ON_ERROR),$incident]);
   }
   else throw new RuntimeException('Unsupported action.');
-  $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,entity_id,details_json,ip_address) VALUES(?,?,?,?,?,?)')->execute([$actor,'model2.v3.'.$action,'order',(int)($_POST['order_id']??0)?:null,json_encode(['change_id'=>$_POST['change_id']??null,'vendor_id'=>$_POST['vendor_id']??null,'proof_id'=>$_POST['proof_id']??null,'reason'=>mb_substr((string)($_POST['reason']??''),0,1000)],JSON_THROW_ON_ERROR),$_SERVER['REMOTE_ADDR']??'']);
+  $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,entity_id,details_json,ip_address) VALUES(?,?,?,?,?,?)')->execute([$actor,'model2.v3.'.$action,'order',(int)($_POST['order_id']??0)?:null,json_encode(['enable'=>$action==='live_cash_cod'?$enable:null,'change_id'=>$_POST['change_id']??null,'vendor_id'=>$_POST['vendor_id']??null,'proof_id'=>$_POST['proof_id']??null,'reason'=>mb_substr((string)($_POST['reason']??''),0,1000)],JSON_THROW_ON_ERROR),$_SERVER['REMOTE_ADDR']??'']);
   $pdo->commit();header('Location: smart_pabili_v3.php');exit;
  }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();$error=$e instanceof PDOException?'Update failed. No financial change was committed.':$e->getMessage();}
 }
