@@ -81,7 +81,7 @@ function ayooMasterCommissionProfile(PDO $pdo, ?int $cityId=null): ?array
 function ayooMasterCityIdForPoint(PDO $pdo,float $lat,float $lng):?int
 {
     foreach(ayooSettings($pdo) as $key=>$value){
-        if($value==='1'&&preg_match('/^master_city_[1-9][0-9]*_(?:comm_|fare_)?enabled$/D',(string)$key)){
+        if($value==='1'&&preg_match('/^master_city_[1-9][0-9]*_(?:comm_|fare_|incentive_)?enabled$/D',(string)$key)){
             require_once __DIR__.'/_service_area.php';
             $city=ayooFindServiceCityByPoint($pdo,$lat,$lng,null,true);
             return $city?(int)$city['id']:null;
@@ -135,6 +135,30 @@ function ayooDistanceKm(float $lat1, float $lng1, float $lat2, float $lng2): flo
  * never rewrite an accepted booking.
  */
 /** Vehicle fare activation is independent from coverage and commission. */
+/** Paid incentives are opt-in and limited to the booked delivery spread. */
+function ayooMasterIncentiveProfile(PDO $pdo,?int $cityId=null):?array {
+    $all=ayooSettings($pdo);
+    $prefix=$cityId&&($all['master_city_'.$cityId.'_incentive_enabled']??'0')==='1'?'master_city_'.$cityId.'_incentive_':'master_global_incentive_';
+    if(($all[$prefix.'enabled']??'0')!=='1')return null;
+    $fields=['included_pickup_km'=>10,'pickup_per_km'=>50,'shopping_base'=>100,'max_bonus'=>100];
+    $out=[];
+    foreach($fields as $key=>$max){
+        $v=$all[$prefix.$key]??null;
+        if(!is_numeric($v)||!is_finite((float)$v)||(float)$v<0||(float)$v>$max)throw new RuntimeException('Incentive configuration is invalid.');
+        $out[$key]=(float)$v;
+    }
+    return $out;
+}
+/** Pure, integer-centavo bonus computation. All bonuses are capped by a
+ * reserve recorded at checkout. No external wallet or subsidy is used. */
+function ayooMasterFundedBonus(array $fare,int $base,int $pickupMeters):int {
+    if($pickupMeters<0||$base<0)return 0;
+    $i=$fare['incentive']??null;if(!is_array($i))return 0;
+    $budget=max(0,(int)$i['max_rider_cents']-$base);
+    $extra=max(0,$pickupMeters-(int)$i['included_pickup_meters']);
+    $pickup=(int)floor($extra*(int)$i['pickup_per_km_cents']/1000);
+    return min($budget,(int)$i['max_bonus_cents'],(int)$i['shopping_cents']+$pickup);
+}
 function ayooMasterVehicleFareProfile(PDO $pdo, ?int $cityId=null):?array {
     $all=ayooSettings($pdo);
     $prefix=$cityId&&($all['master_city_'.$cityId.'_fare_enabled']??'0')==='1'?'master_city_'.$cityId.'_fare_':'master_global_fare_';
@@ -201,6 +225,7 @@ function ayooMasterDeliveryProfileForPoint(PDO $pdo,float $lat,float $lng):array
     $commission=ayooMasterCommissionProfile($pdo,$cityId);
     $profile['rider_commission_pct']=$commission['rider']??0.0;
     $profile['vehicle_fare']=ayooMasterVehicleFareProfile($pdo,$cityId);
+    $profile['incentive']=ayooMasterIncentiveProfile($pdo,$cityId);
     return $profile;
 }
 
@@ -243,6 +268,7 @@ function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = 
         'rider_share_pct'=>$deliveryFee>0?round($riderEarning/$deliveryFee*100,4):0.0,
         'rider_commission_rate'=>$riderRate,'rider_commission'=>round($deliveryFee-$riderEarning,2),'rider_gross_fare'=>$grossRider,'rider_commission_deduction'=>$riderDeduction,
         'vehicle_earnings_cents'=>ayooMasterVehicleFareQuote($profile,$startedKm,$timeAdjustment+$returnAllowance,$deliveryFee,$riderRate),
+        'master_incentive'=>$profile['incentive']??null,'master_reserve_cents'=>(int)round(($profile['cost_reserve']+$profile['minimum_margin'])*100),
         'long_distance'=>$distanceKm>$threshold,'long_distance_threshold_km'=>$threshold,
         'remote_return_allowance'=>$returnAllowance,'time_band'=>$timeLabel,
         'time_adjustment'=>$timeAdjustment,'pricing_model'=>'ayoo_rider_guide_2026_v1',
