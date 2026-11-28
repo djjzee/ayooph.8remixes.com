@@ -16,6 +16,15 @@ function ayooCodNetCollectedCents(int $customerCodCents,int $earningCents):int {
  if($customerCodCents<0||$earningCents<0)throw new InvalidArgumentException('Negative COD or rider earning.');
  return max(0,$customerCodCents-min($customerCodCents,$earningCents));
 }
+/** Only an unreimbursed, receipt-matched advance or the exact COD-retained
+ * reimbursement marker may reduce retail cash owed to AYOO. */
+function ayooCodRetailRetainable(array $claim,int $orderId,int $actual,int $riderId):bool {
+    return $actual>0&&$riderId>0&&(int)($claim['rider_id']??0)===$riderId
+      &&(int)($claim['amount_cents']??-1)===$actual
+      &&(($claim['status']??'')==='declared'
+        ||(($claim['status']??'')==='reimbursed'
+          &&($claim['reimbursement_reference']??'')==='COD-RETAINED-'.$orderId));
+}
 /** Net cash the rider must return after retaining the posted ride earning. */
 function ayooCodNetExposure(PDO $pdo,string $service,int $id,mixed $fallback):string {
  $table=match($service){'order'=>'orders','pabili'=>'pabili_requests','pharmacy'=>'pharmacy_requests',default=>null};
@@ -30,7 +39,7 @@ function ayooCodNetExposure(PDO $pdo,string $service,int $id,mixed $fallback):st
  $earning=(int)round((float)($row['rider_earning']??0)*100);
  $retailRetained=0;
  if($service==='order'&&function_exists('ayooSpCashClaimRow')){
-   $q=$pdo->prepare("SELECT payment_method,fulfillment_mode FROM orders WHERE id=?");
+   $q=$pdo->prepare("SELECT payment_method,fulfillment_mode,rider_id FROM orders WHERE id=?");
    $q->execute([$id]);$payment=$q->fetch(PDO::FETCH_ASSOC)?:[];
    if(($payment['payment_method']??'')==='cod'
       &&($payment['fulfillment_mode']??'')==='smart_pabili'){
@@ -40,8 +49,7 @@ function ayooCodNetExposure(PDO $pdo,string $service,int $id,mixed $fallback):st
    $q->execute([$id]);$shop=$q->fetch(PDO::FETCH_ASSOC)?:[];
    if(in_array((string)($shop['state']??''),['purchase_completed','completed'],true)){
      $claim=ayooSpCashClaimRow($pdo,$id);
-     if($claim && $claim['status']!=='rejected'
-        &&(int)$claim['amount_cents']===(int)($shop['actual_cents']??-1)){
+     if($claim && ayooCodRetailRetainable($claim,$id,(int)($shop['actual_cents']??-1),(int)($payment['rider_id']??0))){
        $retailRetained=(int)$claim['amount_cents'];
      }
    }
