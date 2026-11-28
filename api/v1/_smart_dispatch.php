@@ -441,9 +441,15 @@ function ayooSmartDispatchCommit(PDO $pdo,array $booking,array $candidate,?int $
                 $oq=$pdo->prepare("SELECT score_breakdown_json FROM ayoo_dispatch_offers WHERE id=? AND rider_id=? AND service='order' AND service_id=? AND state='offered' AND expires_at_utc>UTC_TIMESTAMP(6) FOR UPDATE");
                 $oq->execute([$offerId,$rid,(int)$booking['id']]);$offerJson=$oq->fetchColumn();
                 $shown=$offerJson!==false?json_decode((string)$offerJson,true):null;
-                if(!is_array($shown)||!isset($shown['offer_rider_earning'])||(int)round((float)$shown['offer_rider_earning']*100)!==$vehicleFare)throw new RuntimeException('Booking earnings changed. Refresh the offer before accepting.');
+                if(!is_array($shown)||!isset($shown['offer_rider_earning'],$shown['pickup_distance_meters'])||!is_numeric($shown['pickup_distance_meters']))throw new RuntimeException('Booking earnings changed. Refresh the offer before accepting.');
+                // Honor the server-recorded offer instead of recalculating promised
+                // pay from GPS drift. Eligibility is still checked against fresh GPS.
+                $offeredFare=ayooVehicleBookingFare($pdo,$booking,$lockedR,(int)$shown['pickup_distance_meters']);
+                if($offeredFare===null||(int)round((float)$shown['offer_rider_earning']*100)!==$offeredFare)throw new RuntimeException('Booking earnings changed. Refresh the offer before accepting.');
+                $vehicleFare=$offeredFare;
             }
             $pdo->prepare('UPDATE orders SET rider_earning=? WHERE id=? AND rider_id IS NULL')->execute([$vehicleFare/100,(int)$booking['id']]);
+            $fresh['vehicle_fare_cents']=$vehicleFare;
         }
         if(ayooCodCreditMode($pdo)&&$booking['service']==='order'&&$fresh['target_state']==='queued'){
             $merged=$pdo->prepare("SELECT 1 FROM orders WHERE delivery_parent_order_id=? AND status='ready_for_pickup' AND rider_id IS NULL LIMIT 1");$merged->execute([(int)$booking['id']]);if($merged->fetchColumn())throw new RuntimeException('Accept grouped deliveries only after completing the current job.');
