@@ -176,6 +176,9 @@ if(($_GET['view']??'')==='pricing'){
    header('Location: smart_pabili_v3.php?view=pricing&city='.$cityId.'&saved=1');exit;
   }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$error=$ex instanceof PDOException?'Save failed; no rates changed.':$ex->getMessage();}
  }
+ // API bootstrap defaults to JSON; this authenticated admin response is HTML.
+ header('Content-Type: text/html; charset=utf-8',true);
+ header('Cache-Control: no-store, private',true);
  ?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Master Settings</title><link rel="stylesheet" href="assets/admin.css?v=27"><style>
  body{background:#f6f7fa;color:#21263a}.mp{max-width:960px;margin:28px auto;padding:0 18px 40px;font:15px/1.55 system-ui,sans-serif}.mp h1{font-size:28px;margin:8px 0}.mp h2{font-size:20px;margin:0 0 12px}.mp p{margin:8px 0 14px;color:#626b7c}.mp section{background:#fff;border:1px solid #dce0e8;border-radius:12px;padding:20px;margin:16px 0}.mp a{color:#8c169c}.mp label{font-weight:600}.mp input[type=range]{width:100%;accent-color:#a000b0;cursor:pointer}.mp .r{display:flex;align-items:center;justify-content:space-between;gap:12px}.mp .field{margin:18px 0}.mp output{font-weight:700;color:#862394;font-size:20px}.mp button{padding:12px 20px;border:0;border-radius:8px;background:#a000b0;color:white;font:inherit;font-weight:600;cursor:pointer}.mp button:disabled{opacity:.45;cursor:not-allowed}.mp select{padding:10px;width:100%;border:1px solid #dce0e8;border-radius:8px}.mp .alert{color:#9b4825;background:#fff5ee;padding:12px;border-radius:8px}.mp .ok{color:#16714e}.mp .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.mp .cards div{border:1px solid #dce0e8;padding:12px;border-radius:8px}.mp .cards strong{display:block;font-size:22px}@media(max-width:600px){.mp .cards{grid-template-columns:1fr}.mp .r{align-items:start}.mp section{padding:15px}}
  </style></head><body><main class="mp"><a href="smart_pabili_v3.php">Back to Store &amp; Payment Settings</a><h1>AYOO Master Settings</h1><p>Delivery, commission, vehicles &amp; funded incentives · <?=ayooFinancialLivemode()===1?'LIVE':'TEST'?>. Existing confirmed orders are not repriced.</p>
@@ -319,6 +322,9 @@ if(!$advanced){
    $recent[]=$row;
   }
  }catch(Throwable $ex){$recentError=true;}
+ // API bootstrap defaults to JSON; this authenticated admin response is HTML.
+ header('Content-Type: text/html; charset=utf-8',true);
+ header('Cache-Control: no-store, private',true);
  ?><!doctype html>
  <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO · Store &amp; Payment Settings</title><link rel="stylesheet" href="assets/admin.css?v=27">
  <style>
@@ -387,7 +393,10 @@ $cashClaims=$cashReady?$pdo->query("SELECT c.id,c.order_id,c.rider_id,c.amount_c
 function v3Fields(array $fields):void{foreach($fields as $key=>$label)echo '<label>'.e($label).'<input name="'.e($key).'" required></label>';}
 function v3Start(string $kind):void{echo '<form method="post"><input type="hidden" name="csrf" value="'.e(csrfToken()).'"><input type="hidden" name="action" value="propose"><input type="hidden" name="kind" value="'.e($kind).'">';}
 function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ characters)']);echo '<button class="btn primary">Submit for independent Finance approval</button></form>';}
-?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO · Secure Pabili</title><link rel="stylesheet" href="assets/admin.css?v=27"></head><body><main class="verification-shell"><a href="smart_pabili_v3.php">Back to simple settings</a><h1>Advanced Finance &amp; Security</h1><a class="btn primary" href="smart_pabili_test.php">Online Model 2 Test · PayMongo sandbox</a><p>Mode: <?= $mode?'LIVE':'TEST' ?>. Live outgoing payments are locked pending separate owner authorization and verified PayMongo account integration. Simulation is restricted to an isolated development database. All amounts below are centavos.</p><?php if($error):?><p role="alert"><?=e($error)?></p><?php endif;?><section class="panel" id="cod-readiness">
+// API bootstrap defaults to JSON; this authenticated admin response is HTML.
+ header('Content-Type: text/html; charset=utf-8',true);
+ header('Cache-Control: no-store, private',true);
+ ?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO · Secure Pabili</title><link rel="stylesheet" href="assets/admin.css?v=27"></head><body><main class="verification-shell"><a href="smart_pabili_v3.php">Back to simple settings</a><h1>Advanced Finance &amp; Security</h1><a class="btn primary" href="smart_pabili_test.php">Online Model 2 Test · PayMongo sandbox</a><p>Mode: <?= $mode?'LIVE':'TEST' ?>. Live outgoing payments are locked pending separate owner authorization and verified PayMongo account integration. Simulation is restricted to an isolated development database. All amounts below are centavos.</p><?php if($error):?><p role="alert"><?=e($error)?></p><?php endif;?><section class="panel" id="cod-readiness">
 <h2>COD Booking Readiness</h2>
 <p>Start here when a rider cannot accept a Smart Pabili COD job. COD capacity is a collection limit, not store payment money. An approved personal GCash account verifies the receiver, not an outgoing transfer.</p>
 <p><strong>Rider-funded COD:</strong> the rider may pay the store using personal funds, record the real receipt and collect customer cash. AYOO-funded electronic transfers require separate provider and funding approval.</p>
