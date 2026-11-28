@@ -28,6 +28,7 @@ function adminNavHelp(string $key): string {
         'privacy' => 'Mga request ng user para sa privacy o account deletion. Dapat suriin bago iproseso.',
         'integrations' => 'PayMongo LIVE, Google sign-in, Maps, Firebase, API keys at app links. Master Admin at CEO lamang.',
         'transactioncontrol' => 'Read-only production status: payment acceptance, PayMongo keys at server lock.',
+        'mastersettings' => 'Central pricing, commission, vehicle coverage, earnings at funded incentives kada city.',
         'settings' => 'Mga patakaran ng AYOO tulad ng commissions, delivery fees, COD, payouts at iba pang system configuration.',
         'imageoptimizer' => 'Gumawa ng mas maliit na AVIF copies habang pinapanatili ang original JPG, PNG at WebP bilang fallback.',
         'staff' => 'Gumawa at mamahala ng AYOO admin at office staff accounts.',
@@ -116,11 +117,12 @@ $financeNavActive = in_array($section,['money','finance','wallet','payouts','rep
     navLinkIf($admin,'serviceareas.view','serviceareas','Service Cities','SC',$section),
     navLinkIf($admin,'apps.view','apps','App Builds','AB',$section),
     adminHasPermission('privacy.view',$admin)?adminNavItem('privacy','Privacy Requests','PV','privacy_requests.php',$section==='privacy'):'',
+    (in_array($admin['admin_level']??'',['master','ceo'],true)&&adminHasPermission('settings.manage',$admin)&&adminHasPermission('finance.manage',$admin))?adminNavItem('mastersettings','Master System Settings','MS','smart_pabili_v3.php?view=pricing',$section==='mastersettings'):'',
     navLinkIf($admin,'settings.view','settings','System Settings','ST',$section),
     adminHasPermission('settings.manage',$admin)?adminNavItem('imageoptimizer','Image Optimizer','IM','image_optimizer.php',$section==='imageoptimizer'):'',
     in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('integrations','APIs & Keys','API','integrations.php',$section==='integrations'):'',
     ($admin['admin_level']??'')==='master'?adminNavItem('transactioncontrol','Production Status','PR','transaction_control.php',$section==='transactioncontrol'):'',
-],in_array($section,['serviceareas','apps','privacy','settings','imageoptimizer','integrations','transactioncontrol'],true))?>
+],in_array($section,['serviceareas','apps','privacy','settings','mastersettings','imageoptimizer','integrations','transactioncontrol'],true))?>
 <?=adminNavGroup('administration','ADMIN & SECURITY',[
     $rbacReady?navLinkIf($admin,'staff.view','staff','Staff Accounts','SA',$section):'',
     $rbacReady?navLinkIf($admin,'roles.view','roles','Roles & Permissions','RB',$section):'',
