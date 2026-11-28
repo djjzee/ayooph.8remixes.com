@@ -108,7 +108,7 @@ function ayooSpAllocation(int $retail,int $handling,int $delivery,int $riderEarn
  if(min($retail,$handling,$delivery,$riderEarnings)<0||$riderEarnings>$delivery)throw new RuntimeException('Invalid financial allocation.');
  return ['purchase_expense_cents'=>$retail,'handling_revenue_cents'=>$handling,'delivery_commission_cents'=>$delivery-$riderEarnings,'rider_delivery_earnings_cents'=>$riderEarnings,'vendor_payout_cents'=>0,'ayoo_gross_revenue_cents'=>$handling+$delivery-$riderEarnings];
 }
-function ayooSpSnapshot(PDO $pdo,int $orderId,array $input,array $verifiedPayment=[]):void {
+function ayooSpSnapshot(PDO $pdo,int $orderId,array $input,array $verifiedPayment=[],array $serverQuote=[]):void {
  if(!$pdo->inTransaction())throw new LogicException('Order snapshot requires the order creation transaction.');
  if(!ayooSpReady($pdo)){require_once __DIR__.'/_pabili_catalog.php';if(ayooSoPublicReady($pdo)){$q=$pdo->prepare('SELECT * FROM orders WHERE id=?');$q->execute([$orderId]);$order=$q->fetch(PDO::FETCH_ASSOC);if($order)ayooPcBindOrder($pdo,$order);}return;}
  $q=$pdo->prepare('SELECT o.*,v.business_name,v.address store_address,v.latitude,v.longitude FROM orders o JOIN vendors v ON v.id=o.vendor_id WHERE o.id=?');$q->execute([$orderId]);$o=$q->fetch(PDO::FETCH_ASSOC);
@@ -136,6 +136,20 @@ function ayooSpSnapshot(PDO $pdo,int $orderId,array $input,array $verifiedPaymen
  }
  $pdo->prepare('INSERT INTO ayoo_sp_purchase_funding(order_id,budget_cents) VALUES(?,?)')->execute([$orderId,$estimated]);
  if(ayooSpV3Ready($pdo))ayooSpV3Initialize($pdo,$o,$verifiedPayment);
+ // Only verified server-created LIVE rider-funded COD orders opt into vehicle fares.
+ $fare=$serverQuote['vehicle_earnings_cents']??null;
+ if(is_array($fare)&&isset($fare['bicycle'],$fare['motorcycle'])&&ayooSpV3Ready($pdo)){
+  $q=$pdo->prepare('SELECT store_snapshot,prepaid_provider_reference FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$orderId]);$saved=$q->fetch(PDO::FETCH_ASSOC);
+  if($saved&&ayooSpV3LiveCashCodOrder(array_merge($o,$saved))){
+   $snapshot=json_decode($saved['store_snapshot'],true,512,JSON_THROW_ON_ERROR);
+   $tip=ayooSpCents($o['tip_amount']);$fee=ayooSpCents($o['delivery_fee']);
+   foreach(['bicycle','motorcycle'] as $type)if(!is_int($fare[$type])||$fare[$type]<0||$fare[$type]>$fee)throw new RuntimeException('Invalid vehicle fare snapshot.');
+   $snapshot['vehicle_fare_v1']=['bicycle_cents'=>$fare['bicycle']+$tip,'motorcycle_cents'=>$fare['motorcycle']+$tip,'legacy_cents'=>ayooSpCents($o['rider_earning'])];
+   $pdo->prepare('UPDATE ayoo_sp_orders SET store_snapshot=? WHERE order_id=?')->execute([json_encode($snapshot,JSON_THROW_ON_ERROR),$orderId]);
+   // Conservative unassigned exposure; the selected fare is applied atomically on claim.
+   $pdo->prepare('UPDATE orders SET rider_earning=? WHERE id=?')->execute([min($fare['bicycle']+$tip,$fare['motorcycle']+$tip,ayooSpCents($o['rider_earning']))/100,$orderId]);
+  }
+ }
  if(ayooSpOperationalOrder($pdo,$orderId)&&!ayooSpV3Order($pdo,$orderId))$pdo->prepare("UPDATE ayoo_sp_purchase_funding SET state='awaiting_advance' WHERE order_id=?")->execute([$orderId]);
  require_once __DIR__.'/_customer_push.php';
  ayooPushEvent($pdo,(int)$o['customer_id'],'sp:'.$orderId.':placed','ORDER_UPDATE','AYOO is finding a rider','Shop & Deliver order placed. No vendor acceptance is required.','order_updates',$orderId);
