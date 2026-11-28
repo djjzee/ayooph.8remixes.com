@@ -85,7 +85,8 @@ function adminSidebar(array $admin,string $section,array $counts,bool $rbacReady
     navLinkIf($admin,'orders.view','orders','Orders','OR',$section,$counts['active_orders']),
     navLinkIf($admin,'pabili.view','pabili','Pabili','PB',$section,$counts['active_pabili']),
     navLinkIf($admin,'pharmacy.view','pharmacy','Pharmacy','PH',$section,$counts['active_pharmacy']),
-],in_array($section,['orders','pabili','pharmacy'],true))?>
+    adminHasPermission('riders.view',$admin)?adminNavItem('shared_trips','Shared Deliveries Monitoring','SD','shared_trips.php',$section==='shared_trips'):'',
+],in_array($section,['orders','pabili','pharmacy','shared_trips'],true))?>
 <?=adminNavGroup('partners','PARTNERS & CUSTOMERS',[
     adminHasPermission('vendors.manage',$admin)?adminNavItem('storeorganizer','Store Organizer','SO','store_organizer.php',$section==='storeorganizer'):'',
     navLinkIf($admin,'vendors.view','vendors','Vendors','VN',$section,$counts['pending_vendor_applications']),
@@ -105,7 +106,6 @@ $financeNavActive = in_array($section,['money','finance','wallet','payouts','rep
 <?=adminHasPermission('finance.view',$admin)?adminNavItem('cod','COD & Remittances','CD','cod.php',$section==='cod'):''?>
 </section>
 <?php endif; ?>
-<?=adminHasPermission('riders.view',$admin)?adminNavItem('shared_trips','Shared Deliveries','SD','shared_trips.php',$section==='shared_trips'):''?>
 <?=adminNavGroup('marketing','MARKETING & CONTENT',[
     ($admin['admin_level']??'')==='master'?adminNavItem('pushsetup','Push Setup','PS','push_setup.php',$section==='pushsetup'):'',
     (in_array($admin['admin_level']??'',['master','ceo'],true)||adminHasPermission('news.publish',$admin))?adminNavItem('newspush','News & Push Notifications','NP','news_push.php',$section==='newspush'):'',
@@ -118,7 +118,7 @@ $financeNavActive = in_array($section,['money','finance','wallet','payouts','rep
     navLinkIf($admin,'apps.view','apps','App Builds','AB',$section),
     adminHasPermission('privacy.view',$admin)?adminNavItem('privacy','Privacy Requests','PV','privacy_requests.php',$section==='privacy'):'',
     (in_array($admin['admin_level']??'',['master','ceo'],true)&&adminHasPermission('settings.manage',$admin)&&adminHasPermission('finance.manage',$admin))?adminNavItem('mastersettings','Master System Settings','MS','smart_pabili_v3.php?view=pricing',$section==='mastersettings'):'',
-    navLinkIf($admin,'settings.view','settings','System Settings','ST',$section),
+    !(in_array($admin['admin_level']??'',['master','ceo'],true)&&adminHasPermission('settings.manage',$admin)&&adminHasPermission('finance.manage',$admin))?navLinkIf($admin,'settings.view','settings','System Settings','ST',$section):'',
     adminHasPermission('settings.manage',$admin)?adminNavItem('imageoptimizer','Image Optimizer','IM','image_optimizer.php',$section==='imageoptimizer'):'',
     in_array($admin['admin_level']??'',['master','ceo'],true)?adminNavItem('integrations','APIs & Keys','API','integrations.php',$section==='integrations'):'',
     ($admin['admin_level']??'')==='master'?adminNavItem('transactioncontrol','Production Status','PR','transaction_control.php',$section==='transactioncontrol'):'',
