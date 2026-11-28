@@ -276,6 +276,8 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
     $straight=ayooSmartDispatchHaversine($originLat,$originLng,(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
     if($straight>$s['max_pickup_radius_km'])throw new RuntimeException('outside_pickup_radius');
     $codAmount=(string)$booking['payment_method']!=='cod'?0:($booking['service']==='order'?ayooCodBookingAmount($pdo,$booking):ayooCodNetExposure($pdo,(string)$booking['service'],(int)$booking['id'],$booking['total']));
+    $vehicleFare=ayooVehicleBookingFare($pdo,$booking,$rider);
+    $codAmount=ayooVehicleBookingCodRequirement($codAmount,$booking,$vehicleFare);
     if((string)$booking['payment_method']==='cod'||(ayooCodCreditMode($pdo)&&ayooP5Money($codAmount)>0&&$booking['service']==='order')){
         if(ayooP5Enabled())ayooP5CheckOffer($pdo,$rid,$codAmount);
         else{
@@ -298,7 +300,7 @@ function ayooSmartDispatchCandidate(PDO $pdo,array $booking,array $rider,array $
     $parts=['pickup_eta'=>round($etaScore,3),'rating'=>$ratingScore,'auto_accept'=>$auto,'performance'=>$performance,'fairness'=>$fairness];
     $score=$etaScore*$s['weight_eta']/100+$ratingScore*$s['weight_rating']/100+$auto*$s['weight_auto_accept']/100+$performance*$s['weight_performance']/100+$fairness*$s['weight_fairness']/100;
     $longDistance=(float)($booking['pickup_to_dropoff_km']??0)>ayooSmartDispatchLongDistanceThreshold($pdo);
-    return ['rider_id'=>$rid,'user_id'=>(int)$rider['user_id'],'score'=>round($score,3),'breakdown'=>$parts,'pickup_eta_seconds'=>$eta,'pickup_distance_meters'=>(int)$route['distance_meters'],'route_source'=>$route['source'],'target_state'=>$target,'mode'=>($sharedPlan||$longDistance)?'manual':($auto>0?'auto':'manual'),'active'=>$active,'shared_plan'=>$sharedPlan,'long_distance'=>$longDistance];
+    return ['rider_id'=>$rid,'user_id'=>(int)$rider['user_id'],'score'=>round($score,3),'breakdown'=>$parts,'pickup_eta_seconds'=>$eta,'pickup_distance_meters'=>(int)$route['distance_meters'],'route_source'=>$route['source'],'target_state'=>$target,'mode'=>($sharedPlan||$longDistance)?'manual':($auto>0?'auto':'manual'),'active'=>$active,'shared_plan'=>$sharedPlan,'long_distance'=>$longDistance,'vehicle_fare_cents'=>$vehicleFare];
 }
 
 /** Existing offer history is the durable, rider-scoped Ignore record. */
@@ -374,6 +376,27 @@ function ayooSmartDispatchRoundRobinOrder(array $candidates):array {
     return $candidates;
 }
 
+/** Immutable server-created cash COD fare; no rate lookup at acceptance. */
+function ayooVehicleBookingFare(PDO $pdo,array $booking,array $rider):?int {
+    if(($booking['service']??'')!=='order'||(int)($booking['id']??0)<1)return null;
+    if(!ayooSpV3Ready($pdo))return null;
+    $q=$pdo->prepare("SELECT o.financial_livemode,o.payment_method,s.prepaid_provider_reference,s.store_snapshot FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=?");
+    $q->execute([(int)$booking['id']]);$row=$q->fetch(PDO::FETCH_ASSOC);
+    if(!$row||!ayooSpV3LiveCashCodOrder($row))return null;
+    $snapshot=json_decode($row['store_snapshot'],true);
+    $fare=$snapshot['vehicle_fare_v1']??null;
+    if(!$fare)return null;
+    $type=ayooMasterVehicleType($rider);
+    $value=$type?$fare[$type.'_cents']??null:$fare['legacy_cents']??null;
+    if(!is_int($value)||$value<0)throw new RuntimeException('Invalid recorded vehicle fare.');
+    return $value;
+}
+function ayooVehicleBookingCodRequirement(mixed $current,array $booking,?int $fare):mixed {
+    if($fare===null||($booking['payment_method']??'')!=='cod')return $current;
+    // Prior to purchase the full retail liability remains reserved in the check.
+    return max((float)$current,max(0,(float)$booking['total']-$fare/100));
+}
+
 function ayooSmartDispatchSourceLock(PDO $pdo,array $booking):?array {
     if(ayooRecordIsDeleted($pdo,(string)$booking['service'],(int)$booking['id']))return null;
     $table=$booking['service']==='order'?'orders':($booking['service']==='pabili'?'pabili_requests':'pharmacy_requests');
@@ -404,6 +427,16 @@ function ayooSmartDispatchCommit(PDO $pdo,array $booking,array $candidate,?int $
         if($fresh['target_state']!==$candidate['target_state'])throw new RuntimeException('assignment_state_changed');
         $source=ayooSmartDispatchSourceLock($pdo,$booking);if(!$source||!ayooSmartDispatchWaiting(array_merge($booking,$source)))throw new RuntimeException('booking_no_longer_available');
         $uid=(int)$lockedR['user_id'];
+        $vehicleFare=ayooVehicleBookingFare($pdo,$booking,$lockedR);
+        if($vehicleFare!==null){
+            if($offerId!==null){
+                $oq=$pdo->prepare("SELECT score_breakdown_json FROM ayoo_dispatch_offers WHERE id=? AND rider_id=? AND service='order' AND service_id=? AND state='offered' AND expires_at_utc>UTC_TIMESTAMP(6) FOR UPDATE");
+                $oq->execute([$offerId,$rid,(int)$booking['id']]);$offerJson=$oq->fetchColumn();
+                $shown=$offerJson!==false?json_decode((string)$offerJson,true):null;
+                if(!is_array($shown)||!isset($shown['offer_rider_earning'])||(int)round((float)$shown['offer_rider_earning']*100)!==$vehicleFare)throw new RuntimeException('Booking earnings changed. Refresh the offer before accepting.');
+            }
+            $pdo->prepare('UPDATE orders SET rider_earning=? WHERE id=? AND rider_id IS NULL')->execute([$vehicleFare/100,(int)$booking['id']]);
+        }
         if(ayooCodCreditMode($pdo)&&$booking['service']==='order'&&$fresh['target_state']==='queued'){
             $merged=$pdo->prepare("SELECT 1 FROM orders WHERE delivery_parent_order_id=? AND status='ready_for_pickup' AND rider_id IS NULL LIMIT 1");$merged->execute([(int)$booking['id']]);if($merged->fetchColumn())throw new RuntimeException('Accept grouped deliveries only after completing the current job.');
         }
@@ -431,7 +464,7 @@ function ayooSmartDispatchCommit(PDO $pdo,array $booking,array $candidate,?int $
         }
         $pdo->prepare('UPDATE riders SET dispatch_available_since=NULL WHERE id=?')->execute([$rid]);
         if(ayooCodCreditMode($pdo)&&$booking['service']==='order'&&$fresh['target_state']==='active'&&!ayooSpIsOrder($pdo,(int)$booking['id']))ayooDeliveryMergeAssignReadyChildren($pdo,(int)$booking['id'],$rid,$uid);
-        if($booking['service']==='order'&&ayooPhase2Enabled()){
+        if($vehicleFare===null&&$booking['service']==='order'&&ayooPhase2Enabled()){
             $financial=$pdo->prepare('SELECT rider_base_earning,pickup_distance_meters FROM ayoo_phase2_order_financials WHERE order_id=? FOR UPDATE');$financial->execute([(int)$booking['id']]);$f=$financial->fetch(PDO::FETCH_ASSOC);
             if($f&&$f['pickup_distance_meters']===null){$incentive=ayooPhase2PickupPay(ayooPhase2Settings($pdo),$fresh['pickup_distance_meters']);$earnings=number_format((ayooP3Money((string)$f['rider_base_earning'])+ayooP3Money((string)$incentive)+(ayooSpIsOrder($pdo,(int)$booking['id'])?ayooSpCents($source['tip_amount']??0):0))/100,2,'.','');$pdo->prepare('UPDATE orders SET rider_earning=? WHERE id=?')->execute([$earnings,(int)$booking['id']]);$pdo->prepare("INSERT INTO ayoo_phase2_operating_expenses(order_id,expense_type,amount) VALUES(?,'rider_pickup_distance',?) ON DUPLICATE KEY UPDATE amount=VALUES(amount)")->execute([(int)$booking['id'],$incentive]);$pdo->prepare('UPDATE ayoo_phase2_order_financials SET pickup_distance_meters=?,pickup_eta_seconds=?,pickup_incentive=? WHERE order_id=? AND pickup_distance_meters IS NULL')->execute([$fresh['pickup_distance_meters'],$fresh['pickup_eta_seconds'],$incentive,(int)$booking['id']]);}
         }
@@ -475,7 +508,8 @@ function ayooSmartDispatchTick(PDO $pdo):void {
             if(!empty($c['shared_plan']))$offerPresentation['shared_trip']=['delay_a_seconds'=>$c['shared_plan']['delay_a_seconds'],'extra_trip_seconds'=>$c['shared_plan']['extra_trip_seconds'],'extra_trip_meters'=>$c['shared_plan']['extra_trip_meters']];
             $offerPresentation['pickup_distance_meters']=$c['pickup_distance_meters'];
             $offerPresentation['offer_rider_earning']=(float)($b['rider_earning']??0);
-            if($b['service']==='order'&&ayooPhase2Enabled()){
+            if(isset($c['vehicle_fare_cents']))$offerPresentation['offer_rider_earning']=$c['vehicle_fare_cents']/100;
+            elseif($b['service']==='order'&&ayooPhase2Enabled()){
                 $earnQ=$pdo->prepare('SELECT rider_base_earning FROM ayoo_phase2_order_financials WHERE order_id=?');$earnQ->execute([(int)$b['id']]);$base=$earnQ->fetchColumn();
                 if($base!==false)$offerPresentation['offer_rider_earning']=round((float)$base+ayooPhase2PickupPay(ayooPhase2Settings($pdo),(int)$c['pickup_distance_meters']),2);
             }
@@ -521,7 +555,7 @@ function ayooSmartDispatchRiderState(PDO $pdo,int $riderId):array {
         if(!$point||$point['gps_age']===null||(int)$point['gps_age']>AYOO_RIDER_GPS_MAX_AGE_SECONDS||!ayooPhase2Coords($point['current_latitude']!==null?(float)$point['current_latitude']:null,$point['current_longitude']!==null?(float)$point['current_longitude']:null))throw new RuntimeException('Fresh GPS required.');
         $limits=ayooMasterVehicleLimits(ayooMasterVehicleCoverageForBooking($pdo,$b),$point);$radius=$limits?$limits['pickup_km']:5.0;
         if(ayooSmartDispatchHaversine((float)$point['current_latitude'],(float)$point['current_longitude'],(float)$b['pickup_latitude'],(float)$b['pickup_longitude'])>$radius+0.000000001)throw new RuntimeException('Outside nearby radius.');
-        $amount=ayooCodBookingAmount($pdo,$b);if($b['payment_method']==='cod'||($b['service']==='order'&&ayooP5Money($amount)>0))ayooP5CheckOffer($pdo,$riderId,$amount);
+        $amount=ayooVehicleBookingCodRequirement(ayooCodBookingAmount($pdo,$b),$b,ayooVehicleBookingFare($pdo,$b,$point));if($b['payment_method']==='cod'||($b['service']==='order'&&ayooP5Money($amount)>0))ayooP5CheckOffer($pdo,$riderId,$amount);
     }catch(RuntimeException $e){if($e instanceof PDOException)throw $e;$pdo->prepare("UPDATE ayoo_dispatch_offers SET state='invalidated',responded_at_utc=UTC_TIMESTAMP(6) WHERE id=? AND state='offered'")->execute([(int)$offer['id']]);$offer=null;}
     $q=$pdo->prepare("SELECT * FROM ayoo_dispatch_assignments WHERE rider_id=? AND state='queued' ORDER BY id DESC LIMIT 1");$q->execute([$riderId]);$queued=$q->fetch(PDO::FETCH_ASSOC)?:null;if($queued)$queued['booking']=ayooSmartDispatchBooking($pdo,$queued['service'],(int)$queued['service_id']);
     $q=$pdo->prepare("SELECT id FROM ayoo_dispatch_assignments WHERE rider_id=? AND state IN('active','queued') ORDER BY id DESC LIMIT 1");$q->execute([$riderId]);$latest=$q->fetchColumn();
