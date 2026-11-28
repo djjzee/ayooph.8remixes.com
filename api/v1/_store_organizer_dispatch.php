@@ -122,35 +122,16 @@ function ayooSoValidatePaidBranch(PDO $p,array $store):void {
 function ayooSoRiderError(Throwable $e):?array {
     return $e instanceof AyooRidersUnavailable?['success'=>false,'title'=>'Rider availability','message'=>$e->getMessage(),'code'=>'RIDERS_UNAVAILABLE','reason_code'=>$e->reasonCode,'retryable'=>true]:null;
 }
-/** Called by the existing dispatch worker. Reuses the current stock and refund ledgers. */
+/** Keep customer orders open while searching. Only individual rider offers expire. */
 function ayooSoDispatchTimeout(PDO $p,array $booking):bool {
     if(($booking['service']??'')==='order'&&ayooSpIsOrder($p,(int)($booking['id']??0))&&ayooPabiliFlowReady($p)){
-        ayooPabiliMaintain($p,(int)$booking['id']);$q=$p->prepare('SELECT status FROM orders WHERE id=?');$q->execute([$booking['id']]);return $q->fetchColumn()==='cancelled';
+        // Maintenance records a search-delay notification, never an automatic cancellation.
+        ayooPabiliMaintain($p,(int)$booking['id']);
+        $q=$p->prepare('SELECT status FROM orders WHERE id=?');$q->execute([$booking['id']]);
+        return $q->fetchColumn()!=='ready_for_pickup';
     }
-    $ctx=ayooSoOrderContext($p,$booking);if(!$ctx)return false;
-    if($p->inTransaction())throw new LogicException('Dispatch timeout requires its own transaction.');
-    $p->beginTransaction();try{
-        $q=$p->prepare('SELECT * FROM orders WHERE id=? FOR UPDATE');$q->execute([$booking['id']]);$o=$q->fetch(PDO::FETCH_ASSOC);
-        if(!$o||$o['status']!=='ready_for_pickup'||$o['rider_id']!==null){$p->commit();return false;}
-        $p->prepare('UPDATE ayoo_so_order_branches SET wait_started_at_utc=COALESCE(wait_started_at_utc,UTC_TIMESTAMP(6)) WHERE order_id=?')->execute([$o['id']]);
-        $q=$p->prepare('SELECT TIMESTAMPDIFF(SECOND,wait_started_at_utc,UTC_TIMESTAMP(6)) FROM ayoo_so_order_branches WHERE order_id=?');$q->execute([$o['id']]);$seconds=(int)$q->fetchColumn();
-        $timeout=max(3,min(60,(int)($ctx['dispatch_timeout_minutes']??15)))*60;if($seconds<$timeout){$p->commit();return false;}
-        $note='Riders Unavailable: No eligible rider accepted within the dispatch window. Order cancelled; paid amount follows the existing AYOO Pay refund policy.';
-        require_once __DIR__.'/_catalog.php';require_once __DIR__.'/_wallet.php';require_once __DIR__.'/_order_conversation.php';
-        if(($ctx['model']??'')==='smart_pabili'){
-            // The existing cancellation adapter preserves submitted/pending outflows for investigation.
-            ayooSpCancelOperational($p,(int)$o['id'],0,$note);
-            $q=$p->prepare('SELECT status FROM orders WHERE id=?');$q->execute([$o['id']]);if($q->fetchColumn()!=='cancelled'){$p->commit();return true;}
-        }else{
-            $p->prepare("UPDATE orders SET status='cancelled',updated_at=NOW() WHERE id=?")->execute([$o['id']]);
-            ayooCatalogRestoreOrderStock($p,(int)$o['id'],'organizer-timeout:'.$o['id']);ayooWalletRefundCancelledOrder($p,(int)$o['id']);
-        }
-        $p->prepare("UPDATE ayoo_dispatch_offers SET state='invalidated',responded_at_utc=UTC_TIMESTAMP(6) WHERE service='order' AND service_id=? AND state='offered'")->execute([$o['id']]);
-        $p->prepare("INSERT INTO order_status_history(order_id,status,actor_user_id,note) VALUES(?,'cancelled',NULL,?)")->execute([$o['id'],$note]);
-        ayooOrderStatusSystemMessage($p,(int)$o['id'],'cancelled',AYOO_SO_RIDER_MESSAGE);
-        $p->prepare('INSERT INTO ayoo_brand_directory_audit(actor_id,action,branch_key,details_json) VALUES(NULL,?,?,?)')->execute(['organizer.dispatch.timeout',$ctx['branch_key'],json_encode(['order_id'=>(int)$o['id'],'wait_seconds'=>$seconds],JSON_THROW_ON_ERROR)]);
-        $p->commit();return true;
-    }catch(Throwable $e){if($p->inTransaction())$p->rollBack();throw $e;}
+    // No timeout cancellation, stock release, refund or deletion for branch orders.
+    return false;
 }
 
 /** Rider and customer tracking use the immutable pickup selected at checkout, even during rollout rollback. */

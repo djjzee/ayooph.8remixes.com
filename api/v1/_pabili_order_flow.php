@@ -94,8 +94,8 @@ function ayooPabiliMaintain(PDO $p,int $id):void {
   $q=$p->prepare("SELECT * FROM orders WHERE id=? AND fulfillment_mode='smart_pabili' AND financial_livemode=? FOR UPDATE");$q->execute([$id,ayooFinancialLivemode()]);$o=$q->fetch(PDO::FETCH_ASSOC);
   if($o&&$o['status']==='ready_for_pickup'&&$o['rider_id']===null){
    ayooPabiliFlowEnsure($p,$id);$q=$p->prepare('SELECT TIMESTAMPDIFF(SECOND,searching_since_utc,UTC_TIMESTAMP(6)) age,warned_at_utc FROM ayoo_pabili_order_flow WHERE order_id=? FOR UPDATE');$q->execute([$id]);$f=$q->fetch(PDO::FETCH_ASSOC);$age=(int)$f['age'];
-   if($age>=900)ayooPabiliCancel($p,$id,(int)$o['customer_id'],0,'No rider accepted within 15 minutes.');
-   elseif($age>=600&&$f['warned_at_utc']===null){require_once __DIR__.'/_smart_pabili_shopping.php';$p->prepare('UPDATE ayoo_pabili_order_flow SET warned_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?')->execute([$id]);ayooSpNotify($p,$o,'search-delay','Still finding your rider. You can keep waiting or cancel before purchase.');}
+   // Keep searching indefinitely; elapsed time never cancels an order.
+   if($age>=600&&$f['warned_at_utc']===null){require_once __DIR__.'/_smart_pabili_shopping.php';$p->prepare('UPDATE ayoo_pabili_order_flow SET warned_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?')->execute([$id]);ayooSpNotify($p,$o,'search-delay','Still finding your rider. You can keep waiting or cancel before purchase.');}
   }
   if($own)$p->commit();
  }catch(Throwable $e){if($own&&$p->inTransaction())$p->rollBack();throw $e;}
@@ -105,5 +105,5 @@ function ayooPabiliFlowPayload(PDO $p,int $id):?array {
  $q=$p->prepare("SELECT o.*,f.searching_since_utc,f.assigned_at_utc,TIMESTAMPDIFF(SECOND,f.searching_since_utc,UTC_TIMESTAMP(6)) search_age,GREATEST(0,120-TIMESTAMPDIFF(SECOND,f.assigned_at_utc,UTC_TIMESTAMP(6))) easy_cancel_seconds FROM orders o LEFT JOIN ayoo_pabili_order_flow f ON f.order_id=o.id WHERE o.id=? AND o.fulfillment_mode='smart_pabili'");$q->execute([$id]);$o=$q->fetch(PDO::FETCH_ASSOC);if(!$o)return null;
  $finding=$o['status']==='ready_for_pickup'&&$o['rider_id']===null;
  $canCancel=in_array($o['status'],['pending','ready_for_pickup','rider_assigned'],true)&&!ayooPabiliPurchaseStarted($p,$o);
- return ['finding_rider'=>$finding,'message'=>$finding?((int)$o['search_age']>=600?'Still finding your rider. You can keep waiting or cancel.':'Finding your rider…'):null,'pickup_radius_km'=>3,'delivery_radius_km'=>7,'can_cancel'=>$canCancel,'easy_cancel_seconds'=>$canCancel?(int)($o['easy_cancel_seconds']??120):0,'search_seconds'=>(int)($o['search_age']??0),'auto_cancel_after_seconds'=>900,'refund_destination'=>'ayoo_pay'];
+ return ['finding_rider'=>$finding,'message'=>$finding?((int)$o['search_age']>=600?'Still finding your rider. You can keep waiting or cancel.':'Finding your rider…'):null,'pickup_radius_km'=>3,'delivery_radius_km'=>7,'can_cancel'=>$canCancel,'easy_cancel_seconds'=>$canCancel?(int)($o['easy_cancel_seconds']??120):0,'search_seconds'=>(int)($o['search_age']??0),'auto_cancel_after_seconds'=>null,'refund_destination'=>'ayoo_pay'];
 }
