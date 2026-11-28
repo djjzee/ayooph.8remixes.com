@@ -17,7 +17,7 @@ $stmt=$pdo->prepare("SELECT o.*,v.business_name store_name,v.address store_addre
  LEFT JOIN riders r ON r.id=o.rider_id LEFT JOIN users ru ON ru.id=r.user_id
  WHERE o.order_no=? AND o.customer_id=? AND ".ayooTrashPredicate($pdo,'order','o')." LIMIT 1");
 $stmt->execute([$no,(int)$user['id']]); $o=$stmt->fetch(); if(!$o) ayooJson(['success'=>false,'message'=>'Order not found.'],404);
-if(ayooSpIsOrder($pdo,(int)$o['id'])&&ayooPabiliFlowReady($pdo)){ayooPabiliMaintain($pdo,(int)$o['id']);$stmt->execute([$no,(int)$user['id']]);$o=$stmt->fetch();}
+if(ayooSpIsOrder($pdo,(int)$o['id'])&&ayooPabiliFlowReady($pdo)){try{ayooPabiliMaintain($pdo,(int)$o['id']);}catch(Throwable $maintenanceError){error_log('[AYOO order detail maintenance] order_id='.(int)$o['id'].' '.$maintenanceError->getMessage());}$stmt->execute([$no,(int)$user['id']]);$o=$stmt->fetch();if(!$o)ayooJson(['success'=>false,'message'=>'Order no longer available. Contact AYOO Support.'],404);}
 $pabiliFlow=ayooSpIsOrder($pdo,(int)$o['id'])?ayooPabiliFlowPayload($pdo,(int)$o['id']):null;
 $dispatch=null;if(ayooSmartDispatchReady($pdo)){$dq=$pdo->prepare("SELECT state,pickup_eta_seconds FROM ayoo_dispatch_assignments WHERE service='order' AND service_id=? AND state IN('queued','active') LIMIT 1");$dq->execute([(int)$o['id']]);$dispatch=$dq->fetch(PDO::FETCH_ASSOC)?:null;}
 $catalogItemColumns=ayooCatalogReady($pdo)?',oi.variant_id,oi.configuration_signature,oi.configuration_summary,oi.configuration_snapshot,oi.quantity_decimal,oi.unit_price_minor,oi.line_total_minor':'';
