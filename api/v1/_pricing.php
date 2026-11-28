@@ -81,7 +81,7 @@ function ayooMasterCommissionProfile(PDO $pdo, ?int $cityId=null): ?array
 function ayooMasterCityIdForPoint(PDO $pdo,float $lat,float $lng):?int
 {
     foreach(ayooSettings($pdo) as $key=>$value){
-        if($value==='1'&&preg_match('/^master_city_[1-9][0-9]*_(?:comm_)?enabled$/D',(string)$key)){
+        if($value==='1'&&preg_match('/^master_city_[1-9][0-9]*_(?:comm_|fare_)?enabled$/D',(string)$key)){
             require_once __DIR__.'/_service_area.php';
             $city=ayooFindServiceCityByPoint($pdo,$lat,$lng,null,true);
             return $city?(int)$city['id']:null;
@@ -134,6 +134,41 @@ function ayooDistanceKm(float $lat1, float $lng1, float $lat2, float $lng2): flo
  * The selected values are copied into the order, so later settings changes
  * never rewrite an accepted booking.
  */
+/** Vehicle fare activation is independent from coverage and commission. */
+function ayooMasterVehicleFareProfile(PDO $pdo, ?int $cityId=null):?array {
+    $all=ayooSettings($pdo);
+    $prefix=$cityId&&($all['master_city_'.$cityId.'_fare_enabled']??'0')==='1'?'master_city_'.$cityId.'_fare_':'master_global_fare_';
+    if(($all[$prefix.'enabled']??'0')!=='1')return null;
+    $fare=[];
+    foreach(['bicycle','motorcycle'] as $type)foreach(['base','per_km'] as $key){
+        $v=$all[$prefix.$type.'_'.$key]??null;
+        if(!is_numeric($v)||!is_finite((float)$v)||(float)$v<0||(float)$v>200)throw new RuntimeException('Vehicle fare profile is invalid.');
+        $fare[$type.'_'.$key]=(float)$v;
+    }
+    return $fare;
+}
+/** Conservative delivery-only affordability, including protected allowances. */
+function ayooMasterVehicleFareAffordable(array $fare,array $delivery):bool {
+    $available=round(($delivery['customer_base']-$delivery['cost_reserve']-$delivery['minimum_margin'])*100);
+    foreach(['bicycle','motorcycle'] as $type){
+        if(round($fare[$type.'_base']*100)>$available||round($fare[$type.'_per_km']*100)>round($delivery['per_km']*100))return false;
+    }
+    return true;
+}
+/** Snapshot both net fares at checkout; use the existing rate if a later
+ * city/global configuration conflicts. No customer fee change or unfunded pay. */
+function ayooMasterVehicleFareQuote(array $profile,int $startedKm,float $allowance,float $fee,float $riderRate):?array {
+    $fare=$profile['vehicle_fare']??null;
+    if(!$fare||!ayooMasterVehicleFareAffordable($fare,$profile))return null;
+    $out=[];
+    foreach(['bicycle','motorcycle'] as $type){
+        $gross=round($fare[$type.'_base']+$startedKm*$fare[$type.'_per_km'],2);
+        $net=round($gross-round($gross*$riderRate/100,2)+$allowance,2);
+        if($net>round($fee-$profile['cost_reserve']-$profile['minimum_margin'],2)+0.00001)return null;
+        $out[$type]=(int)round($net*100);
+    }
+    return $out;
+}
 function ayooMasterDeliveryProfile(PDO $pdo, ?int $cityId=null): array
 {
     $fields=['customer_base'=>'rider_pricing_customer_base','rider_base'=>'rider_pricing_rider_base','per_km'=>'rider_pricing_per_started_km'];
@@ -165,6 +200,7 @@ function ayooMasterDeliveryProfileForPoint(PDO $pdo,float $lat,float $lng):array
     $profile=ayooMasterDeliveryProfile($pdo,$cityId);
     $commission=ayooMasterCommissionProfile($pdo,$cityId);
     $profile['rider_commission_pct']=$commission['rider']??0.0;
+    $profile['vehicle_fare']=ayooMasterVehicleFareProfile($pdo,$cityId);
     return $profile;
 }
 
@@ -206,6 +242,7 @@ function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = 
         'delivery_fee'=>$deliveryFee,'rider_earning'=>$riderEarning,
         'rider_share_pct'=>$deliveryFee>0?round($riderEarning/$deliveryFee*100,4):0.0,
         'rider_commission_rate'=>$riderRate,'rider_commission'=>round($deliveryFee-$riderEarning,2),'rider_gross_fare'=>$grossRider,'rider_commission_deduction'=>$riderDeduction,
+        'vehicle_earnings_cents'=>ayooMasterVehicleFareQuote($profile,$startedKm,$timeAdjustment+$returnAllowance,$deliveryFee,$riderRate),
         'long_distance'=>$distanceKm>$threshold,'long_distance_threshold_km'=>$threshold,
         'remote_return_allowance'=>$returnAllowance,'time_band'=>$timeLabel,
         'time_adjustment'=>$timeAdjustment,'pricing_model'=>'ayoo_rider_guide_2026_v1',
