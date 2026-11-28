@@ -212,11 +212,21 @@ function ayooSpDispatchEligible(PDO $pdo,array $booking,int $riderId):void {
   $cashDispatch=($cashOrder['funding_state']??'')==='awaiting_advance' && ayooSpV3CashCheckoutReady($pdo,(int)($cashOrder['vendor_id']??0),ayooSpCents($cashOrder['subtotal']??'0'))
     && (ayooSpV3LiveCashCodOrder($cashOrder) || (($cashOrder['payment_method']??'')!=='cod' && ($cashOrder['payment_status']??'')==='paid' && !empty($cashOrder['prepaid_verified_at_utc'])));
   if(!$cashDispatch){
-   $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_reservations r JOIN ayoo_sp_orders s ON s.order_id=r.order_id WHERE r.order_id=? AND r.state='held' AND (s.prepaid_verified_at_utc IS NOT NULL OR ?=1)");$q->execute([(int)$booking['id'],$sandboxCod?1:0]);if(!$q->fetchColumn())throw new RuntimeException('verified_customer_payment_or_test_cod_and_purchase_fund_required');
+   $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_reservations r JOIN ayoo_sp_orders s ON s.order_id=r.order_id WHERE r.order_id=? AND r.state='held' AND (s.prepaid_verified_at_utc IS NOT NULL OR ?=1)");$q->execute([(int)$booking['id'],$sandboxCod?1:0]);
+   if(!$q->fetchColumn()){
+    $reason='verified_customer_payment_or_test_cod_and_purchase_fund_required';
+    if(!$cashOrder)$reason='pabili_funding_record_missing';
+    elseif(ayooSpV3LiveCashCodOrder($cashOrder)){
+     $reason=($cashOrder['funding_state']??'')!=='awaiting_advance'
+      ?'pabili_funding_state_unready'
+      :(ayooSpV3CashCheckoutBlock($pdo,(int)$cashOrder['vendor_id'],ayooSpCents($cashOrder['subtotal']))??$reason);
+    }
+    throw new RuntimeException(ayooSpV3DispatchBlockMessage($reason));
+   }
   }
   if(ayooSmartDispatchActiveJob($pdo,$riderId)||ayooSmartDispatchHasQueue($pdo,$riderId))throw new RuntimeException('shopping_requires_idle_rider');
   if(ayooSpCatalogTestOrder($pdo,(int)$booking['id']))ayooSpCatalogTestRiderSession($pdo,$riderId);
-  else{$q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([$riderId]);if(!$q->fetchColumn())throw new RuntimeException('approved_purchase_device_required');}return;
+  else{$q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([$riderId]);if(!$q->fetchColumn())throw new RuntimeException(ayooSpV3DispatchBlockMessage('approved_purchase_device_required'));}return;
  }
  $operational=ayooSpOperationalOrder($pdo,(int)$booking['id']);
  if(!$operational&&!ayooSpTestEnabled($pdo))throw new RuntimeException('purchase_funding_not_operational');
