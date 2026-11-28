@@ -243,7 +243,9 @@ try {
 ]];
     ayooSpCheckoutSave($pdo,(int)$user['id'],$in,$success);
     $pdo->commit();
-    require_once dirname(__DIR__).'/_smart_dispatch.php';try{ayooSmartDispatchTick($pdo);}catch(Throwable $dispatchError){error_log('[AYOO checkout dispatch] '.$dispatchError->getMessage());}
+    // Committed orders are picked up by rider dispatch polling and the cron.
+    // No routing/network work before returning a successful checkout response.
+    error_log('[AYOO browser checkout committed] orders='.count($orders).' mode='.(int)ayooFinancialLivemode());
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
     error_log(sprintf(
