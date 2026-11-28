@@ -248,7 +248,7 @@ $googleMapsApiKey = trim((string)($googleMapsConfig['api_key'] ?? ''));
 <script src="/assets/customer-auth.js?v=1" defer></script>
 <script src="/assets/registration-draft.js?v=1" defer></script>
 <script src="/assets/customer-navigation.js?v=1" defer></script>
-<script src="/assets/landing.js?v=browser-checkout-20261128" defer></script>
+<script src="/assets/landing.js?v=browser-checkout-key-20261128" defer></script>
 <script src="/assets/universal-shop.js?v=1" defer></script>
 <?php if(isset($ayooStorePageId)):?><script src="/store/store.js?v=clean-auto-refresh-20261028" defer></script><?php endif;?>
 <?php if(!empty($ayooPabiliCatalog)):?><script src="/assets/pabili-catalog.js?v=clean-topbar-20261028" defer></script><?php endif;?>

@@ -470,7 +470,12 @@
   function spCheckoutData(){
     const input={items:cartPayload(),address:state.address,lat:state.lat,lng:state.lng,payment:state.selectedPayment,preference:'ask_first',price_increase_limit_pct:0,alternatives:{}};
     const hash=JSON.stringify(input);
-    if(hash!==spRequestHash){spRequestHash=hash;spRequestKey=ayooCheckoutUuid();sessionStorage.setItem('ayoo_sp_checkout_hash',hash);sessionStorage.setItem('ayoo_sp_checkout_key',spRequestKey);}
+    // Keep the same key for retries of this intent, including uncertain network results.
+    // The server checks the full payload; a definitive conflict resets the key below.
+    const intentHash=JSON.stringify({...input,fulfillment:fulfillmentPayload()});
+    const legacyMatch=spRequestHash===hash;
+    if(!spRequestKey||(!legacyMatch&&intentHash!==spRequestHash)){spRequestKey=ayooCheckoutUuid();}
+    spRequestHash=intentHash;sessionStorage.setItem('ayoo_sp_checkout_hash',intentHash);sessionStorage.setItem('ayoo_sp_checkout_key',spRequestKey);
     return {request_key:spRequestKey,replacement_preference:'ask_first',price_increase_limit_pct:0,preapproved_alternatives:{}};
   }
   function spCheckoutHtml(){
@@ -779,7 +784,13 @@
       resetCompletedCheckoutKey();
       state.cart=[];state.phase3CheckoutKey=null;state.cartQuote=null;localStorage.removeItem('ayoo_web_cart');updateCartCount();renderOrderSuccess(confirmed);
     }catch(ex){
-      if(ex.code==='CHECKOUT_PREVIOUS_ORDER_CLOSED'){resetCompletedCheckoutKey();state.phase3CheckoutKey=null;}
+      if(ex.code==='CHECKOUT_PREVIOUS_ORDER_CLOSED'||ex.code==='CHECKOUT_KEY_CONFLICT'||ex.message==='Checkout request key belongs to a different cart.'){
+        resetCompletedCheckoutKey();state.phase3CheckoutKey=null;
+        if(ex.code!=='CHECKOUT_PREVIOUS_ORDER_CLOSED'){
+          ex.title='Checkout refreshed';
+          ex.message='Your cart is safe. Check My Orders for any earlier booking, then return to payment methods and confirm your order again.';
+        }
+      }
       root.innerHTML='<div class="checkout-head"><span>ORDER NOT PLACED</span><h2 id="checkoutTitle">'+esc(ex.title||'May kailangang ayusin')+'</h2><p>'+esc(ex.message)+'</p></div><button class="checkout-primary" id="retryCheckout" type="button">Back to payment methods</button>';
       $('#retryCheckout').onclick=renderPaymentStep;
     }
