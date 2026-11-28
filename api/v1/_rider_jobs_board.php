@@ -19,10 +19,11 @@ function ayooRiderBoardRows(PDO $pdo,string $service,array $rider):array {
  else throw new InvalidArgumentException('Invalid job service.');
  $distance=ayooRiderBoardDistanceSql($lat,$lng,$rider);
  // Filter BEFORE any presentation work. No nearest-50 cap can hide nearby jobs.
- $radius=$service==='order'&&ayooSpReady($pdo)?"IF(o.fulfillment_mode='smart_pabili',3.000000001,5.000000001)":'5.000000001';
+ $radius='5.000000001';
  if(ayooIsBicycleRider($rider))$radius='LEAST('.$radius.','.sprintf('%.6F',ayooSmartDispatchSettings($pdo)['bicycle_pickup_km']).')';
  $q=$pdo->query($base." WHERE {$where} AND {$lat} IS NOT NULL AND {$lng} IS NOT NULL AND {$distance}<={$radius} ORDER BY {$created} DESC");$rows=$q->fetchAll(PDO::FETCH_ASSOC);
- if($service==='order'&&!ayooIsBicycleRider($rider))$rows=array_values(array_filter($rows,function($row)use($pdo,$rider){if(!ayooSpIsOrder($pdo,(int)$row['id']))return true;try{$b=ayooSmartDispatchBooking($pdo,'order',(int)$row['id']);if(!$b)return false;$route=ayooPhase2Route((float)$rider['current_latitude'],(float)$rider['current_longitude'],(float)$b['pickup_latitude'],(float)$b['pickup_longitude']);return $route['distance_meters']<=3000;}catch(RuntimeException $e){if($e instanceof PDOException)throw $e;return false;}}));
+ // Motorized job visibility uses GPS distance only. Road coverage is checked
+ // in eligibility and again in the locked claim, never by silently hiding jobs.
  if(ayooIsBicycleRider($rider)){$s=ayooSmartDispatchSettings($pdo);$rows=array_values(array_filter($rows,function($row)use($pdo,$service,$rider,$s){try{$b=ayooSmartDispatchBooking($pdo,$service,(int)$row['id']);if(!$b)return false;ayooBicycleRouteCheck($b,$rider,$s);return true;}catch(RuntimeException $e){if($e instanceof PDOException)throw $e;return false;}}));}
  return $rows;
 }
@@ -40,7 +41,18 @@ function ayooRiderBoardEligibility(PDO $pdo,string $service,array $row,array $ri
  }catch(RuntimeException $e){if($e instanceof PDOException)throw $e;$reason=$e->getMessage();}
  if($reason===null&&!in_array($rider['online_status']??'',['online','busy'],true))$reason='Go online and complete daily verification before accepting a job.';
  if($reason===null&&$service==='order')try{ayooSpDispatchEligible($pdo,['service'=>'order','id'=>(int)$row['id']],(int)$rider['rider_id']);}catch(RuntimeException $e){$reason=$e->getMessage();}
- if($reason===null&&$service==='order'&&ayooPcReady($pdo)&&!ayooIsBicycleRider($rider))try{$booking=ayooSmartDispatchBooking($pdo,$service,(int)$row['id']);$q=$pdo->prepare('SELECT vendor_id FROM orders WHERE id=?');$q->execute([(int)$row['id']]);if(ayooPcVendor($pdo,(int)$q->fetchColumn())){$route=ayooPhase2Route((float)$rider['current_latitude'],(float)$rider['current_longitude'],(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);ayooPcDispatchLimit($pdo,$booking,$rider,$route);}}catch(RuntimeException $e){$reason=$e instanceof PDOException?'Unable to verify Pabili pickup coverage.':$e->getMessage();}
+ if($reason===null&&$service==='order'&&!ayooIsBicycleRider($rider))try{
+  $shopping=ayooSpIsOrder($pdo,(int)$row['id']);
+  $q=$pdo->prepare('SELECT vendor_id FROM orders WHERE id=?');$q->execute([(int)$row['id']]);$vendor=(int)$q->fetchColumn();
+  $catalog=ayooPcReady($pdo)&&ayooPcVendor($pdo,$vendor);
+  if($shopping||$catalog){
+   $booking=ayooSmartDispatchBooking($pdo,$service,(int)$row['id']);if(!$booking)throw new RuntimeException('This job is no longer available.');
+   $route=ayooPhase2Route((float)$rider['current_latitude'],(float)$rider['current_longitude'],(float)$booking['pickup_latitude'],(float)$booking['pickup_longitude']);
+   if($shopping&&(int)$route['distance_meters']>3000)throw new RuntimeException('Pabili pickup exceeds the current 3 km road-distance limit.');
+   if($catalog)ayooPcDispatchLimit($pdo,$booking,$rider,$route);
+   ayooSoDispatchLimit($pdo,$booking,$route);
+  }
+ }catch(RuntimeException $e){$reason=$e instanceof PDOException?'Unable to verify pickup coverage. Refresh and try again.':$e->getMessage();}
  return ['can_accept'=>$reason===null,'accept_block_reason'=>$reason,'additional_delivery_notice'=>$reason===null?$notice:null,'cod_allocation_available'=>(float)$summary['available_cod_capacity'],'cod_required_amount'=>$requiredC/100,'nearby_radius_km'=>ayooIsBicycleRider($rider)?ayooSmartDispatchSettings($pdo)['bicycle_pickup_km']:5];
 }
 function ayooRiderBoardResponse(PDO $pdo,string $service):never {
