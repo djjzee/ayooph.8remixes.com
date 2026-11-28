@@ -64,10 +64,58 @@ function ayooFinancialSettingFloat(PDO $pdo, string $key, float $fallback): floa
     return $cache[$cacheKey]=$fallback;
 }
 
-function ayooCustomerOrderMarkup(PDO $pdo, float $merchandiseSubtotal): array
+/** Commission profile is opt-in and independent of delivery-price overrides. */
+function ayooMasterCommissionProfile(PDO $pdo, ?int $cityId=null): ?array
+{
+    $all=ayooSettings($pdo);
+    $prefix=$cityId&&($all['master_city_'.$cityId.'_comm_enabled']??'0')==='1'?'master_city_'.$cityId.'_comm_':'master_global_comm_';
+    if(($all[$prefix.'enabled']??'0')!=='1')return null;
+    $out=[];
+    foreach(['vendor','smart','partner','rider'] as $key){
+        if(!isset($all[$prefix.$key])||!is_numeric($all[$prefix.$key])||(float)$all[$prefix.$key]<0||(float)$all[$prefix.$key]>50)throw new RuntimeException('Commission settings are incomplete. Contact AYOO Support.');
+        $out[$key]=(float)$all[$prefix.$key];
+    }
+    return $out;
+}
+
+function ayooMasterCityIdForPoint(PDO $pdo,float $lat,float $lng):?int
+{
+    foreach(ayooSettings($pdo) as $key=>$value){
+        if($value==='1'&&preg_match('/^master_city_[1-9][0-9]*_(?:comm_)?enabled$/D',(string)$key)){
+            require_once __DIR__.'/_service_area.php';
+            $city=ayooFindServiceCityByPoint($pdo,$lat,$lng,null,true);
+            return $city?(int)$city['id']:null;
+        }
+    }
+    return null;
+}
+
+function ayooMasterStoreCommission(PDO $pdo,int $vendorId):?array
+{
+    $all=ayooSettings($pdo);$active=false;
+    foreach($all as $k=>$v)if($v==='1'&&preg_match('/^master_(?:global|city_[1-9][0-9]*)_comm_enabled$/D',(string)$k)){$active=true;break;}
+    if(!$active)return null;
+    $q=$pdo->prepare('SELECT latitude,longitude FROM vendors WHERE id=?');$q->execute([$vendorId]);$store=$q->fetch(PDO::FETCH_ASSOC);
+    if(!$store)throw new RuntimeException('Store not found.');
+    $cityId=$store['latitude']!==null&&$store['longitude']!==null?ayooMasterCityIdForPoint($pdo,(float)$store['latitude'],(float)$store['longitude']):null;
+    $profile=ayooMasterCommissionProfile($pdo,$cityId);
+    if($profile===null)return null;
+    require_once __DIR__.'/_smart_pabili.php';
+    if(ayooSpMode($pdo,$vendorId)!=='smart_pabili')return ['model'=>'vendor','rate'=>$profile['vendor']];
+    $isPartner=false;
+    if($pdo->query("SHOW TABLES LIKE 'ayoo_pp_catalog_links'")->fetchColumn()){
+        $q=$pdo->prepare("SELECT 1 FROM ayoo_pp_catalog_links l JOIN ayoo_so_branches b ON b.branch_key COLLATE utf8mb4_bin=l.branch_key COLLATE utf8mb4_bin AND b.brand_slug COLLATE utf8mb4_bin=l.brand_slug COLLATE utf8mb4_bin WHERE b.vendor_id=? LIMIT 1");
+        $q->execute([$vendorId]);$isPartner=(bool)$q->fetchColumn();
+    }
+    $model=$isPartner?'partner':'smart';
+    return ['model'=>$model,'rate'=>$profile[$model]];
+}
+
+function ayooCustomerOrderMarkup(PDO $pdo, float $merchandiseSubtotal, ?int $vendorId=null): array
 {
     $enabled=ayooSettingFloat($pdo,'customer_order_markup_enabled',0.0)>=0.5;
     $rate=$enabled?max(0.0,min(100.0,ayooSettingFloat($pdo,'customer_order_markup_pct',0.0))):0.0;
+    if($vendorId){$policy=ayooMasterStoreCommission($pdo,$vendorId);if($policy!==null)$rate=$policy['model']==='vendor'?0.0:$policy['rate'];}
     $amount=round(max(0.0,$merchandiseSubtotal)*$rate/100,2);
     return ['rate'=>$rate,'amount'=>$amount,'purchase_subtotal'=>round($merchandiseSubtotal+$amount,2)];
 }
@@ -113,15 +161,11 @@ function ayooMasterDeliverySpreadValid(array $profile):bool
 /** The store pickup point selects the city; unconfigured cities inherit global pricing. */
 function ayooMasterDeliveryProfileForPoint(PDO $pdo,float $lat,float $lng):array
 {
-    $all=ayooSettings($pdo);
-    foreach($all as $key=>$value){
-        if($value==='1'&&preg_match('/^master_city_[1-9][0-9]*_enabled$/D',(string)$key)){
-            require_once __DIR__.'/_service_area.php';
-            $city=ayooFindServiceCityByPoint($pdo,$lat,$lng,null,true);
-            return ayooMasterDeliveryProfile($pdo,$city?(int)$city['id']:null);
-        }
-    }
-    return ayooMasterDeliveryProfile($pdo);
+    $cityId=ayooMasterCityIdForPoint($pdo,$lat,$lng);
+    $profile=ayooMasterDeliveryProfile($pdo,$cityId);
+    $commission=ayooMasterCommissionProfile($pdo,$cityId);
+    $profile['rider_commission_pct']=$commission['rider']??0.0;
+    return $profile;
 }
 
 function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = null, ?array $profile=null): array
@@ -152,12 +196,16 @@ function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = 
     $timeAdjustment=max(0.0,ayooSettingFloat($pdo,$timeKey,$fallback));
     $returnAllowance=round($remoteStartedKm*$returnPerKm,2);
     $deliveryFee=round($profile['customer_base']+($startedKm*$perKm)+$timeAdjustment+$returnAllowance,2);
-    $riderEarning=round($profile['rider_base']+($startedKm*$perKm)+$timeAdjustment+$returnAllowance,2);
+    $grossRider=round($profile['rider_base']+($startedKm*$perKm),2);
+    $riderRate=(float)($profile['rider_commission_pct']??0.0);
+    $riderDeduction=round($grossRider*$riderRate/100,2);
+    // Time and remote allowances are protected; tips are added at checkout.
+    $riderEarning=round($grossRider-$riderDeduction+$timeAdjustment+$returnAllowance,2);
     return [
         'distance_km'=>round($distanceKm,3),'billed_started_km'=>$startedKm,
         'delivery_fee'=>$deliveryFee,'rider_earning'=>$riderEarning,
         'rider_share_pct'=>$deliveryFee>0?round($riderEarning/$deliveryFee*100,4):0.0,
-        'rider_commission_rate'=>0.0,'rider_commission'=>round($deliveryFee-$riderEarning,2),
+        'rider_commission_rate'=>$riderRate,'rider_commission'=>round($deliveryFee-$riderEarning,2),'rider_gross_fare'=>$grossRider,'rider_commission_deduction'=>$riderDeduction,
         'long_distance'=>$distanceKm>$threshold,'long_distance_threshold_km'=>$threshold,
         'remote_return_allowance'=>$returnAllowance,'time_band'=>$timeLabel,
         'time_adjustment'=>$timeAdjustment,'pricing_model'=>'ayoo_rider_guide_2026_v1',
@@ -211,11 +259,12 @@ function ayooDeliveryQuote(PDO $pdo, string $service, ?float $originLat, ?float 
     return ['distance_km'=>$distance,'delivery_fee'=>$fee,'rider_earning'=>round($fee-$riderCommission,2),'rider_share_pct'=>$share,'rider_commission_rate'=>$riderCommissionRate,'rider_commission'=>$riderCommission];
 }
 
-function ayooCommissionRate(PDO $pdo, string $service): float
+function ayooCommissionRate(PDO $pdo, string $service, ?int $vendorId=null): float
 {
     $key = match ($service) { 'pabili'=>'pabili_commission_pct', 'pharmacy'=>'pharmacy_commission_pct', default=>'order_commission_pct' };
     $legacy=max(0.0,min(100.0,ayooSettingFloat($pdo,$key,10.0)));
     if($service!=='order')return $legacy;
+    if($vendorId){$policy=ayooMasterStoreCommission($pdo,$vendorId);if($policy!==null)return $policy['model']==='vendor'?$policy['rate']:0.0;}
     if(ayooFinancialSettingFloat($pdo,'vendor_commission_enabled',1.0)<0.5)return 0.0;
     return max(0.0,min(100.0,ayooFinancialSettingFloat($pdo,'vendor_commission_pct',$legacy)));
 }
