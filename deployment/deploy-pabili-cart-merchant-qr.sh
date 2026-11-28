@@ -86,7 +86,7 @@ declare -A EXPECTED_NEW=(
  ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
  ["api/v1/_smart_pabili_v3_payments.php"]="3c52b1c7fae22e0192f70ed812d1c026d4de676a"
  ["api/v1/_smart_pabili_v3.php"]="fdc650929d9fdc6c1d07b4b50df0c757c768e2a2"
- ["admin/smart_pabili_v3.php"]="a184a97ecf74fdaf5a4e8ae2c18daa4a37b8e752"
+ ["admin/smart_pabili_v3.php"]="0ec36c8bc32fe0cbf75e81cb40dad8d125e1d53b"
  ["assets/pabili-catalog.js"]="22fea4759dd707b5ce8e3df3dc9b1bca80f8e6a1"
  ["api/v1/orders/purchase.php"]="86e82694537899b0ab91733e369f2c1236a82cb7"
 )
@@ -128,7 +128,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$src")" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: source not reviewed: $rel"; exit 1; }
  if [[ "$rel" == *.php ]]; then php -l "$src" >/dev/null; fi
  sha="$(git hash-object "$dst")"
- [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${APPROVED_PREVIOUS[$rel]:-}" || "$sha" == "${APPROVED_CHECKOUT_RELEASE[$rel]:-}" || "$sha" == "${APPROVED_COD_PREVIOUS[$rel]:-}" || "$sha" == "${APPROVED_COD_DIAGNOSTICS[$rel]:-}" || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "80766fcfe7ce800a33eddef49ca7dfe9c24b9390" ) || ( "$rel" == "api/v1/_store_organizer_dispatch.php" && "$sha" == "490b407499f996e0b7db9c860dd487db1a7d3632" ) || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "ec5a9308ee5fb4f117125c1674cd16a7477f7ec7" ) || ( "$rel" == "api/v1/_store_organizer_storefront.php" && "$sha" == "9b6235e8ad6ba91dc6b977c357675767317f4c9a" ) || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "d2769dd4a9a01a9a1051de3ee55d772b5ffe560a" ) || ( "$rel" == "api/v1/_smart_pabili_v3_payments.php" && "$sha" == "e5b54415609faf327232035501392294eb8fd9c2" ) ]] || {
+ [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || "$sha" == "${APPROVED_PREVIOUS[$rel]:-}" || "$sha" == "${APPROVED_CHECKOUT_RELEASE[$rel]:-}" || "$sha" == "${APPROVED_COD_PREVIOUS[$rel]:-}" || "$sha" == "${APPROVED_COD_DIAGNOSTICS[$rel]:-}" || ( "$rel" == "admin/smart_pabili_v3.php" && "$sha" == "a184a97ecf74fdaf5a4e8ae2c18daa4a37b8e752" ) || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "80766fcfe7ce800a33eddef49ca7dfe9c24b9390" ) || ( "$rel" == "api/v1/_store_organizer_dispatch.php" && "$sha" == "490b407499f996e0b7db9c860dd487db1a7d3632" ) || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "ec5a9308ee5fb4f117125c1674cd16a7477f7ec7" ) || ( "$rel" == "api/v1/_store_organizer_storefront.php" && "$sha" == "9b6235e8ad6ba91dc6b977c357675767317f4c9a" ) || ( "$rel" == "api/v1/_pabili_catalog.php" && "$sha" == "d2769dd4a9a01a9a1051de3ee55d772b5ffe560a" ) || ( "$rel" == "api/v1/_smart_pabili_v3_payments.php" && "$sha" == "e5b54415609faf327232035501392294eb8fd9c2" ) ]] || {
   echo "ERROR: unknown production version for $rel ($sha); nothing changed"; exit 1;
  }
  [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
