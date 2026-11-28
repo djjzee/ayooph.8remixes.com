@@ -50,6 +50,10 @@ function ayooFreeRoadRoute(float $aLat,float $aLng,float $bLat,float $bLng,bool 
     if(!in_array($mode,['motorcycle','bicycle'],true))throw new InvalidArgumentException('Unsupported routing vehicle.');
     if(!ayooFreeRoutePoint($aLat,$aLng)||!ayooFreeRoutePoint($bLat,$bLng))
         throw new RuntimeException('Pickup or delivery map pin is invalid.');
+    // Exact same valid GPS point is a zero-distance trip. Do not burn a
+    // routing credit or reject the booking for a provider's zero-length route.
+    if(!$geometry&&$aLat===$bLat&&$aLng===$bLng)
+        return ['distance_meters'=>0,'duration_seconds'=>0,'source'=>'same_gps_point','encoded_polyline'=>'','route_token'=>'','instructions'=>[]];
     // Do not send inter-island/nationwide queries to the paid metered provider.
     $radius=6371008.8;
     $dLat=deg2rad($bLat-$aLat);$dLng=deg2rad($bLng-$aLng);
