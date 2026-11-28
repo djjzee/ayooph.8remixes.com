@@ -47,7 +47,7 @@ declare -A EXPECTED_NEW=(
  ["api/v1/rider/auth/register.php"]="b3def6a83644d9107494152c2b37500acdb4bef1"
  ["admin/rider_verification.php"]="4c0ce0d36df8fc3576a4b6b230c1cd118af855fa"
  ["api/v1/_smart_dispatch.php"]="f4f7809722265c6bf10683c8b30504cac982f861"
- ["api/v1/_rider_jobs_board.php"]="eb0fdee9d9b962caba994b996c5ccfab2a0e6cbe"
+ ["api/v1/_rider_jobs_board.php"]="192b5279215d38cda184a4be69554da5e37bc451"
  ["admin/_settings_panel.php"]="38e1c6f1294dd40e4b8067f61cd7d6c863ba810c"
  ["admin/actions.php"]="5648a11b0c4ef45295b578c02d8440105ed27d43"
  ["admin/rider_edit.php"]="1432d5770c966fab607e31b8a8e4430d0bcaf50e"
@@ -57,7 +57,7 @@ declare -A EXPECTED_NEW=(
  ["api/v1/rider/orders/available.php"]="3968496f2a0cb0f232876d00e01d2f0a9d63c57f"
  ["api/v1/rider/pabili/available.php"]="beb0b7ab4d9101c138003391da8ef7001e10fb3f"
  ["api/v1/rider/pharmacy/available.php"]="d2e5cdeecf8809a02fa61d47c46114a12b0671a9"
- ["api/v1/_free_routing.php"]="d74492c20f9165b3a55520e602a60a14ef58c1d3"
+ ["api/v1/_free_routing.php"]="bc27edae37a64b9bfd566a49cf24852ca9831da0"
 )
 # Reviewed earlier live version: differs only in legacy Phase 2 tip display.
 # Preserve current main behavior, including the existing tip calculation.
@@ -70,7 +70,7 @@ for rel in "${FILES[@]}"; do
  [[ "$(git hash-object "$src")" == "${EXPECTED_NEW[$rel]}" ]] || { echo "ERROR: source not reviewed: $rel"; exit 1; }
  if [[ "$rel" == *.php ]]; then php -l "$src" >/dev/null; fi
  sha="$(git hash-object "$dst")"
- [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "api/v1/rider/auth/register.php" && "$sha" == "d7a46989bac92e3048c4083c2832875aaa1cafd8" ) || ( "$rel" == "admin/rider_verification.php" && "$sha" == "f39e91deaf5a0d6bfbd31693519f567f2dc6986c" ) || ( "$rel" == "admin/rider_edit.php" && "$sha" == "7dca3b67eb991fc07a0f5e34adfdb8f60305ade7" ) || ( "$rel" == "api/v1/rider/orders/available.php" && "$sha" == "d45fce5039b43bcd2eaf1574d572b069ff51b5a9" ) ]] || {
+ [[ "$sha" == "${EXPECTED_OLD[$rel]}" || "$sha" == "${EXPECTED_NEW[$rel]}" || ( "$rel" == "api/v1/_rider_jobs_board.php" && "$sha" == "eb0fdee9d9b962caba994b996c5ccfab2a0e6cbe" ) || ( "$rel" == "api/v1/_free_routing.php" && "$sha" == "d74492c20f9165b3a55520e602a60a14ef58c1d3" ) || ( "$rel" == "api/v1/rider/auth/register.php" && "$sha" == "d7a46989bac92e3048c4083c2832875aaa1cafd8" ) || ( "$rel" == "admin/rider_verification.php" && "$sha" == "f39e91deaf5a0d6bfbd31693519f567f2dc6986c" ) || ( "$rel" == "admin/rider_edit.php" && "$sha" == "7dca3b67eb991fc07a0f5e34adfdb8f60305ade7" ) || ( "$rel" == "api/v1/rider/orders/available.php" && "$sha" == "d45fce5039b43bcd2eaf1574d572b069ff51b5a9" ) ]] || {
   echo "ERROR: unknown production version for $rel ($sha); nothing changed"; exit 1;
  }
  [[ "$sha" == "${EXPECTED_NEW[$rel]}" ]] || all_current=false
