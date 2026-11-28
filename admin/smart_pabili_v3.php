@@ -32,7 +32,35 @@ if(($_GET['view']??'')==='pricing'){
  $fare=ayooMasterVehicleFareProfile($pdo,$cityId?:null);
  $fareActive=$fare!==null;$fareOverride=$cityId&&($all['master_city_'.$cityId.'_fare_enabled']??'0')==='1';
  $fare=$fare??['bicycle_base'=>min(25,max(0,$profile['customer_base']-$profile['cost_reserve']-$profile['minimum_margin'])),'bicycle_per_km'=>min(8,$profile['per_km']),'motorcycle_base'=>min(32,max(0,$profile['customer_base']-$profile['cost_reserve']-$profile['minimum_margin'])),'motorcycle_per_km'=>$profile['per_km']];
+ $incentive=ayooMasterIncentiveProfile($pdo,$cityId?:null);
+ $incentiveActive=$incentive!==null;
+ $incentiveOverride=$cityId&&($all['master_city_'.$cityId.'_incentive_enabled']??'0')==='1';
+ $incentive=$incentive??['included_pickup_km'=>1,'pickup_per_km'=>5,'shopping_base'=>5,'max_bonus'=>10];
+ $incentiveFields=['included_pickup_km'=>['Included pickup distance',10,'km'],'pickup_per_km'=>['Extra pickup pay per km',50,'PHP'],'shopping_base'=>['Shopping bonus',100,'PHP'],'max_bonus'=>['Maximum total bonus per order',100,'PHP']];
  $error='';
+ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&($_POST['pricing_action']??'')==='incentive'){
+  verifyCsrf();
+  try{
+   $inherit=$cityId&&($_POST['inherit_incentive']??'')==='1';$disable=!$cityId&&($_POST['disable_incentive']??'')==='1';
+   $prefix=$cityId?'master_city_'.$cityId.'_incentive_':'master_global_incentive_';
+   $values=[$prefix.'enabled'=>($inherit||$disable)?'0':'1'];
+   if(!$inherit&&!$disable){
+    if(!$engine||!ayooSmartDispatchReady($pdo)||!ayooSpV3Ready($pdo))throw new RuntimeException('Official road pricing and secure Smart Pabili dispatch are required.');
+    if($cityId&&(!(int)$selected['is_active']||!(int)$selected['boundary_ready']))throw new RuntimeException('Activate this city and configure its boundary first.');
+    if(!$profile['guard'])throw new RuntimeException('Save delivery pricing and reserve settings first.');
+    foreach($incentiveFields as $key=>[$label,$max,$unit]){
+     $raw=$_POST[$key]??null;
+     if(!is_scalar($raw)||!is_numeric($raw)||!is_finite((float)$raw)||(float)$raw<0||(float)$raw>$max)throw new RuntimeException('Invalid incentive: '.$label);
+     $values[$prefix.$key]=(string)round((float)$raw,2);
+    }
+   }
+   $pdo->beginTransaction();$old=[];$get=$pdo->prepare('SELECT setting_value FROM system_settings WHERE setting_key=? FOR UPDATE');
+   $put=$pdo->prepare("INSERT INTO system_settings(setting_key,setting_value,setting_group,description,updated_by) VALUES(?,?,'smart_dispatch','Master funded incentive.',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by=VALUES(updated_by)");
+   ksort($values);foreach($values as $key=>$value){$get->execute([$key]);$old[$key]=$get->fetchColumn();$put->execute([$key,$value,$actor]);}
+   $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,details_json,ip_address) VALUES(?,?,?,?,?)')->execute([$actor,'master_incentive.saved','system_settings',json_encode(['city_id'=>$cityId,'livemode'=>ayooFinancialLivemode(),'before'=>$old,'after'=>$values],JSON_THROW_ON_ERROR),substr((string)($_SERVER['REMOTE_ADDR']??''),0,64)]);
+   $pdo->commit();header('Location: smart_pabili_v3.php?view=pricing&city='.$cityId.'&incentive_saved=1');exit;
+  }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$error=$ex instanceof PDOException?'Incentive save failed; no changes committed.':$ex->getMessage();}
+ }
  if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&($_POST['pricing_action']??'')==='fare'){
   verifyCsrf();
   try{
@@ -115,7 +143,7 @@ if(($_GET['view']??'')==='pricing'){
   }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$error=$ex instanceof PDOException?'Commission save failed; no rates changed.':$ex->getMessage();}
  }
  $fields=['customer_base'=>['Customer delivery base fee',0,200,1],'rider_base'=>['Rider base earnings',0,200,1],'per_km'=>['Additional fee per started road km (customer and rider)',0,50,1],'cost_reserve'=>['Estimated costs reserve per order',0,50,1],'minimum_margin'=>['Minimum delivery margin after reserve',0,30,1]];
- if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&!in_array(($_POST['pricing_action']??''),['commission','vehicle','fare'],true)){
+ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&!in_array(($_POST['pricing_action']??''),['commission','vehicle','fare','incentive'],true)){
   verifyCsrf();
   try{
    if(!$engine)throw new RuntimeException('Official road-distance pricing is disabled. Enable it through existing settings first.');
@@ -150,8 +178,8 @@ if(($_GET['view']??'')==='pricing'){
  }
  ?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Master Settings</title><link rel="stylesheet" href="assets/admin.css?v=27"><style>
  body{background:#f6f7fa;color:#21263a}.mp{max-width:960px;margin:28px auto;padding:0 18px 40px;font:15px/1.55 system-ui,sans-serif}.mp h1{font-size:28px;margin:8px 0}.mp h2{font-size:20px;margin:0 0 12px}.mp p{margin:8px 0 14px;color:#626b7c}.mp section{background:#fff;border:1px solid #dce0e8;border-radius:12px;padding:20px;margin:16px 0}.mp a{color:#8c169c}.mp label{font-weight:600}.mp input[type=range]{width:100%;accent-color:#a000b0;cursor:pointer}.mp .r{display:flex;align-items:center;justify-content:space-between;gap:12px}.mp .field{margin:18px 0}.mp output{font-weight:700;color:#862394;font-size:20px}.mp button{padding:12px 20px;border:0;border-radius:8px;background:#a000b0;color:white;font:inherit;font-weight:600;cursor:pointer}.mp button:disabled{opacity:.45;cursor:not-allowed}.mp select{padding:10px;width:100%;border:1px solid #dce0e8;border-radius:8px}.mp .alert{color:#9b4825;background:#fff5ee;padding:12px;border-radius:8px}.mp .ok{color:#16714e}.mp .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.mp .cards div{border:1px solid #dce0e8;padding:12px;border-radius:8px}.mp .cards strong{display:block;font-size:22px}@media(max-width:600px){.mp .cards{grid-template-columns:1fr}.mp .r{align-items:start}.mp section{padding:15px}}
- </style></head><body><main class="mp"><a href="smart_pabili_v3.php">Back to Store &amp; Payment Settings</a><h1>AYOO Master Settings</h1><p>Delivery, commission &amp; vehicle coverage · Phase 3B · <?=ayooFinancialLivemode()===1?'LIVE':'TEST'?>. Existing confirmed orders are not repriced.</p>
- <?php if($error):?><p class="alert" role="alert"><?=e($error)?></p><?php elseif(isset($_GET['fare_saved'])):?><p class="ok">Vehicle fare profile saved for new eligible LIVE cash COD orders.</p><?php elseif(isset($_GET['vehicle_saved'])):?><p class="ok">Vehicle coverage saved. New dispatch decisions use the selected profile.</p><?php elseif(isset($_GET['commission_saved'])):?><p class="ok">Commission settings saved. New quotes use the selected commission profile.</p><?php elseif(isset($_GET['saved'])):?><p class="ok">Pricing saved. New quotes use the selected profile.</p><?php endif;?>
+ </style></head><body><main class="mp"><a href="smart_pabili_v3.php">Back to Store &amp; Payment Settings</a><h1>AYOO Master Settings</h1><p>Delivery, commission, vehicles &amp; funded incentives · <?=ayooFinancialLivemode()===1?'LIVE':'TEST'?>. Existing confirmed orders are not repriced.</p>
+ <?php if($error):?><p class="alert" role="alert"><?=e($error)?></p><?php elseif(isset($_GET['incentive_saved'])):?><p class="ok">Incentive profile saved for new eligible LIVE cash COD orders.</p><?php elseif(isset($_GET['fare_saved'])):?><p class="ok">Vehicle fare profile saved for new eligible LIVE cash COD orders.</p><?php elseif(isset($_GET['vehicle_saved'])):?><p class="ok">Vehicle coverage saved. New dispatch decisions use the selected profile.</p><?php elseif(isset($_GET['commission_saved'])):?><p class="ok">Commission settings saved. New quotes use the selected commission profile.</p><?php elseif(isset($_GET['saved'])):?><p class="ok">Pricing saved. New quotes use the selected profile.</p><?php endif;?>
  <section><h2>City pricing</h2><form method="get"><input type="hidden" name="view" value="pricing"><label for="city">Select pricing area</label><select id="city" name="city" onchange="this.form.submit()"><option value="0">Global default</option><?php foreach($cities as $c):?><option value="<?=(int)$c['id']?>" <?=$cityId===(int)$c['id']?'selected':''?>><?=e($c['city_name'].' · '.$c['province_name'])?><?=!(int)$c['is_active']?' (inactive)':(!(int)$c['boundary_ready']?' (no boundary)':'')?></option><?php endforeach;?></select><noscript><button>Open</button></noscript></form><p><?=$cityId?($enabled?'City override is active.':'Inheriting global rates. Save to enable an override.'):'Global rates apply to unconfigured cities and existing non-store delivery services.'?> City matching uses the store pickup coordinates and configured active boundaries.</p></section>
  <?php if(!$engine):?><p class="alert">Road-distance pricing is disabled; editing is unavailable.</p><?php endif;?>
  <form method="post" id="pricing-form"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>">
@@ -170,7 +198,7 @@ if(($_GET['view']??'')==='pricing'){
  <section><h2>Vehicle distance limits</h2><p><?=$vehicleActive?($vehicleOverride?'Active city vehicle coverage override.':'Global vehicle coverage applies.'):'Suggested limits only. Existing dispatch rules remain active until you save.'?></p>
  <?php foreach(['bicycle'=>'Bicycle','motorcycle'=>'Motorcycle'] as $type=>$title):?><h3><?=e($title)?></h3>
  <?php foreach(['pickup'=>'Maximum rider-to-store distance','delivery'=>'Maximum store-to-customer distance','total'=>'Maximum combined road distance'] as $leg=>$label):$key=$type.'_'.$leg.'_km';?><div class="field"><div class="r"><label for="<?=e($key)?>"><?=e($label)?></label><output id="<?=e($key)?>_value"><?=e(number_format($vehicle[$key],1))?> km</output></div><input type="range" name="<?=e($key)?>" id="<?=e($key)?>" min="0.5" max="50" step="0.5" value="<?=e((string)$vehicle[$key])?>" oninput="document.getElementById(this.id+'_value').textContent=Number(this.value).toFixed(1)+' km'"></div><?php endforeach;endforeach;?>
- <p>Applies to new rider matching and acceptance of store orders. Actual road routes are checked; existing branch/catalog safety limits, payment eligibility and rider verification still apply. Already assigned orders are not repriced. Separate vehicle flat rates are configured below; pickup incentives remain pending.</p>
+ <p>Applies to new rider matching and acceptance of store orders. Actual road routes are checked; existing branch/catalog safety limits, payment eligibility and rider verification still apply. Already assigned orders are not repriced. Separate vehicle rates and capped incentives are configured below.</p>
  <button type="submit">Save vehicle coverage</button>
  <?php if($vehicleOverride):?><button name="inherit_vehicle" value="1" type="submit">Inherit global coverage</button><?php elseif(!$cityId&&$vehicleActive):?><button name="disable_vehicle" value="1" type="submit">Return to legacy coverage</button><?php endif;?>
  </section></form>
@@ -183,7 +211,28 @@ if(($_GET['view']??'')==='pricing'){
  <button type="submit" <?=$engine?'':'disabled'?>>Save vehicle fares</button>
  <?php if($fareOverride):?><button name="inherit_fare" value="1" type="submit">Inherit global fares</button><?php elseif(!$cityId&&$fareActive):?><button name="disable_fare" value="1" type="submit">Return to standard fares</button><?php endif;?>
  </section></form>
- <section><h2>Existing system controls</h2><p>Legacy commission, dispatch and payment management remain accessible. When the master commission profile is active, it takes priority for new store orders.</p><p><a href="index.php?section=settings">Commission &amp; system settings</a> · <a href="index.php?section=settings&amp;tab=smart-dispatch">Vehicle &amp; dispatch settings</a> · <a href="smart_pabili_v3.php">COD &amp; payment settings</a></p><p>Vehicle-specific prepaid/vendor fares, pickup incentives, growth fund and order-level profit protection are not activated by this release.</p></section>
+ <form method="post" id="incentive-form"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="pricing_action" value="incentive">
+ <section><h2>Funded pickup &amp; shopping incentives</h2><p><?=$incentiveActive?($incentiveOverride?'Active city incentive override.':'Global incentive profile applies.'):'Suggested values only. Save to activate for new eligible orders.'?></p>
+ <?php foreach($incentiveFields as $key=>[$label,$max,$unit]):?><div class="field"><div class="r"><label for="inc_<?=e($key)?>"><?=e($label)?></label><output id="inc_<?=e($key)?>_value"><?=e(number_format($incentive[$key],2).' '.$unit)?></output></div><input type="range" name="<?=e($key)?>" id="inc_<?=e($key)?>" min="0" max="<?=$max?>" step="0.01" value="<?=e((string)$incentive[$key])?>" oninput="document.getElementById(this.id+'_value').textContent=Number(this.value).toFixed(2)+' <?=e($unit)?>'"></div><?php endforeach;?>
+ <p>Applies only to new LIVE rider-funded assisted-purchase COD bookings. Shopping bonus plus actual road pickup bonus is capped by the booked service and delivery revenue after recorded rider pay, developer share, configured reserve and recorded secure fee. No extra customer charge. The actual funded bonus may be zero. No automatic waiting compensation or unfunded reward payouts.</p>
+ <button type="submit" <?=$engine?'':'disabled'?>>Save funded incentives</button>
+ <?php if($incentiveOverride):?><button name="inherit_incentive" value="1" type="submit">Inherit global incentives</button><?php elseif(!$cityId&&$incentiveActive):?><button name="disable_incentive" value="1" type="submit">Disable incentives</button><?php endif;?>
+ </section></form>
+ <section><h2>Operations &amp; settled revenue</h2>
+ <?php
+ $ops=null;$settled=null;
+ require_once dirname(__DIR__).'/api/v1/_record_visibility.php';
+ try{
+  $mode=ayooFinancialLivemode();
+  $q=$pdo->prepare("SELECT COUNT(*) total,SUM(status='ready_for_pickup' AND rider_id IS NULL) waiting,SUM(status IN('rider_assigned','picked_up','on_the_way')) active FROM orders o WHERE financial_livemode=? AND created_at>=CURDATE() AND ".ayooTrashPredicate($pdo,'order','o'));$q->execute([$mode]);$ops=$q->fetch(PDO::FETCH_ASSOC);
+  $q=$pdo->prepare("SELECT COUNT(*) total,COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(s.settlement_json,'$.platform_net_cents')) AS SIGNED)),0) net_cents FROM ayoo_sp_orders s JOIN orders o ON o.id=s.order_id WHERE o.financial_livemode=? AND s.financial_state='settled' AND s.settled_at_utc>=UTC_TIMESTAMP()-INTERVAL 30 DAY AND JSON_VALID(s.settlement_json)");$q->execute([$mode]);$settled=$q->fetch(PDO::FETCH_ASSOC);
+ }catch(Throwable $ex){error_log('[AYOO master operations] '.$ex->getMessage());}
+ ?>
+ <p>All cities, selected financial mode. Today's store orders and last 30 days of recorded assisted-purchase settlements; not a bank balance or final company profit.</p>
+ <?php if($ops):?><div class="cards"><div>Orders today<strong><?=(int)$ops['total']?></strong></div><div>Waiting for rider<strong><?=(int)$ops['waiting']?></strong></div><div>Active deliveries<strong><?=(int)$ops['active']?></strong></div></div><?php endif;?>
+ <?php if($settled):?><div class="cards"><div>Settled assisted orders<strong><?=(int)$settled['total']?></strong></div><div>Recorded platform share<strong>₱<?=e(number_format((int)$settled['net_cents']/100,2))?></strong></div></div><?php else:?><p>Settlement report unavailable.</p><?php endif;?>
+ <p>Growth Fund: no spendable balance is created from this report. Rewards, referrals, loyalty and promotional subsidies remain disabled until a funded liability ledger and atomic redemption are available.</p><p><a href="settlements.php">Open settlement records</a> · <a href="pabili_partners.php">Manage Pabili Partners</a> · <a href="operators.php">Manage Operators</a></p></section>
+ <section><h2>Existing system controls</h2><p>Legacy commission, dispatch and payment management remain accessible. When the master commission profile is active, it takes priority for new store orders.</p><p><a href="index.php?section=settings">Commission &amp; system settings</a> · <a href="index.php?section=settings&amp;tab=smart-dispatch">Vehicle &amp; dispatch settings</a> · <a href="smart_pabili_v3.php">COD &amp; payment settings</a></p><p>Vehicle-specific prepaid/vendor fares, automatic waiting pay, funded rewards, growth fund spending and full order-level profit protection are not activated by this release.</p></section>
  </main><script>
  (()=>{const keys=['customer_base','rider_base','per_km','cost_reserve','minimum_margin','km'];const get=id=>document.getElementById(id);const money=n=>'₱'+n.toFixed(2);const render=()=>{const v={};for(const k of keys){v[k]=Number(get(k).value);get(k+'_value').textContent=k==='km'?v[k]+' km':money(v[k]);}const d=Math.ceil(v.km-0.0000001),c=v.customer_base+d*v.per_km,r=v.rider_base+d*v.per_km,m=c-r-v.cost_reserve;get('customer-preview').textContent=money(c);get('rider-preview').textContent=money(r);get('margin-preview').textContent=money(m);const ok=m+0.000001>=v.minimum_margin;get('preview-status').textContent=ok?'Delivery spread meets the target.':'Increase customer fee or lower the rider base/reserve before saving.';get('preview-status').className=ok?'ok':'alert';get('save').disabled=!ok||<?= $engine?'false':'true' ?>;};for(const k of keys)get(k).addEventListener('input',render);render();})();
  </script></body></html><?php exit;

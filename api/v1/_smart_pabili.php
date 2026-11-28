@@ -136,18 +136,39 @@ function ayooSpSnapshot(PDO $pdo,int $orderId,array $input,array $verifiedPaymen
  }
  $pdo->prepare('INSERT INTO ayoo_sp_purchase_funding(order_id,budget_cents) VALUES(?,?)')->execute([$orderId,$estimated]);
  if(ayooSpV3Ready($pdo))ayooSpV3Initialize($pdo,$o,$verifiedPayment);
- // Only verified server-created LIVE rider-funded COD orders opt into vehicle fares.
+ // New LIVE rider-funded COD only. No new payment or wallet movement.
  $fare=$serverQuote['vehicle_earnings_cents']??null;
- if(is_array($fare)&&isset($fare['bicycle'],$fare['motorcycle'])&&ayooSpV3Ready($pdo)){
-  $q=$pdo->prepare('SELECT store_snapshot,prepaid_provider_reference FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$orderId]);$saved=$q->fetch(PDO::FETCH_ASSOC);
+ $incentive=$serverQuote['master_incentive']??null;
+ if((is_array($fare)||is_array($incentive))&&ayooSpV3Ready($pdo)){
+  $q=$pdo->prepare('SELECT store_snapshot,prepaid_provider_reference,developer_share_bp,secure_fee_cents FROM ayoo_sp_orders WHERE order_id=? FOR UPDATE');$q->execute([$orderId]);$saved=$q->fetch(PDO::FETCH_ASSOC);
   if($saved&&ayooSpV3LiveCashCodOrder(array_merge($o,$saved))){
    $snapshot=json_decode($saved['store_snapshot'],true,512,JSON_THROW_ON_ERROR);
    $tip=ayooSpCents($o['tip_amount']);$fee=ayooSpCents($o['delivery_fee']);
-   foreach(['bicycle','motorcycle'] as $type)if(!is_int($fare[$type])||$fare[$type]<0||$fare[$type]>$fee)throw new RuntimeException('Invalid vehicle fare snapshot.');
-   $snapshot['vehicle_fare_v1']=['bicycle_cents'=>$fare['bicycle']+$tip,'motorcycle_cents'=>$fare['motorcycle']+$tip,'legacy_cents'=>ayooSpCents($o['rider_earning'])];
+   $legacy=ayooSpCents($o['rider_earning']);
+   if(!is_array($fare))$fare=['bicycle'=>$legacy-$tip,'motorcycle'=>$legacy-$tip];
+   foreach(['bicycle','motorcycle'] as $type)if(!isset($fare[$type])||!is_int($fare[$type])||$fare[$type]<0||$fare[$type]>$fee)throw new RuntimeException('Invalid vehicle fare snapshot.');
+   $locked=['bicycle_cents'=>$fare['bicycle']+$tip,'motorcycle_cents'=>$fare['motorcycle']+$tip,'legacy_cents'=>$legacy];
+   if(is_array($incentive)){
+    // Actual checkout consideration, not estimated markup or future income.
+    $fundedSpread=$total-$estimated-$tip;
+    if($fundedSpread<$fee)throw new RuntimeException('Checkout promotion exceeds the available assisted-purchase service fee. Refresh the cart.');
+    $reserve=max(0,(int)($serverQuote['master_reserve_cents']??0))+max(0,(int)$saved['secure_fee_cents']);
+    $share=max(0,min(10000,(int)$saved['developer_share_bp']));
+    $grossRequired=$share===10000?($reserve>0?$fundedSpread+1:0):(int)ceil($reserve*10000/(10000-$share));
+    $maxRider=$tip+min($fee,$fundedSpread-$grossRequired);
+    if($maxRider<max($locked['bicycle_cents'],$locked['motorcycle_cents'],$locked['legacy_cents']))throw new RuntimeException('Checkout pricing cannot cover rider pay and the configured AYOO reserve. Contact AYOO Support.');
+    $locked['incentive']=[
+      'included_pickup_meters'=>(int)round($incentive['included_pickup_km']*1000),
+      'pickup_per_km_cents'=>(int)round($incentive['pickup_per_km']*100),
+      'shopping_cents'=>(int)round($incentive['shopping_base']*100),
+      'max_bonus_cents'=>(int)round($incentive['max_bonus']*100),
+      'max_rider_cents'=>$maxRider,
+    ];
+   }
+   $snapshot['vehicle_fare_v1']=$locked;
    $pdo->prepare('UPDATE ayoo_sp_orders SET store_snapshot=? WHERE order_id=?')->execute([json_encode($snapshot,JSON_THROW_ON_ERROR),$orderId]);
-   // Conservative unassigned exposure; the selected fare is applied atomically on claim.
-   $pdo->prepare('UPDATE orders SET rider_earning=? WHERE id=?')->execute([min($fare['bicycle']+$tip,$fare['motorcycle']+$tip,ayooSpCents($o['rider_earning']))/100,$orderId]);
+   // Conservative exposure until the assigned rider fare is locked.
+   $pdo->prepare('UPDATE orders SET rider_earning=? WHERE id=?')->execute([min($locked['bicycle_cents'],$locked['motorcycle_cents'],$locked['legacy_cents'])/100,$orderId]);
   }
  }
  if(ayooSpOperationalOrder($pdo,$orderId)&&!ayooSpV3Order($pdo,$orderId))$pdo->prepare("UPDATE ayoo_sp_purchase_funding SET state='awaiting_advance' WHERE order_id=?")->execute([$orderId]);
