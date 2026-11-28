@@ -86,7 +86,35 @@ function ayooDistanceKm(float $lat1, float $lng1, float $lat2, float $lng2): flo
  * The selected values are copied into the order, so later settings changes
  * never rewrite an accepted booking.
  */
-function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = null): array
+function ayooMasterDeliveryProfile(PDO $pdo, ?int $cityId=null): array
+{
+    $fields=['customer_base'=>'rider_pricing_customer_base','rider_base'=>'rider_pricing_rider_base','per_km'=>'rider_pricing_per_started_km'];
+    $defaults=['customer_base'=>39.0,'rider_base'=>32.0,'per_km'=>10.0];
+    $profile=[];
+    $all=ayooSettings($pdo);
+    foreach($fields as $key=>$legacy){
+        $profile[$key]=max(0.0,ayooSettingFloat($pdo,$legacy,$defaults[$key]));
+        $cityKey='master_city_'.(int)$cityId.'_'.$key;
+        if($cityId&&($all['master_city_'.$cityId.'_enabled']??'0')==='1'&&isset($all[$cityKey])&&is_numeric($all[$cityKey]))$profile[$key]=max(0.0,(float)$all[$cityKey]);
+    }
+    return $profile;
+}
+
+/** The store pickup point selects the city; unconfigured cities inherit global pricing. */
+function ayooMasterDeliveryProfileForPoint(PDO $pdo,float $lat,float $lng):array
+{
+    $all=ayooSettings($pdo);
+    foreach($all as $key=>$value){
+        if($value==='1'&&preg_match('/^master_city_[1-9][0-9]*_enabled$/D',(string)$key)){
+            require_once __DIR__.'/_service_area.php';
+            $city=ayooFindServiceCityByPoint($pdo,$lat,$lng,null,true);
+            return ayooMasterDeliveryProfile($pdo,$city?(int)$city['id']:null);
+        }
+    }
+    return ayooMasterDeliveryProfile($pdo);
+}
+
+function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = null, ?array $profile=null): array
 {
     $distanceKm=max(0.0,$distanceKm);
     $maxKm=max(1.0,min(50.0,ayooSettingFloat($pdo,'rider_pricing_max_delivery_km',50.0)));
@@ -95,7 +123,8 @@ function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = 
     $startedKm=(int)ceil(max(0.0,$distanceKm)-0.0000001);
     $threshold=max(1.0,min($maxKm,ayooSettingFloat($pdo,'rider_pricing_long_distance_km',30.0)));
     $remoteStartedKm=(int)ceil(max(0.0,$distanceKm-$threshold)-0.0000001);
-    $perKm=max(0.0,ayooSettingFloat($pdo,'rider_pricing_per_started_km',10.0));
+    $profile=$profile??ayooMasterDeliveryProfile($pdo);
+    $perKm=$profile['per_km'];
     $returnPerKm=max(0.0,ayooSettingFloat($pdo,'rider_pricing_return_allowance_per_km',8.0));
 
     try{$at=new DateTimeImmutable($atUtc?:'now',$atUtc?new DateTimeZone('UTC'):new DateTimeZone('Asia/Manila'));}
@@ -111,8 +140,8 @@ function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = 
     else{$timeKey='rider_pricing_time_2100_2400';$timeLabel='9 PM–12 AM';$fallback=0.0;}
     $timeAdjustment=max(0.0,ayooSettingFloat($pdo,$timeKey,$fallback));
     $returnAllowance=round($remoteStartedKm*$returnPerKm,2);
-    $deliveryFee=round(max(0.0,ayooSettingFloat($pdo,'rider_pricing_customer_base',39.0))+($startedKm*$perKm)+$timeAdjustment+$returnAllowance,2);
-    $riderEarning=round(max(0.0,ayooSettingFloat($pdo,'rider_pricing_rider_base',32.0))+($startedKm*$perKm)+$timeAdjustment+$returnAllowance,2);
+    $deliveryFee=round($profile['customer_base']+($startedKm*$perKm)+$timeAdjustment+$returnAllowance,2);
+    $riderEarning=round($profile['rider_base']+($startedKm*$perKm)+$timeAdjustment+$returnAllowance,2);
     return [
         'distance_km'=>round($distanceKm,3),'billed_started_km'=>$startedKm,
         'delivery_fee'=>$deliveryFee,'rider_earning'=>$riderEarning,
@@ -135,7 +164,8 @@ function ayooDeliveryQuote(PDO $pdo, string $service, ?float $originLat, ?float 
         if(ayooSettingFloat($pdo,'rider_pricing_enabled',1.0)>=0.5){
             require_once __DIR__.'/_phase2_delivery.php';
             $route=ayooPhase2Route($originLat,$originLng,$destLat,$destLng);
-            $official=ayooRiderDistancePricing($pdo,(int)$route['distance_meters']/1000,$atUtc);
+            $profile=$service==='order'?ayooMasterDeliveryProfileForPoint($pdo,$originLat,$originLng):null;
+            $official=ayooRiderDistancePricing($pdo,(int)$route['distance_meters']/1000,$atUtc,$profile);
             return $official+['distance_meters'=>(int)$route['distance_meters'],'route_duration_seconds'=>$route['duration_seconds'],'route_source'=>$route['source']];
         }
         $distance = ayooDistanceKm($originLat, $originLng, $destLat, $destLng);
