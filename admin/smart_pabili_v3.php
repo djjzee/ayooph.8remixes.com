@@ -19,9 +19,40 @@ if(($_GET['view']??'')==='pricing'){
  $all=ayooSettings($pdo);
  $enabled=$cityId?($all['master_city_'.$cityId.'_enabled']??'0')==='1':true;
  $engine=ayooSettingFloat($pdo,'rider_pricing_enabled',1)>=0.5;
+ $commission=ayooMasterCommissionProfile($pdo,$cityId?:null);
+ $commissionActive=$commission!==null;
+ $commissionOverride=$cityId&&($all['master_city_'.$cityId.'_comm_enabled']??'0')==='1';
+ $commission=$commission??['vendor'=>5.0,'smart'=>5.0,'partner'=>3.0,'rider'=>0.0];
+ $commissionFields=['vendor'=>'Vendor Partner — deducted from merchandise sales','smart'=>'Smart Pabili — customer service fee on estimated items','partner'=>'Pabili Partner — customer service fee on estimated items','rider'=>'Rider — deducted from base + distance earnings'];
  $error='';
+ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&($_POST['pricing_action']??'')==='commission'){
+  verifyCsrf();
+  try{
+   $inherit=$cityId&&($_POST['inherit_commission']??'')==='1';
+   $disable=!$cityId&&($_POST['disable_commission']??'')==='1';
+   $prefix=$cityId?'master_city_'.$cityId.'_comm_':'master_global_comm_';
+   $values=[$prefix.'enabled'=>($inherit||$disable)?'0':'1'];
+   if(!$inherit&&!$disable){
+    if(!$engine)throw new RuntimeException('Enable official road-distance pricing first.');
+    if($cityId&&(!(int)$selected['is_active']||!(int)$selected['boundary_ready']))throw new RuntimeException('Activate this city and configure its boundary first.');
+    foreach($commissionFields as $key=>$label){
+     $raw=$_POST['commission_'.$key]??null;
+     if(!is_scalar($raw)||!is_numeric($raw)||!is_finite((float)$raw)||(float)$raw<0||(float)$raw>50)throw new RuntimeException('Commission must be between 0 and 50 percent.');
+     $values[$prefix.$key]=(string)round((float)$raw,2);
+    }
+   }
+   $pdo->beginTransaction();
+   $old=[];$get=$pdo->prepare('SELECT setting_value FROM system_settings WHERE setting_key=? FOR UPDATE');
+   $put=$pdo->prepare("INSERT INTO system_settings(setting_key,setting_value,setting_group,description,updated_by) VALUES(?,?,'smart_dispatch','Master commission pricing.',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by=VALUES(updated_by)");
+   ksort($values);
+   foreach($values as $key=>$value){$get->execute([$key]);$old[$key]=$get->fetchColumn();$put->execute([$key,$value,$actor]);}
+   $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,details_json,ip_address) VALUES(?,?,?,?,?)')->execute([$actor,'master_commission.saved','system_settings',json_encode(['city_id'=>$cityId,'livemode'=>ayooFinancialLivemode(),'before'=>$old,'after'=>$values],JSON_THROW_ON_ERROR),substr((string)($_SERVER['REMOTE_ADDR']??''),0,64)]);
+   $pdo->commit();
+   header('Location: smart_pabili_v3.php?view=pricing&city='.$cityId.'&commission_saved=1');exit;
+  }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$error=$ex instanceof PDOException?'Commission save failed; no rates changed.':$ex->getMessage();}
+ }
  $fields=['customer_base'=>['Customer delivery base fee',0,200,1],'rider_base'=>['Rider base earnings',0,200,1],'per_km'=>['Additional fee per started road km (customer and rider)',0,50,1],'cost_reserve'=>['Estimated costs reserve per order',0,50,1],'minimum_margin'=>['Minimum delivery margin after reserve',0,30,1]];
- if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
+ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&($_POST['pricing_action']??'')!=='commission'){
   verifyCsrf();
   try{
    if(!$engine)throw new RuntimeException('Official road-distance pricing is disabled. Enable it through existing settings first.');
@@ -56,8 +87,8 @@ if(($_GET['view']??'')==='pricing'){
  }
  ?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Master Settings</title><link rel="stylesheet" href="assets/admin.css?v=27"><style>
  body{background:#f6f7fa;color:#21263a}.mp{max-width:960px;margin:28px auto;padding:0 18px 40px;font:15px/1.55 system-ui,sans-serif}.mp h1{font-size:28px;margin:8px 0}.mp h2{font-size:20px;margin:0 0 12px}.mp p{margin:8px 0 14px;color:#626b7c}.mp section{background:#fff;border:1px solid #dce0e8;border-radius:12px;padding:20px;margin:16px 0}.mp a{color:#8c169c}.mp label{font-weight:600}.mp input[type=range]{width:100%;accent-color:#a000b0;cursor:pointer}.mp .r{display:flex;align-items:center;justify-content:space-between;gap:12px}.mp .field{margin:18px 0}.mp output{font-weight:700;color:#862394;font-size:20px}.mp button{padding:12px 20px;border:0;border-radius:8px;background:#a000b0;color:white;font:inherit;font-weight:600;cursor:pointer}.mp button:disabled{opacity:.45;cursor:not-allowed}.mp select{padding:10px;width:100%;border:1px solid #dce0e8;border-radius:8px}.mp .alert{color:#9b4825;background:#fff5ee;padding:12px;border-radius:8px}.mp .ok{color:#16714e}.mp .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.mp .cards div{border:1px solid #dce0e8;padding:12px;border-radius:8px}.mp .cards strong{display:block;font-size:22px}@media(max-width:600px){.mp .cards{grid-template-columns:1fr}.mp .r{align-items:start}.mp section{padding:15px}}
- </style></head><body><main class="mp"><a href="smart_pabili_v3.php">Back to Store &amp; Payment Settings</a><h1>AYOO Master Settings</h1><p>Delivery pricing · Phase 1 · <?=ayooFinancialLivemode()===1?'LIVE':'TEST'?>. Existing confirmed orders are not repriced.</p>
- <?php if($error):?><p class="alert" role="alert"><?=e($error)?></p><?php elseif(isset($_GET['saved'])):?><p class="ok">Pricing saved. New quotes use the selected profile.</p><?php endif;?>
+ </style></head><body><main class="mp"><a href="smart_pabili_v3.php">Back to Store &amp; Payment Settings</a><h1>AYOO Master Settings</h1><p>Delivery &amp; commission pricing · Phase 2 · <?=ayooFinancialLivemode()===1?'LIVE':'TEST'?>. Existing confirmed orders are not repriced.</p>
+ <?php if($error):?><p class="alert" role="alert"><?=e($error)?></p><?php elseif(isset($_GET['commission_saved'])):?><p class="ok">Commission settings saved. New quotes use the selected commission profile.</p><?php elseif(isset($_GET['saved'])):?><p class="ok">Pricing saved. New quotes use the selected profile.</p><?php endif;?>
  <section><h2>City pricing</h2><form method="get"><input type="hidden" name="view" value="pricing"><label for="city">Select pricing area</label><select id="city" name="city" onchange="this.form.submit()"><option value="0">Global default</option><?php foreach($cities as $c):?><option value="<?=(int)$c['id']?>" <?=$cityId===(int)$c['id']?'selected':''?>><?=e($c['city_name'].' · '.$c['province_name'])?><?=!(int)$c['is_active']?' (inactive)':(!(int)$c['boundary_ready']?' (no boundary)':'')?></option><?php endforeach;?></select><noscript><button>Open</button></noscript></form><p><?=$cityId?($enabled?'City override is active.':'Inheriting global rates. Save to enable an override.'):'Global rates apply to unconfigured cities and existing non-store delivery services.'?> City matching uses the store pickup coordinates and configured active boundaries.</p></section>
  <?php if(!$engine):?><p class="alert">Road-distance pricing is disabled; editing is unavailable.</p><?php endif;?>
  <form method="post" id="pricing-form"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>">
@@ -65,7 +96,14 @@ if(($_GET['view']??'')==='pricing'){
  <?php foreach($fields as $key=>[$label,$min,$max,$step]):$value=(float)$profile[$key];$max=max($max,(int)ceil($value));?><div class="field"><div class="r"><label for="<?=e($key)?>"><?=e($label)?></label><output id="<?=e($key)?>_value">₱<?=e(number_format($value,2))?></output></div><input type="range" name="<?=e($key)?>" id="<?=e($key)?>" min="<?=$min?>" max="<?=$max?>" step="0.01" value="<?=e((string)$value)?>"></div><?php endforeach;?>
  <h2>Delivery margin protection</h2><p>Blocks a saved profile whose delivery fee cannot cover base rider pay, your estimated cost reserve and minimum margin. This is a delivery-spread guard, not a guarantee of full transaction profit after promos, fees, tax and shares.</p><div class="field"><div class="r"><label for="km">Sample road delivery distance</label><output id="km_value">2 km</output></div><input type="range" id="km" min="0" max="12" step="0.5" value="2"></div><div class="cards"><div>Customer delivery<strong id="customer-preview">—</strong></div><div>Rider earns<strong id="rider-preview">—</strong></div><div>Margin after reserve<strong id="margin-preview">—</strong></div></div><p id="preview-status" aria-live="polite"></p><p>Illustration excludes existing time/remote additions (equal on both sides), tips, merchandise and all non-delivery costs.</p><button id="save" type="submit" <?=$engine?'':'disabled'?>>Save pricing</button>
  <?php if($cityId&&$enabled):?><button type="submit" name="inherit" value="1" formnovalidate <?=$engine?'':'disabled'?>>Use global default</button><?php endif;?></section></form>
- <section><h2>Existing system controls</h2><p>Commission, dispatch and payment management stay in their existing screens until the full pricing and settlement integration is verified.</p><p><a href="index.php?section=settings">Commission &amp; system settings</a> · <a href="index.php?section=settings&amp;tab=smart-dispatch">Vehicle &amp; dispatch settings</a> · <a href="smart_pabili_v3.php">COD &amp; payment settings</a></p><p>Separate store-model commissions, vehicle-specific fares, pickup incentives, growth fund and order-level profit protection are not activated by this release.</p></section>
+ <form method="post" id="commission-form"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="pricing_action" value="commission">
+ <section><h2>Commission settings</h2><p><?=$commissionActive?($commissionOverride?'Active city commission override.':'Global master commission profile applies.'):'Master commission is not active. The values below are suggested launch rates, not current live rates. Save to activate.'?></p>
+ <?php foreach($commissionFields as $key=>$label):?><div class="field"><div class="r"><label for="commission_<?=e($key)?>"><?=e($label)?></label><output id="commission_<?=e($key)?>_value"><?=e(number_format($commission[$key],2))?>%</output></div><input type="range" name="commission_<?=e($key)?>" id="commission_<?=e($key)?>" min="0" max="50" step="0.01" value="<?=e((string)$commission[$key])?>" oninput="document.getElementById(this.id+'_value').textContent=Number(this.value).toFixed(2)+'%'"></div><?php endforeach;?>
+ <p>Vendor Partner commission is deducted from the store payout. Assisted-purchase fees are charged to the customer on the estimated merchandise subtotal, then locked at checkout. Rider commission applies only to the base + distance fare in the official road-distance engine; tips, time and remote allowances are protected. Separate non-store Pabili and Pharmacy requests retain existing commission rules.</p>
+ <button type="submit" <?=$engine?'':'disabled'?>>Save commission rates</button>
+ <?php if($commissionOverride):?><button name="inherit_commission" value="1" type="submit">Inherit global commission</button><?php elseif(!$cityId&&$commissionActive):?><button name="disable_commission" value="1" type="submit">Return to legacy commission</button><?php endif;?>
+ </section></form>
+ <section><h2>Existing system controls</h2><p>Legacy commission, dispatch and payment management remain accessible. When the master commission profile is active, it takes priority for new store orders.</p><p><a href="index.php?section=settings">Commission &amp; system settings</a> · <a href="index.php?section=settings&amp;tab=smart-dispatch">Vehicle &amp; dispatch settings</a> · <a href="smart_pabili_v3.php">COD &amp; payment settings</a></p><p>Vehicle-specific fares, pickup incentives, growth fund and order-level profit protection are not activated by this release.</p></section>
  </main><script>
  (()=>{const keys=['customer_base','rider_base','per_km','cost_reserve','minimum_margin','km'];const get=id=>document.getElementById(id);const money=n=>'₱'+n.toFixed(2);const render=()=>{const v={};for(const k of keys){v[k]=Number(get(k).value);get(k+'_value').textContent=k==='km'?v[k]+' km':money(v[k]);}const d=Math.ceil(v.km-0.0000001),c=v.customer_base+d*v.per_km,r=v.rider_base+d*v.per_km,m=c-r-v.cost_reserve;get('customer-preview').textContent=money(c);get('rider-preview').textContent=money(r);get('margin-preview').textContent=money(m);const ok=m+0.000001>=v.minimum_margin;get('preview-status').textContent=ok?'Delivery spread meets the target.':'Increase customer fee or lower the rider base/reserve before saving.';get('preview-status').className=ok?'ok':'alert';get('save').disabled=!ok||<?= $engine?'false':'true' ?>;};for(const k of keys)get(k).addEventListener('input',render);render();})();
  </script></body></html><?php exit;

@@ -148,7 +148,7 @@ try {
         if(empty($priceGroup['open_order'])&&(float)$priceGroup['subtotal']<(float)$priceGroup['minimum_order'])throw new RuntimeException($priceGroup['store_name'].' has a minimum order of ₱'.number_format((float)$priceGroup['minimum_order'],2).'.');
         $systemQuote=ayooFulfillmentQuote($pdo,$fulfillment,$priceGroup['latitude'],$priceGroup['longitude'],$lat,$lng);
         $systemDelivery=!empty($priceGroup['merge_parent_id'])?0.0:(float)$systemQuote['delivery_fee'];
-        $systemMarkup=ayooCustomerOrderMarkup($pdo,(float)$priceGroup['subtotal']);
+        $systemMarkup=ayooCustomerOrderMarkup($pdo,(float)$priceGroup['subtotal'],(int)$priceGroup['vendor_id']);
         $systemQuote['delivery_fee']=$systemDelivery;
         $systemQuote['purchase_subtotal']=(float)$systemMarkup['purchase_subtotal'];
         $systemQuote['customer_markup_amount']=(float)$systemMarkup['amount'];
@@ -187,7 +187,7 @@ try {
         if (empty($g['open_order']) && $g['subtotal']<$g['minimum_order']) throw new RuntimeException($g['store_name'].' has a minimum order of ₱'.number_format($g['minimum_order'],2).'.');
         $quote=$systemStores[(int)$g['vendor_id']];
         $deliveryFee=!empty($g['merge_parent_id'])?0.0:(float)$quote['delivery_fee'];
-        $commissionRate=$phase2Quote!==null?(float)$quote['commission_rate']:ayooCommissionRate($pdo,'order');
+        $commissionRate=$phase2Quote!==null?(float)$quote['commission_rate']:ayooCommissionRate($pdo,'order',(int)$g['vendor_id']);
         $commission=$phase2Quote!==null?(float)$quote['vendor_commission']:round($g['subtotal']*$commissionRate/100,2);
         $riderEarning=!empty($g['merge_parent_id'])?0.0:round((float)$quote['rider_earning'],2);
         $total=(float)$quote['total'];

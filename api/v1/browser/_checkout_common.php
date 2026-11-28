@@ -116,10 +116,10 @@ function ayooBrowserBuildPaymentSnapshot(PDO $pdo, mixed $items, string $address
         $quote=ayooFulfillmentQuote($pdo,$fulfillment,$g['latitude'],$g['longitude'],$lat,$lng);
         $mergeParentId=(int)($g['merge_parent_id']??0);
         $deliveryFee=$mergeParentId>0?0.0:(float)$quote['delivery_fee'];
-        $commissionRate=ayooCommissionRate($pdo,'order');
+        $commissionRate=ayooCommissionRate($pdo,'order',(int)$g['vendor_id']);
         $commission=round($g['subtotal']*$commissionRate/100,2);
         $riderEarning=$mergeParentId>0?0.0:round((float)$quote['rider_earning'],2);
-        $markup=ayooCustomerOrderMarkup($pdo,(float)$g['subtotal']);
+        $markup=ayooCustomerOrderMarkup($pdo,(float)$g['subtotal'],(int)$g['vendor_id']);
         $purchaseSubtotal=(float)$markup['purchase_subtotal'];
         $total=round($purchaseSubtotal+$deliveryFee,2);
         ayooSoAssertCheckout($pdo,(int)$g['vendor_id'],$lat,$lng,$paymentMethod?:'gcash',$total,(float)$g['subtotal'],(string)$fulfillment['fulfillment_method']);
