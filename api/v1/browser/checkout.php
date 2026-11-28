@@ -276,6 +276,11 @@ try {
     ));
     if($riderError=ayooSoRiderError($e))ayooJson($riderError,409);
     $message=$e->getMessage() ?: 'Unable to place your order right now.';
+    if($message==='Checkout request key belongs to a different cart.'){
+        // A conflict is definitive: this attempt did not create a booking.
+        // Do not rewrite the old request record or automatically charge again.
+        ayooJson(['success'=>false,'code'=>'CHECKOUT_KEY_CONFLICT','title'=>'Checkout refreshed','message'=>'Your checkout details changed. Check My Orders for any earlier booking, then confirm again. Your cart is unchanged.'],409);
+    }
     $status=(str_contains($message,'Smart Pabili')||str_contains($message,'unavailable')||str_contains($message,'closed')||str_contains($message,'minimum order')||str_contains($message,'service radius')||str_contains($message,'maintenance')||str_contains($message,'stock')||str_contains($message,'AYOO Pay')||str_contains($message,'Wallet payment')||str_contains($message,'Wallet reference')||str_contains($message,'Checkout')||str_contains($message,'checkout')||str_contains($message,'Delivery price changed'))?422:500;
     ayooJson(['success'=>false,'message'=>$status===500?'Unable to place your order right now.':$message],$status);
 }
