@@ -5,7 +5,10 @@ require_once dirname(__DIR__).'/api/v1/_smart_dispatch.php';
 require_once dirname(__DIR__).'/api/v1/_pricing.php';
 
 $requestedSettingsTab = (string)($_GET['tab'] ?? '');
-if(in_array((string)($admin['admin_level']??''),['master','ceo'],true))echo '<section class="panel"><h2>API &amp; Integration Center</h2><p>PayMongo TEST/LIVE, Google, Maps, Firebase and app links.</p><a class="btn primary" href="integrations.php">Manage all integrations</a></section>';
+$masterSettingsEmbedded=!empty($masterSettingsEmbedded);
+$settingsHref=$masterSettingsEmbedded?'smart_pabili_v3.php?view=pricing&tab=':'index.php?section=settings&tab=';
+
+if(!$masterSettingsEmbedded&&in_array((string)($admin['admin_level']??''),['master','ceo'],true))echo '<section class="panel"><h2>API &amp; Integration Center</h2><p>PayMongo TEST/LIVE, Google, Maps, Firebase and app links.</p><a class="btn primary" href="integrations.php">Manage all integrations</a></section>';
 $businessGroups = [
     'business-delivery' => [
         'title' => 'Normal Delivery',
@@ -73,6 +76,14 @@ $businessGroups = [
     ],
 ];
 
+// The three shared road-fare fields are edited only in Master delivery pricing.
+if($masterSettingsEmbedded){
+    $businessGroups['business-rider-pricing']['title']='Advanced road fare rules (global)';
+    $businessGroups['business-rider-pricing']['description']='Global distance, time and remote-return settings. Base fares and per-km pay are managed in Master Delivery Pricing.';
+    $businessGroups['business-rider-pricing']['fields']=array_values(array_filter($businessGroups['business-rider-pricing']['fields'],static fn($field)=>!in_array($field[0],['rider_pricing_customer_base','rider_pricing_rider_base','rider_pricing_per_started_km'],true)));
+    $businessGroups['business-commission']['title']='Legacy / fallback service commission';
+    $businessGroups['business-commission']['description']='Fallback and separate Pabili/Pharmacy rates. These are not city-specific Master store commission rates.';
+}
 $financialKeys = array_keys($phase1Definition);
 if (isset($phase1Definition[$requestedSettingsTab])) {
     $activeSettingsTab = $requestedSettingsTab;
@@ -89,28 +100,28 @@ $activeBusiness = $businessGroups[$activeSettingsTab] ?? null;
   <aside class="panel settings-local-nav" aria-label="Settings categories">
     <div class="settings-local-head"><span class="eyebrow">SETTINGS MENU</span><h2>Configuration</h2><p>Select one category to review and edit.</p></div>
     <?php if ($phase1Definition): ?>
-      <div class="settings-local-group"><small>FINANCIAL RULES</small>
+      <div class="settings-local-group"><small>VERSIONED / FALLBACK RULES</small>
         <?php foreach ($phase1Definition as $tabKey => $tab): ?>
-          <a class="<?=$activeSettingsTab===$tabKey?'active':''?>" href="?section=settings&amp;tab=<?=e($tabKey)?>"><span><?=e(strtoupper(substr($tabKey,0,2)))?></span><b><?=e($tab['title'])?></b><i>›</i></a>
+          <a class="<?=$activeSettingsTab===$tabKey?'active':''?>" href="<?=e($settingsHref.$tabKey)?>"><span><?=e(strtoupper(substr($tabKey,0,2)))?></span><b><?=e($tab['title'])?></b><i>›</i></a>
         <?php endforeach; ?>
       </div>
     <?php endif; ?>
     <div class="settings-local-group"><small>BUSINESS SETTINGS</small>
       <?php foreach ($businessGroups as $tabKey => $group): ?>
-        <a class="<?=$activeSettingsTab===$tabKey?'active':''?>" href="?section=settings&amp;tab=<?=e($tabKey)?>"><span>BS</span><b><?=e($group['title'])?></b><i>›</i></a>
+        <a class="<?=$activeSettingsTab===$tabKey?'active':''?>" href="<?=e($settingsHref.$tabKey)?>"><span>BS</span><b><?=e($group['title'])?></b><i>›</i></a>
       <?php endforeach; ?>
-      <a class="<?=$activeSettingsTab==='smart-dispatch'?'active':''?>" href="?section=settings&amp;tab=smart-dispatch"><span>SD</span><b>Smart Dispatch</b><i>›</i></a>
-      <a class="<?=$activeSettingsTab==='business-system'?'active':''?>" href="?section=settings&amp;tab=business-system"><span>SY</span><b>System & Support</b><i>›</i></a>
+      <a class="<?=$activeSettingsTab==='smart-dispatch'?'active':''?>" href="<?=e($settingsHref.'smart-dispatch')?>"><span>SD</span><b>Smart Dispatch</b><i>›</i></a>
+      <a class="<?=$activeSettingsTab==='business-system'?'active':''?>" href="<?=e($settingsHref.'business-system')?>"><span>SY</span><b>System & Support</b><i>›</i></a>
     </div>
     <div class="settings-local-group"><small>ACCOUNT</small>
-      <a class="<?=$activeSettingsTab==='password'?'active':''?>" href="?section=settings&amp;tab=password"><span>PW</span><b>Admin Password</b><i>›</i></a>
+      <a class="<?=$activeSettingsTab==='password'?'active':''?>" href="account.php"><span>PW</span><b>My Account · Password</b><i>›</i></a>
     </div>
   </aside>
 
   <div class="settings-category-area">
     <?php if ($activeFinancial): ?>
       <section class="panel settings-category-panel">
-        <div class="panel-head settings-category-head"><div><span class="eyebrow">VERSIONED FINANCIAL SETTINGS</span><h2><?=e($activeFinancial['title'])?></h2><p>Applies to new production quotes and orders. Existing confirmed transactions keep their original amounts.</p></div><span class="badge success">PRODUCTION</span></div>
+        <div class="panel-head settings-category-head"><div><span class="eyebrow">VERSIONED FINANCIAL SETTINGS</span><h2><?=e($activeFinancial['title'])?></h2><p>Versioned rules used by their respective financial flows. Master profiles take priority where supported. Existing confirmed transactions keep their original amounts.</p></div><span class="badge success">PRODUCTION</span></div>
         <form method="post" action="actions.php" class="settings-single-form">
           <input type="hidden" name="csrf" value="<?=$csrf?>"><input type="hidden" name="action" value="phase1_settings_save"><input type="hidden" name="settings_tab" value="<?=e($activeSettingsTab)?>"><input type="hidden" name="return_to" value="<?=e($_SERVER['REQUEST_URI'])?>">
           <div class="settings-fields-grid">
@@ -141,7 +152,7 @@ $activeBusiness = $businessGroups[$activeSettingsTab] ?? null;
             <?php endforeach;?>
             <?php if($activeSettingsTab==='business-payout'):?><div class="settings-field"><div class="settings-field-header"><label for="set_rider_min_payout">Rider minimum payout</label><?=ayooSettingsHelpButton($activeSettingsTab, 'rider_min_payout', 'Rider minimum payout')?></div><input id="set_rider_min_payout" class="input" type="number" value="0.00" readonly><small>No minimum — riders may request any positive available balance.</small></div><?php endif;?>
           </div>
-          <div class="settings-form-actions"><span>Changes apply to new transactions only.</span><button class="btn primary" type="submit">Save <?=e($activeBusiness['title'])?></button></div>
+          <div class="settings-form-actions"><span>Changes apply to the applicable new transactions only.</span><button class="btn primary" type="submit">Save <?=e($activeBusiness['title'])?></button></div>
         </form>
         <?php if($activeSettingsTab==='business-rider-pricing'): $preview=[];foreach(range(0,50) as $km){try{$preview[$km]=ayooRiderDistancePricing($pdo,(float)$km);}catch(Throwable $ignored){break;}}?>
           <div class="table-wrap"><table><thead><tr><th>Road KM</th><th>Customer delivery fee</th><th>Rider earning</th><th>Return allowance</th></tr></thead><tbody>
@@ -152,7 +163,7 @@ $activeBusiness = $businessGroups[$activeSettingsTab] ?? null;
 
     <?php elseif ($activeSettingsTab === 'smart-dispatch'): $dispatchReady=ayooSmartDispatchReady($pdo); ?>
       <section class="panel settings-category-panel">
-        <div class="panel-head settings-category-head"><div><span class="eyebrow">UNIFIED RIDER ASSIGNMENT</span><h2>Smart Dispatch Settings</h2><p>Controls Food, Mart, Pharmacy and Pabili ranking, offers, and one queued next delivery.</p></div><span class="badge <?=$dispatchReady?'success':'warning'?>"><?=$dispatchReady?'READY':'MIGRATION REQUIRED'?></span></div>
+        <div class="panel-head settings-category-head"><div><span class="eyebrow">UNIFIED RIDER ASSIGNMENT</span><h2>Smart Dispatch Settings</h2><p>Controls ranking, offers and one queued next delivery. Distance fields here are fallback rules for bookings without a Master vehicle profile; city vehicle limits are edited in Master Coverage.</p></div><span class="badge <?=$dispatchReady?'success':'warning'?>"><?=$dispatchReady?'READY':'MIGRATION REQUIRED'?></span></div>
         <?php if(!$dispatchReady):?><div class="alert warning">Apply <code>database/053_smart_dispatch_v1.sql</code> locally before enabling these controls.</div><?php else:?>
         <form method="post" action="actions.php" class="settings-single-form">
           <input type="hidden" name="csrf" value="<?=$csrf?>"><input type="hidden" name="action" value="smart_dispatch_save"><input type="hidden" name="return_to" value="<?=e($_SERVER['REQUEST_URI'])?>">
@@ -185,7 +196,7 @@ $activeBusiness = $businessGroups[$activeSettingsTab] ?? null;
       </section>
       <?php if($dispatchReady):$term=trim((string)($_GET['dispatch_q']??''));$params=[];$where='';if($term!==''){$where='WHERE CAST(l.service_id AS CHAR)=? OR CAST(l.rider_id AS CHAR)=? OR l.service=? OR l.event_type LIKE ?';$params=[$term,$term,$term,'%'.$term.'%'];}$st=$pdo->prepare("SELECT l.* FROM ayoo_dispatch_logs l {$where} ORDER BY l.id DESC LIMIT 100");$st->execute($params);$dispatchLogs=$st->fetchAll(PDO::FETCH_ASSOC);?>
       <section class="panel"><div class="panel-head"><div><span class="eyebrow">AUDIT TRAIL</span><h2>Dispatch Logs</h2><p>Scores, eligibility decisions, offers and assignment transitions. No customer details are shown.</p></div></div>
-        <form method="get" class="settings-single-form"><input type="hidden" name="section" value="settings"><input type="hidden" name="tab" value="smart-dispatch"><div class="settings-fields-grid one-column"><div class="settings-field"><label for="dispatch_q">Search order/request ID, rider ID, service or event</label><input class="input" id="dispatch_q" name="dispatch_q" value="<?=e($term)?>"></div></div></form>
+        <form method="get" class="settings-single-form"><?php if($masterSettingsEmbedded):?><input type="hidden" name="view" value="pricing"><?php else:?><input type="hidden" name="section" value="settings"><?php endif;?><input type="hidden" name="tab" value="smart-dispatch"><div class="settings-fields-grid one-column"><div class="settings-field"><label for="dispatch_q">Search order/request ID, rider ID, service or event</label><input class="input" id="dispatch_q" name="dispatch_q" value="<?=e($term)?>"></div></div></form>
         <div class="table-wrap"><table><thead><tr><th>Time</th><th>Booking</th><th>Rider</th><th>Decision</th><th>Score / ETA</th><th>Reason</th></tr></thead><tbody><?php foreach($dispatchLogs as $log):?><tr><td><?=e((string)$log['created_at_utc'])?> UTC</td><td><?=e(ucfirst((string)$log['service']))?> #<?=e((string)$log['service_id'])?></td><td><?=e($log['rider_id']!==null?'#'.$log['rider_id']:'—')?></td><td><?=e(str_replace('_',' ',(string)$log['event_type']))?><br><small><?=e((string)($log['assignment_mode']??''))?> <?=e((string)($log['assignment_state']??''))?></small></td><td><?=e($log['candidate_score']!==null?number_format((float)$log['candidate_score'],2):'—')?> / <?=e($log['pickup_eta_seconds']!==null?ceil((int)$log['pickup_eta_seconds']/60).' min':'—')?></td><td><?=e((string)$log['reason'])?></td></tr><?php endforeach;?><?php if(!$dispatchLogs):?><tr><td colspan="6">No matching dispatch activity.</td></tr><?php endif;?></tbody></table></div>
       </section><?php endif;?>
 
