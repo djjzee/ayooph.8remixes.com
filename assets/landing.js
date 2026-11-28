@@ -466,6 +466,7 @@
   // The invisible price-approval setting must not retain an old 20% permission.
   let spRequestHash=sessionStorage.getItem('ayoo_sp_checkout_hash')||'';
   let spRequestKey=sessionStorage.getItem('ayoo_sp_checkout_key')||'';
+  function resetCompletedCheckoutKey(){sessionStorage.removeItem('ayoo_sp_checkout_hash');sessionStorage.removeItem('ayoo_sp_checkout_key');spRequestHash='';spRequestKey='';sessionStorage.removeItem('ayoo_sp_alternatives');}
   function spCheckoutData(){
     const input={items:cartPayload(),address:state.address,lat:state.lat,lng:state.lng,payment:state.selectedPayment,preference:'ask_first',price_increase_limit_pct:0,alternatives:{}};
     const hash=JSON.stringify(input);
@@ -741,7 +742,7 @@
       const data=j.data||{};
       if(data.paid&&data.order){
         stopPaymentPolling();localStorage.removeItem('ayoo_pending_payment_ref');
-        sessionStorage.removeItem('ayoo_sp_checkout_hash');sessionStorage.removeItem('ayoo_sp_checkout_key');spRequestHash='';spRequestKey='';sessionStorage.removeItem('ayoo_sp_alternatives');
+        resetCompletedCheckoutKey();
       state.cart=[];state.phase3CheckoutKey=null;state.cartQuote=null;localStorage.removeItem('ayoo_web_cart');updateCartCount();
         renderOrderSuccess(data.order);openCheckout();return true;
       }
@@ -773,8 +774,12 @@
         if(balance+.001<required)throw new Error('Insufficient AYOO Pay balance. Available '+money(balance)+', order total '+money(required)+'. Add funds or choose another payment method.');
       }
       const j=await jsonPost('/api/v1/browser/checkout.php',{...spCheckoutData(),...fulfillmentPayload(),...customerGpsPayload(),items:cartPayload(),delivery_address:state.address,delivery_latitude:state.lat,delivery_longitude:state.lng,quoted_total:state.cartQuote?.total,checkout_request_id:state.phase3CheckoutKey,payment_method:state.selectedPayment==='wallet'?'wallet':'cod'},true);
-      state.cart=[];state.phase3CheckoutKey=null;state.cartQuote=null;localStorage.removeItem('ayoo_web_cart');updateCartCount();renderOrderSuccess(j.data||{});
+      const confirmed=j.data||{};
+      if(!Array.isArray(confirmed.orders)||!confirmed.orders.length||confirmed.orders.some(o=>!o.order_no||!Number(o.id)))throw new Error('Order confirmation is incomplete. Your cart is saved; check My Orders before retrying.');
+      resetCompletedCheckoutKey();
+      state.cart=[];state.phase3CheckoutKey=null;state.cartQuote=null;localStorage.removeItem('ayoo_web_cart');updateCartCount();renderOrderSuccess(confirmed);
     }catch(ex){
+      if(ex.code==='CHECKOUT_PREVIOUS_ORDER_CLOSED'){resetCompletedCheckoutKey();state.phase3CheckoutKey=null;}
       root.innerHTML='<div class="checkout-head"><span>ORDER NOT PLACED</span><h2 id="checkoutTitle">'+esc(ex.title||'May kailangang ayusin')+'</h2><p>'+esc(ex.message)+'</p></div><button class="checkout-primary" id="retryCheckout" type="button">Back to payment methods</button>';
       $('#retryCheckout').onclick=renderPaymentStep;
     }
@@ -785,7 +790,7 @@
   function renderOrderSuccess(data){
     const orders=Array.isArray(data.orders)?data.orders:[];
     const first=orders[0]||{};const paidOnline=first.payment_status==='paid'&&first.payment_method!=='cod';
-    $('#checkoutContent').innerHTML='<div class="order-success"><span class="success-check">✓</span><h2 id="checkoutTitle">'+(paidOnline?'Payment confirmed!':'Order placed!')+'</h2>'+fulfillmentSummary(data)+'<p>'+esc(data.multi_store?'Na-send na ang magkakahiwalay na order sa bawat store.':(orders.some(o=>o.fulfillment_mode==='smart_pabili')?'AYOO is arranging your assisted purchase.':'Na-send na ang order sa vendor.'))+'</p>'+multiStoreNotice(data.store_count||orders.length)+'<div class="success-orders">'+orders.map(o=>'<div><span><b>'+esc(o.store_name)+'</b><small>#'+esc(o.order_no)+' · '+esc(paymentDisplayName(o.payment_method))+'</small></span><span><small>Delivery '+money(o.delivery_fee)+'</small><b>'+money(o.total)+'</b></span></div>').join('')+'</div><div class="success-total"><span>'+(paidOnline?'Total paid online':'Total paid on delivery')+'</span><b>'+money(data.total)+'</b></div><p class="success-note">Track your order in AYOO. Assisted purchases go directly to the AYOO rider workflow.</p><button class="checkout-primary" id="doneCheckout" type="button">Done</button></div>';
+    $('#checkoutContent').innerHTML='<div class="order-success"><span class="success-check">✓</span><h2 id="checkoutTitle">'+(data.checkout_replayed?'Order already confirmed':(paidOnline?'Payment confirmed!':'Order placed!'))+'</h2>'+fulfillmentSummary(data)+'<p>'+esc(data.multi_store?'Na-send na ang magkakahiwalay na order sa bawat store.':(orders.some(o=>o.fulfillment_mode==='smart_pabili')?'AYOO is arranging your assisted purchase.':'Na-send na ang order sa vendor.'))+'</p>'+multiStoreNotice(data.store_count||orders.length)+'<div class="success-orders">'+orders.map(o=>'<div><span><b>'+esc(o.store_name)+'</b><small>#'+esc(o.order_no)+' · '+esc(paymentDisplayName(o.payment_method))+'</small></span><span><small>Delivery '+money(o.delivery_fee)+'</small><b>'+money(o.total)+'</b></span></div>').join('')+'</div><div class="success-total"><span>'+(paidOnline?'Total paid online':'Total paid on delivery')+'</span><b>'+money(data.total)+'</b></div><p class="success-note">Track your order in AYOO. Assisted purchases go directly to the AYOO rider workflow.</p><button class="checkout-primary" id="doneCheckout" type="button">Done</button></div>';
     $('#doneCheckout').onclick=()=>{state.selectedPayment='cod';state.paymentSession=null;closeCheckout()};
     window.dispatchEvent(new CustomEvent('ayoo-order-placed',{detail:{orders}}));
   }

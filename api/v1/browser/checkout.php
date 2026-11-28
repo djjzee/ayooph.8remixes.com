@@ -68,7 +68,28 @@ try {
     ayooAssertOrderingOpen($pdo);
     if($paymentMethod==='wallet')ayooWalletSync($pdo,(int)$user['id']);
     $pdo->beginTransaction();
-    $replay=ayooSpCheckoutClaim($pdo,(int)$user['id'],$in);if($replay!==null){$pdo->rollBack();ayooJson($replay);}
+    $replay=ayooSpCheckoutClaim($pdo,(int)$user['id'],$in);
+    if($replay!==null){
+        // A retry must never create a duplicate charge/order. Return the actual
+        // status of the saved orders, not a stale success for an order in Trash.
+        require_once dirname(__DIR__).'/_record_visibility.php';
+        $saved=$replay['data']['orders']??[];
+        if(!is_array($saved)||!$saved)throw new RuntimeException('Checkout confirmation is incomplete. Check My Orders before retrying.');
+        $lookup=$pdo->prepare('SELECT status,payment_status FROM orders WHERE id=? AND customer_id=? AND financial_livemode=?');
+        $allClosed=true;
+        foreach($saved as &$prior){
+            $id=(int)($prior['id']??0);
+            $lookup->execute([$id,(int)$user['id'],ayooFinancialLivemode()]);
+            $current=$lookup->fetch(PDO::FETCH_ASSOC);
+            if(!$current||ayooRecordIsDeleted($pdo,'order',$id)){$prior['status']='removed';continue;}
+            $prior['status']=$current['status'];$prior['payment_status']=$current['payment_status'];
+            if(!in_array($current['status'],['cancelled','rejected'],true))$allClosed=false;
+        }unset($prior);
+        $pdo->rollBack();
+        if($allClosed)ayooJson(['success'=>false,'code'=>'CHECKOUT_PREVIOUS_ORDER_CLOSED','message'=>'The previous checkout is cancelled or removed. Your cart is still here. Confirm checkout again to place a new order.'],409);
+        $replay['data']['orders']=$saved;$replay['data']['checkout_replayed']=true;
+        ayooJson($replay);
+    }
 
     ksort($qtyByProduct,SORT_NUMERIC);
     $productStmt=$pdo->prepare(
@@ -241,6 +262,7 @@ try {
     'total'=>$grandTotal,
     'orders'=>$orders,
 ]];
+    if(!$orders)throw new RuntimeException('Checkout did not create any orders. Your cart is unchanged.');
     ayooSpCheckoutSave($pdo,(int)$user['id'],$in,$success);
     $pdo->commit();
     require_once dirname(__DIR__).'/_smart_dispatch.php';try{ayooSmartDispatchTick($pdo);}catch(Throwable $dispatchError){error_log('[AYOO checkout dispatch] '.$dispatchError->getMessage());}
