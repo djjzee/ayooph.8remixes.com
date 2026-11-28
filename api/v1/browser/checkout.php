@@ -216,7 +216,7 @@ try {
                 elseif ($item['tracked_stock']) $stockStmt->execute([$item['quantity'],$item['quantity'],$item['product_id'],$g['vendor_id']]);
             }
             $history->execute([$orderId,'pending',(int)$user['id'],'Order placed from AYOO website.']);
-            ayooSpSnapshot($pdo,$orderId,$in);
+            ayooSpSnapshot($pdo,$orderId,$in,[],$quote);
             ayooOrderStatusSystemMessage($pdo,$orderId,'pending');
             $isShopping=ayooSpIsOrder($pdo,$orderId);
             $orderSubtotal=(float)$g['subtotal'];$orderDelivery=$deliveryFee;$orderTotal=$total;$orderStatus=$isShopping?'ready_for_pickup':'pending';$orderPaymentStatus=$paymentMethod==='wallet'?'paid':'unpaid';
