@@ -97,7 +97,17 @@ function ayooMasterDeliveryProfile(PDO $pdo, ?int $cityId=null): array
         $cityKey='master_city_'.(int)$cityId.'_'.$key;
         if($cityId&&($all['master_city_'.$cityId.'_enabled']??'0')==='1'&&isset($all[$cityKey])&&is_numeric($all[$cityKey]))$profile[$key]=max(0.0,(float)$all[$cityKey]);
     }
+    $prefix=$cityId&&($all['master_city_'.$cityId.'_enabled']??'0')==='1'?'master_city_'.$cityId.'_':'master_global_';
+    $profile['guard']=($all[$prefix.'guard']??'0')==='1';
+    $profile['cost_reserve']=max(0.0,(float)($all[$prefix.'cost_reserve']??0));
+    $profile['minimum_margin']=max(0.0,(float)($all[$prefix.'minimum_margin']??0));
     return $profile;
+}
+
+function ayooMasterDeliverySpreadValid(array $profile):bool
+{
+    return round((float)$profile['customer_base']*100)-round((float)$profile['rider_base']*100)
+        >= round((float)$profile['cost_reserve']*100)+round((float)$profile['minimum_margin']*100);
 }
 
 /** The store pickup point selects the city; unconfigured cities inherit global pricing. */
@@ -124,6 +134,7 @@ function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = 
     $threshold=max(1.0,min($maxKm,ayooSettingFloat($pdo,'rider_pricing_long_distance_km',30.0)));
     $remoteStartedKm=(int)ceil(max(0.0,$distanceKm-$threshold)-0.0000001);
     $profile=$profile??ayooMasterDeliveryProfile($pdo);
+    if(!empty($profile['guard'])&&!ayooMasterDeliverySpreadValid($profile))throw new RuntimeException('Delivery pricing is temporarily unavailable: contact AYOO Support.');
     $perKm=$profile['per_km'];
     $returnPerKm=max(0.0,ayooSettingFloat($pdo,'rider_pricing_return_allowance_per_km',8.0));
 
