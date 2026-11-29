@@ -338,7 +338,7 @@ function ayooSpV3Result(PDO $pdo,int $attemptId,array $result):void {
  $status=(string)$result['status'];if(!in_array($status,['pending','succeeded','failed'],true))throw new RuntimeException('unknown_outgoing_status: Reconciliation hold required.');
  if(in_array($a['status'],['succeeded','failed'],true)){if($a['status']!==$status)throw new RuntimeException('terminal_status_conflict: Investigate the authoritative provider history.');return;}
  $fee=(int)$result['fee_cents'];if($fee<0||$fee>(int)$a['fee_cents'])throw new RuntimeException('unexpected_transfer_fee: Hold for provider fee reconciliation.');
- $pdo->prepare('UPDATE ayoo_sp_v3_attempts SET status=?,provider_id=?,provider_status=?,fee_cents=CASE WHEN ?=\\'pending\\' THEN fee_cents ELSE ? END,updated_at_utc=UTC_TIMESTAMP(6) WHERE id=?')->execute([$status,mb_substr($result['provider_id'],0,100),$status,$status,$fee,$attemptId]);
+ $pdo->prepare("UPDATE ayoo_sp_v3_attempts SET status=?,provider_id=?,provider_status=?,fee_cents=CASE WHEN ?='pending' THEN fee_cents ELSE ? END,updated_at_utc=UTC_TIMESTAMP(6) WHERE id=?")->execute([$status,mb_substr($result['provider_id'],0,100),$status,$status,$fee,$attemptId]);
  if($status==='succeeded'){
   $amount=(int)$a['amount_cents'];$deltas=['system:sp_purchase_fund_cash'=>-($amount+$fee),'system:sp_retail_expense'=>$amount,'system:sp_disbursement_fees'=>$fee];
   $source=(string)($a['funding_source']??'company_funds');
