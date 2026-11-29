@@ -257,7 +257,11 @@ function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $
 function ayooSpV3CompanyQrNormalize(array $resource,array $attempt,array $c,callable $http,?string $qr=null):array {
  $r=$resource['data']??$resource;$a=$r['attributes']??$r;if(!is_array($a))throw new RuntimeException('company_qr_shape_unknown');
  $qrId=(string)($r['id']??$a['id']??'');$status=(string)($a['status']??$r['status']??'');
- if(!preg_match('/^qr_[A-Za-z0-9_-]{6,120}$/D',$qrId)||$qrId!==(string)($attempt['provider_qr_id']??''))throw new RuntimeException('company_qr_id_mismatch');
+ if(!preg_match('/^qr_[A-Za-z0-9_-]{6,120}$/D',$qrId)||$qrId!==(string)($attempt['provider_qr_id']??'')
+    ||($a['livemode']??null)!==true||($a['merchant_id']??null)!==$c['merchant_id']
+    ||(isset($a['currency'])&&$a['currency']!=='PHP')
+    ||(isset($a['amount'])&&(!is_int($a['amount'])||$a['amount']!==(int)$attempt['amount_cents'])))
+  throw new RuntimeException('company_qr_id_or_live_binding_mismatch');
  $meta=$a['metadata']??$r['metadata']??[];if(!is_array($meta))$meta=[];
  $transferId=(string)($meta['transfer_id']??'');
  if($status==='pending')return ['provider_id'=>$qrId,'reference_number'=>$attempt['reference_number'],'amount_cents'=>(int)$attempt['amount_cents'],'fee_cents'=>0,'status'=>'pending','recipient_id'=>(int)$attempt['recipient_id'],'livemode'=>1,'outgoing'=>true,'simulated'=>false,'sandbox'=>false];
