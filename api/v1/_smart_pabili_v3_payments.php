@@ -83,76 +83,55 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
 function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr):array {
   if(!$pdo->inTransaction())throw new LogicException('Locked inspection transaction required.');
   if(ayooSpCashClaimed($pdo,$id))throw new RuntimeException('cash_already_paid: QR checkout is locked after rider personal cash payment.');
-  $o=ayooSpV3Context($pdo,$id,$actor,$device);
-  $decoded=ayooSpV3Qr($qr); // Strict QR Ph TLV, CRC, currency and country.
-  $merchantQr=(bool)$decoded['merchant_p2m_candidate'];
-  $q=$pdo->prepare("SELECT r.id,r.kind,r.label,r.status,r.vendor_id,r.fingerprint,r.approved_by
-       FROM ayoo_sp_v3_recipients r
-       WHERE r.vendor_id=? AND r.fingerprint=? LIMIT 1");
-  $q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);
-  $recipient=$q->fetch(PDO::FETCH_ASSOC)?:null;
-  $q=$pdo->prepare("SELECT classification,enabled,frozen,pilot_area
-       FROM ayoo_sp_v3_stores WHERE vendor_id=?");
-  $q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC)?:null;
-  $partner=$store&&$store['classification']==='verified_pabili_partner';
-  $settings=ayooSpV3Settings($pdo);
+  $o=ayooSpV3Context($pdo,$id,$actor,$device);$decoded=ayooSpV3Qr($qr);
+  $merchantQr=(bool)$decoded['merchant_p2m_candidate'];$personalQr=(bool)($decoded['personal_p2p_candidate']??false);
+  $q=$pdo->prepare("SELECT r.id,r.kind,r.label,r.status,r.vendor_id,r.fingerprint,r.approved_by FROM ayoo_sp_v3_recipients r WHERE r.vendor_id=? AND r.fingerprint=? LIMIT 1");
+  $q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:null;
+  $q=$pdo->prepare("SELECT classification,enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=?");$q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC)?:null;
+  $partner=$store&&$store['classification']==='verified_pabili_partner';$settings=ayooSpV3Settings($pdo);
   $areas=array_map('trim',explode(',',(string)($settings['pilot_areas']??'')));
-  $storeReady=$store && (int)$store['enabled']===1 && (int)$store['frozen']===0
-       && in_array((string)$store['pilot_area'],$areas,true);
-  $cashier=ayooSpV2Cashier($pdo,$id);
-  $amount=(int)($cashier['amount_cents']??0);
-  $qrAmount=$decoded['amount_cents'];
+  $storeReady=$store&&(int)$store['enabled']===1&&(int)$store['frozen']===0&&in_array((string)$store['pilot_area'],$areas,true);
+  $cashier=ayooSpV2Cashier($pdo,$id);$amount=(int)($cashier['amount_cents']??0);$qrAmount=$decoded['amount_cents'];
   $amountMatches=$amount>0&&($qrAmount===null||$qrAmount===$amount);
-  $attempt=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1");
-  $attempt->execute([$id]);$paymentLocked=(bool)$attempt->fetchColumn()||ayooSpV2PaidByFloat($pdo,$id);
-  // A physical merchant P2M QR does not require prior enrollment. Existing
-  // recipients that were REVOKED cannot be silently reactivated. The rider
-  // will explicitly confirm the cashier/merchant before any authorization.
-  $recipientRevoked=$recipient!==null && $recipient['status']!=='approved';
-  $merchantRecipient=$merchantQr&&!$recipientRevoked &&
-      ($recipient===null || ayooSpV3MerchantQrKindAllowed((string)$recipient['kind']));
-  // Fail closed: PayMongo wallet outgoing QR contract remains independently
-  // gated, even when the QR and merchant association have been inspected.
+  $attempt=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1");$attempt->execute([$id]);$paymentLocked=(bool)$attempt->fetchColumn()||ayooSpV2PaidByFloat($pdo,$id);
+  $recipientRevoked=$recipient!==null&&$recipient['status']!=='approved';
+  $kindMatches=$recipient!==null&&(($merchantQr&&in_array($recipient['kind'],['merchant_qr','business_gcash'],true))||($personalQr&&$recipient['kind']==='personal_gcash'));
+  $merchantRecipient=$merchantQr&&!$recipientRevoked&&($recipient===null||$kindMatches);
+  $personalRecipient=$personalQr&&!$recipientRevoked&&$kindMatches&&!empty($settings['personal_enabled'])&&$partner;
   $providerReady=ayooSpV3CanCheckout($pdo);
   if(ayooFinancialLivemode()===1){
-   $providerReady=$providerReady&&ayooSpV3LiveCodPilot($pdo,$o);
-   $merchantRecipient=$merchantRecipient&&$recipient!==null&&$providerReady&&ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo));
+   $liveOrderEligible=ayooSpV3LiveCodPilot($pdo,$o)||(!empty($o['prepaid_verified_at_utc'])&&($o['payment_status']==='paid'||ayooSpV3VerifiedPrepaidWithAdjustment($o)));
+   $providerReady=$providerReady&&$liveOrderEligible;
+   $merchantRecipient=$merchantRecipient&&$recipient!==null&&$kindMatches&&$providerReady&&ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo));
+   $personalRecipient=$personalRecipient&&$recipient!==null&&$providerReady&&ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo));
   }
   $sandboxTest=ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id);
-  $ready=$merchantRecipient&&$storeReady&&$amountMatches&&!$paymentLocked
-      &&$providerReady&&!ayooSpV3LiveCashCodOrder($o);
+  $recognized=$merchantRecipient||$personalRecipient;
+  $ready=$recognized&&$storeReady&&$amountMatches&&!$paymentLocked&&$providerReady&&!ayooSpV3LiveCashCodOrder($o);
   $reason=match(true){
     $recipientRevoked=>'recipient_revoked',
-    !$merchantQr||!$merchantRecipient=>'merchant_qr_required_personal_qr_rejected',
+    $personalQr&&!$personalRecipient=>'personal_gcash_not_approved_or_disabled',
+    !$merchantQr&&!$personalQr=>'unsupported_qr_type',
+    !$recognized=>'approved_recipient_required',
     !$storeReady=>'store_approval_required',
     !$amountMatches=>'cashier_or_dynamic_amount_mismatch',
     $paymentLocked=>'payment_already_attempted_hold',
     ayooSpV3LiveCashCodOrder($o)=>'rider_cash_purchase_required',
     !$providerReady=>'outgoing_provider_not_authorized',
-    default=>'merchant_qr_ready_for_rider_confirmation'
+    default=>'approved_qr_ready_for_rider_confirmation'
   };
   return [
-    'recognized_format'=>'QR Ph',
-    'qr_mode'=>$decoded['dynamic']?'dynamic':'static',
-    'qr_amount_cents'=>$qrAmount,
-    'cashier_amount_cents'=>$amount,
-    'recipient_approved'=>$recipient!==null&&!$recipientRevoked,
-    'merchant_recipient_verified'=>$recipient!==null && $merchantRecipient&&!$recipientRevoked,
-    'merchant_qr_detected'=>$merchantQr,
-    'merchant_label_unverified'=>$recipient===null,
-    // QR labels are untrusted until the assigned rider checks the shop
-    // counter and confirms the intended recipient in the app.
+    'recognized_format'=>'QR Ph','qr_mode'=>$decoded['dynamic']?'dynamic':'static','qr_amount_cents'=>$qrAmount,
+    'cashier_amount_cents'=>$amount,'recipient_approved'=>$recipient!==null&&!$recipientRevoked&&$kindMatches,
+    'merchant_recipient_verified'=>$recipient!==null&&$merchantRecipient&&!$recipientRevoked,
+    'personal_recipient_verified'=>$recipient!==null&&$personalRecipient&&!$recipientRevoked,
+    'merchant_qr_detected'=>$merchantQr,'personal_qr_detected'=>$personalQr,
+    'merchant_label_unverified'=>$merchantQr&&$recipient===null,
     'recipient_label'=>$recipient?(string)$recipient['label']:(string)$decoded['untrusted_display_name'],
-    'recipient_kind'=>$recipient?(string)$recipient['kind']:null,
-    'partner_registered_only'=>(bool)$partner,
-    'scan_only'=>true,
-    'payment_sent'=>false,
-    'payment_allowed'=>(bool)$ready,
-    'reason'=>$reason,
-    'test_fixture'=>(bool)$sandboxTest
+    'recipient_kind'=>$recipient?(string)$recipient['kind']:null,'partner_registered_only'=>(bool)$partner,
+    'scan_only'=>true,'payment_sent'=>false,'payment_allowed'=>(bool)$ready,'reason'=>$reason,'test_fixture'=>(bool)$sandboxTest
   ];
 }
-
 function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr,bool $merchantConfirmed=false):array {
  if(ayooSpCashClaimed($pdo,$id))throw new RuntimeException('Cash payment already recorded for this store. QR checkout is disabled to prevent double payment.');
  $o=ayooSpV3Context($pdo,$id,$actor,$device);if(ayooSpSandboxOrder($pdo,$id))ayooSpSandboxFixture($qr);$decoded=ayooSpV3Qr($qr);
