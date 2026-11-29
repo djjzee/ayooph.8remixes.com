@@ -131,3 +131,39 @@ window.AyooPartnerBannerCrop = async function(file, ratio=1) {
   if(initial.failed){const old=products.find(x=>x.id===initial.failed.id);open({...old,...initial.failed,photo:old?.photo||''});}
   else if(initial.edit){const data=products.find(x=>x.id===initial.edit);if(data)open(data);}
 })();
+
+// Decode private GCash QR images in the browser; the QR text is encrypted at rest by PHP.
+(function(){
+  function initPersonalQrUploads(){
+    document.querySelectorAll('form').forEach(function(form){
+      var input=form.querySelector('[data-pp-qr-file]');
+      if(!input)return;
+      var hidden=form.querySelector('input[name="payment_qr_string"]');
+      var status=form.querySelector('[data-pp-qr-status]');
+      input.addEventListener('change',function(){
+        if(hidden)hidden.value='';
+        var file=input.files&&input.files[0];
+        if(!file){if(status)status.textContent='Choose the seller’s complete GCash QR image.';return;}
+        if(!window.jsQR){if(status)status.textContent='QR decoder unavailable. Refresh and try again.';return;}
+        var url=URL.createObjectURL(file),img=new Image();
+        img.onload=function(){
+          try{
+            var canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+            var scale=Math.min(1,1800/Math.max(img.naturalWidth,img.naturalHeight));
+            canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+            ctx.drawImage(img,0,0,canvas.width,canvas.height);
+            var pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+            var found=window.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'attemptBoth'});
+            if(found&&found.data&&found.data.length<=4096&&found.data.indexOf('000201')===0){hidden.value=found.data;if(status)status.textContent='GCash QR decoded. Submit for AYOO verification.';}
+            else{if(status)status.textContent='QR not detected. Upload a clear image showing the entire QR code.';}
+          }catch(e){if(status)status.textContent='Unable to decode this image. Upload a clearer QR screenshot.';}
+          URL.revokeObjectURL(url);
+        };
+        img.onerror=function(){URL.revokeObjectURL(url);if(status)status.textContent='Unable to read image.';};
+        img.src=url;
+      });
+      form.addEventListener('submit',function(e){if(!hidden||!hidden.value){e.preventDefault();if(status)status.textContent='Wait for the GCash QR to decode before submitting.';}});
+    });
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initPersonalQrUploads);else initPersonalQrUploads();
+})();
