@@ -23,7 +23,7 @@ function ayooSpV3LiveGate(PDO $pdo):void {
  if(ayooEnv('AYOO_MODEL2_OUTBOUND_KILL_SWITCH','1')!=='0'||ayooEnv('AYOO_MODEL2_OWNER_LIVE_AUTHORIZED','0')!=='1'||ayooFinancialLivemode()!==1||empty($s['qr_live_enabled']))throw new RuntimeException('outbound_disabled: Live outgoing QR payments require separate owner authorization and emergency-switch release.');
  foreach(['wallet_id','entitlement_evidence','recipient_validation_evidence','status_contract_evidence','fee_contract_evidence','sandbox_decision_evidence'] as $key)if(trim((string)($c[$key]??''))==='')throw new RuntimeException('provider_capability_unverified: Verify the funded wallet, execute entitlement, recipient identity, fees and outgoing status contract first.');
  if(empty($s['fee_verified'])||!str_starts_with((string)$c['wallet_id'],'wallet_')||!preg_match('/^[a-f0-9]{64}$/D',(string)($c['reviewed_response_schema_sha256']??'')))throw new RuntimeException('provider_contract_unverified: Reviewed provider response schema is required.');
- // A versioned adapter and a distinct Finance-approved account/beneficiary binding are required.
+ // A versioned adapter and a distinct Finance-approved source-wallet contract are required.
  ayooSpV3CompanyContract($pdo);
 }
 function ayooSpV3CanCheckout(PDO $pdo):bool {
@@ -70,7 +70,7 @@ function ayooSpV3Approve(PDO $pdo,int $id,int $actor):void {
   if(($type==='personal_gcash'&&empty($qr['personal_p2p_candidate']))||($type!=='personal_gcash'&&empty($qr['merchant_p2m_candidate'])))throw new RuntimeException('QR format does not match the selected approved recipient type.');
   $q=$pdo->prepare('SELECT classification FROM ayoo_sp_v3_stores WHERE vendor_id=? FOR UPDATE');$q->execute([$v]);$class=$q->fetchColumn();if(!$class)throw new RuntimeException('Store enrollment required before QR approval.');
   if($type==='personal_gcash'&&$class!=='verified_pabili_partner')throw new RuntimeException('Personal GCash QR approval is limited to verified Pabili Partner stores.');
-  if($type==='personal_gcash'&&!ayooSpV3Settings($pdo,true)['personal_enabled'])throw new RuntimeException('Enable Personal GCash recipient policy before approval.');
+  // Recipient approval may be prepared while the global Personal GCash switch is off; payment stays blocked until Finance enables it.
   if($type!=='personal_gcash')$pdo->prepare("UPDATE ayoo_sp_v3_recipients SET status='revoked' WHERE vendor_id=? AND status='approved' AND kind IN('merchant_qr','business_gcash')")->execute([$v]);
   $pdo->prepare("INSERT INTO ayoo_sp_v3_recipients(vendor_id,kind,fingerprint,label,association_evidence,ownership_evidence,status,proposed_by,approved_by,verified_at_utc) VALUES(?,?,?,?,?,?,'approved',?,?,UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE kind=VALUES(kind),label=VALUES(label),association_evidence=VALUES(association_evidence),ownership_evidence=VALUES(ownership_evidence),status='approved',proposed_by=VALUES(proposed_by),approved_by=VALUES(approved_by),verified_at_utc=UTC_TIMESTAMP(6)")->execute([$v,$type,$qr['fingerprint'],mb_substr($p['label'],0,180),mb_substr($p['association_evidence'],0,1000),mb_substr($p['ownership_evidence'],0,1000),(int)$c['proposed_by'],$actor]);
   // Recipient approval must never clear an independent branch safety freeze.
