@@ -51,19 +51,19 @@ function ppDraftImage(array $draft,string $kind):?string{
     $bytes=$draft[$kind.'_webp']??null;return is_string($bytes)&&$bytes!==''?$bytes:null;
 }
 function ppPersonalAccountsReady(PDO $p):bool{
-    try{$p->query('SELECT id,partner_id,holder_name,mobile_number,status FROM ayoo_pp_personal_accounts LIMIT 0');return true;}catch(PDOException $e){return false;}
+    try{$p->query('SELECT id,partner_id,holder_name,mobile_number,qr_mime,qr_image,qr_fingerprint,qr_payload_encrypted,status FROM ayoo_pp_personal_accounts LIMIT 0');return true;}catch(PDOException $e){return false;}
 }
 function ppPersonalReviewReady(PDO $p):bool{
     try{$p->query('SELECT id,partner_id,account_source,account_id,identity_hash,decision,reviewed_by,review_note,created_at FROM ayoo_pp_personal_reviews LIMIT 0');return true;}catch(PDOException $e){return false;}
 }
 function ppPersonalIdentity(array $row):string{
-    return hash('sha256',json_encode([(string)$row['source'],(int)$row['account_id'],(string)$row['holder_name'],(string)$row['mobile_number']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+    return hash('sha256',json_encode([(string)$row['source'],(int)$row['account_id'],(string)$row['holder_name'],(string)$row['mobile_number'],(string)($row['qr_fingerprint']??'')],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
 }
 function ppPersonalAccounts(PDO $p,int $id):array{
     // The original registration and every additional account remain immutable.
-    $q=$p->prepare("SELECT 'registration' source,0 account_id,holder_name,mobile_number,status FROM ayoo_pp_payment_accounts WHERE partner_id=? AND account_type='personal' AND provider='gcash'");$q->execute([$id]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+    $q=$p->prepare("SELECT 'registration' source,0 account_id,holder_name,mobile_number,qr_mime,qr_image,qr_fingerprint,qr_payload_encrypted,status FROM ayoo_pp_payment_accounts WHERE partner_id=? AND account_type='personal' AND provider='gcash'");$q->execute([$id]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
     if(ppPersonalAccountsReady($p)){
-        $q=$p->prepare("SELECT 'additional' source,id account_id,holder_name,mobile_number,status FROM ayoo_pp_personal_accounts WHERE partner_id=? ORDER BY id");$q->execute([$id]);$rows=array_merge($rows,$q->fetchAll(PDO::FETCH_ASSOC));
+        $q=$p->prepare("SELECT 'additional' source,id account_id,holder_name,mobile_number,qr_mime,qr_image,qr_fingerprint,qr_payload_encrypted,status FROM ayoo_pp_personal_accounts WHERE partner_id=? ORDER BY id");$q->execute([$id]);$rows=array_merge($rows,$q->fetchAll(PDO::FETCH_ASSOC));
     }
     if($rows&&ppPersonalReviewReady($p)){
         $q=$p->prepare('SELECT r.* FROM ayoo_pp_personal_reviews r JOIN (SELECT MAX(id) latest FROM ayoo_pp_personal_reviews WHERE partner_id=? GROUP BY account_source,account_id) x ON x.latest=r.id');$q->execute([$id]);$reviews=[];
@@ -83,7 +83,8 @@ function ppAddReceivingAccount(PDO $p,int $id,array $post):void{
     // Force personal GCash and pending status; ignore any posted provider/status.
     [,,$name,$mobile]=ppPaymentInput(['payment_type'=>'personal','payment_provider'=>'gcash','payment_holder'=>$post['payment_holder']??null,'payment_mobile'=>$post['payment_mobile']??null]);
     foreach(ppPersonalAccounts($p,$id) as $existing)if($existing['mobile_number']===$mobile)throw new RuntimeException('This GCash number is already registered for your store.');
-    $p->prepare("INSERT INTO ayoo_pp_personal_accounts(partner_id,holder_name,mobile_number,status) VALUES(?,?,?,'pending')")->execute([$id,$name,$mobile]);
+    [$mime,$image,$fingerprint,$encrypted]=ppPaymentQr($p);
+    $p->prepare("INSERT INTO ayoo_pp_personal_accounts(partner_id,holder_name,mobile_number,qr_mime,qr_image,qr_fingerprint,qr_payload_encrypted,status) VALUES(?,?,?,?,?,?,?,'pending')")->execute([$id,$name,$mobile,$mime,$image,$fingerprint,$encrypted]);
 }
 
 /** Structured location is separate from existing address/coordinate fields for legacy compatibility. */
