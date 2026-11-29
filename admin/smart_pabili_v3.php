@@ -37,13 +37,28 @@ if(($_GET['view']??'')==='pricing'){
    };
    $probe=static function(string $label,callable $call)use(&$qrPreflight):void{
     try{$qrPreflight[$label]=['ok'=>true,'detail'=>$call()];}
-    catch(Throwable $ex){$code=(int)$ex->getCode();$qrPreflight[$label]=['ok'=>false,'detail'=>$code>=400&&$code<=599?'Provider HTTP '.$code.' — request not verified.':'Request failed or response contract unknown.'];}
+    catch(Throwable $ex){$code=(int)$ex->getCode();$qrPreflight[$label]=['ok'=>false,'detail'=>$code>=400&&$code<=599?'Provider HTTP '.$code.' — request not verified.':(in_array($ex->getMessage(),['Unknown wallet list shape.','Unknown transfer response shape.','payment provider returned an unreadable response.'],true)?$ex->getMessage():'Request failed or response contract unknown.')];}
    };
    $probe('LIVE wallet access',static function()use($cfg,$shape):string{
-    $r=ayooPaymongoApi('GET','/v2/wallets',null,$cfg);
-    $rows=$r['data']??null;if(!is_array($rows)||!array_is_list($rows))throw new RuntimeException('Unknown wallet list shape.');
-    $active=0;foreach($rows as $row){$attr=$row['attributes']??$row;if(is_array($attr)&&($attr['livemode']??null)===true&&($attr['status']??'')==='activated')$active++;}
-    return 'Wallets returned: '.count($rows).'; explicitly LIVE and activated: '.$active.'. Fields: '.$shape($r);
+    // Canonical trailing slash observed on LIVE API: no authenticated redirects.
+    $r=ayooPaymongoApi('GET','/v2/wallets/',null,$cfg);
+    $rows=$r['data']??null;
+    if(!is_array($rows))throw new RuntimeException('Unknown wallet list shape.');
+    if(!array_is_list($rows)){
+     if(!isset($rows['id'])||!is_string($rows['id'])||!str_starts_with($rows['id'],'wallet_'))throw new RuntimeException('Unknown wallet list shape.');
+     $rows=[$rows];
+    }
+    $active=0;$details=[];
+    foreach($rows as $row){
+     if(!is_array($row))continue;
+     $attr=is_array($row['attributes']??null)?$row['attributes']:$row;
+     if(($attr['livemode']??null)!==true||($attr['status']??'')!=='activated')continue;
+     $active++;
+     $balance=$attr['balance']['available']??$attr['available_balance']??null;
+     $pending=$attr['balance']['pending']??null;
+     $details[]='LIVE wallet '.$active.': available '.(is_int($balance)&&$balance>=0?'PHP '.number_format($balance/100,2):'not returned').'; pending '.(is_int($pending)&&$pending>=0?'PHP '.number_format($pending/100,2):'not returned');
+    }
+    return 'Wallets returned: '.count($rows).'; explicitly LIVE and activated: '.$active.'. '.implode(' | ',$details).'. Fields: '.$shape($r);
    });
    if($qr!=='')$probe('QR dry decode',static function()use($cfg,$qr,$shape):string{
     $r=ayooPaymongoApi('POST','/v3/qr/mpm/dry/decode',['nation'=>'ph','qr_string'=>$qr],$cfg);
