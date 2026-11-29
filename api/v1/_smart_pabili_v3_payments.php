@@ -330,10 +330,15 @@ function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
      &&($w['livemode']??null)===true&&($w['status']??null)==='activated'&&($w['is_default']??null)===true)$available=$w['balance']['available']??null;
  }
  if(!is_int($available)||$available<$amount+(int)$attempt['fee_cents'])throw new RuntimeException('company_transfer_wallet_balance_unverified');
- // PayMongo's v3 MPM execute returns the transfer ID. Persist it before polling;
- // if the response is lost, lookup by the stable reference and never repeat POST.
+ // Execute returns a QR resource. Persist its qr_ ID before polling; the
+ // authoritative qr.paid/qr.expired webhook and GET /v3/qr/{id} expose transfer_id.
  $sent=$http('POST','/v3/qr/mpm/execute',['qr_string'=>$qr,'amount'=>$amount,'reference_number'=>$reference],'ayoo-model2-qr-'.$reference);
- $transferId=(string)($sent['data']['transfer_id']??$sent['transfer_id']??'');
+ $qrResource=$sent['data']??$sent;$qrId=(string)($qrResource['id']??$sent['id']??'');
+ $transferId=(string)($qrResource['attributes']['metadata']['transfer_id']??$qrResource['metadata']['transfer_id']??$qrResource['transfer_id']??'');
+ if(preg_match('/^qr_[A-Za-z0-9_-]{6,120}$/D',$qrId)){
+  $pdo->prepare("UPDATE ayoo_sp_v3_attempts SET provider_qr_id=?,provider_status='pending',updated_at_utc=UTC_TIMESTAMP(6) WHERE id=? AND status='submitting'")->execute([$qrId,(int)$attempt['id']]);
+  $attempt['provider_qr_id']=$qrId;
+ }
  if(preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$transferId)){
   $pdo->prepare("UPDATE ayoo_sp_v3_attempts SET provider_id=?,provider_status='pending',updated_at_utc=UTC_TIMESTAMP(6) WHERE id=? AND status='submitting'")->execute([$transferId,(int)$attempt['id']]);
   $attempt['provider_id']=$transferId;
