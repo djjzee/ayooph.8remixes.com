@@ -72,6 +72,15 @@ foreach([['livemode'=>false],['amount'=>501],['fee'=>1001],['reference_number'=>
 $calls=[];$mock=static function($method,$path,$body,$key)use(&$calls,$resource){$calls[]=$method;if(str_contains($path,'reference_number='))return ['data'=>[$resource]];return ['data'=>$resource];};
 qrContractAssert(ayooSpV3CompanyTransferLookup([...$a,'provider_id'=>''],$c,$mock,$qr)['provider_id']==='tr_fixture123'&&$calls===['GET','GET'],'Lost acknowledgement recovery uses only GET and exact reference');
 qrContractReject(fn()=>ayooSpV3CompanyTransferLookup([...$a,'provider_id'=>''],$c,static fn()=>['data'=>[]],$qr),'Absent result must hold and never resend');
+$qrAttempt=[...$a,'provider_id'=>'','provider_qr_id'=>'qr_fixture123'];
+$qrPaid=['data'=>['id'=>'qr_fixture123','attributes'=>['status'=>'paid','metadata'=>['transfer_id'=>'tr_fixture123']]]];
+$qrPollCalls=[];$qrMock=static function($method,$path,$body,$key)use(&$qrPollCalls,$resource){$qrPollCalls[]=$path;return str_contains($path,'/v2/transfers/')?['data'=>$resource]:['data'=>['id'=>'qr_fixture123','attributes'=>['status'=>'paid','metadata'=>['transfer_id'=>'tr_fixture123']]]];};
+qrContractAssert(ayooSpV3CompanyQrNormalize($qrPaid,$qrAttempt,$c,$qrMock,$qr)['status']==='succeeded','Paid QR is not credited until its referenced wallet transfer is verified');
+$pending=['data'=>['id'=>'qr_fixture123','attributes'=>['status'=>'pending','metadata'=>[]]]];
+qrContractAssert(ayooSpV3CompanyQrNormalize($pending,$qrAttempt,$c,$qrMock,$qr)['status']==='pending','Pending QR stays reserved and is not marked paid');
+$expired=['data'=>['id'=>'qr_fixture123','attributes'=>['status'=>'expired','metadata'=>[]]]];
+qrContractAssert(ayooSpV3CompanyQrNormalize($expired,$qrAttempt,$c,$qrMock,$qr)['status']==='failed','Expired QR is a confirmed failed payment');
+
 $paymentFile=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php');
 qrContractAssert(str_contains($paymentFile,'$http(\'POST\',\'/v3/qr/mpm/execute\'')&&str_contains($paymentFile,'$sent[\'data\'][\'transfer_id\']')&&str_contains($paymentFile,'provider_id=?,provider_status='),'LIVE execute persists PayMongo transfer ID before polling');
 qrContractAssert(str_contains($paymentFile,'funding_source')&&str_contains($paymentFile,'system:sp_source_reserve'),'Rider wallet funding is reserved and settled in the ledger');
