@@ -150,7 +150,7 @@ function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string 
 function ayooSpCashPublicRow(array $r): array {
     return [
       'id'=>(int)$r['id'],'amount_cents'=>(int)$r['amount_cents'],
-      'status'=>(string)$r['status'],'source'=>ayooSpPersonalWalletSource($r),
+      'status'=>(string)$r['status'],'source'=>'rider_cash','funding_source'=>ayooSpPersonalWalletSource($r),
       'declared_at_utc'=>(string)$r['declared_at_utc'],
       'reviewed_at_utc'=>$r['reviewed_at_utc'],
       'reimbursed_at_utc'=>$r['reimbursed_at_utc'],
