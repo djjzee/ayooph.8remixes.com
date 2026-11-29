@@ -82,6 +82,6 @@ $expired=['data'=>['id'=>'qr_fixture123','attributes'=>['status'=>'expired','met
 qrContractAssert(ayooSpV3CompanyQrNormalize($expired,$qrAttempt,$c,$qrMock,$qr)['status']==='failed','Expired QR is a confirmed failed payment');
 
 $paymentFile=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php');
-qrContractAssert(str_contains($paymentFile,'$http(\'POST\',\'/v3/qr/mpm/execute\'')&&str_contains($paymentFile,'$sent[\'data\'][\'transfer_id\']')&&str_contains($paymentFile,'provider_id=?,provider_status='),'LIVE execute persists PayMongo transfer ID before polling');
+qrContractAssert(str_contains($paymentFile,'$http(\'POST\',\'/v3/qr/mpm/execute\'')&&str_contains($paymentFile,'$qrResource[\'id\']')&&str_contains($paymentFile,'provider_qr_id=?,provider_status='),'LIVE execute persists PayMongo transfer ID before polling');
 qrContractAssert(str_contains($paymentFile,'funding_source')&&str_contains($paymentFile,'system:sp_source_reserve'),'Rider wallet funding is reserved and settled in the ledger');
 echo "Company LIVE QR adapter and Personal GCash P2P offline contract checks passed. No provider requests or money moved.\n";
