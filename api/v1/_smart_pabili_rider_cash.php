@@ -72,6 +72,16 @@ function ayooSpPersonalWalletEnabled(PDO $pdo):bool {
     require_once __DIR__.'/_pricing.php';
     return ayooSpCashReady($pdo)&&ayooSettingFloat($pdo,'master_personal_ewallet_enabled',0)>=0.5;
 }
+/** External rider wallet declarations follow the existing personal cash route.
+ * This does not authorize an outgoing provider transfer or mark a payment verified. */
+function ayooSpPersonalWalletOrderEligible(array $o):bool {
+    if((int)($o['financial_livemode']??-1)!==1||($o['status']??'')!=='rider_assigned')return false;
+    if(ayooSpV3LiveCashCodOrder($o))return true;
+    return in_array((string)($o['payment_method']??''),['wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp'],true)
+        && ($o['payment_status']??'')==='paid'
+        && !empty($o['prepaid_verified_at_utc'])
+        && trim((string)($o['prepaid_provider_reference']??''))!=='';
+}
 /** Rider explicitly confirms cash has ALREADY been handed to the cashier. */
 function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string $requestKey,string $personalProvider='',string $paymentReference=''): array {
     if (!$pdo->inTransaction()) throw new LogicException('Cash declaration requires locked order transaction.');
@@ -79,7 +89,7 @@ function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string 
     if (!preg_match('/^[A-Za-z0-9_-]{16,100}$/D',$requestKey)) throw new RuntimeException('A persistent cash-payment request key is required.');
     $o=ayooSpV3Context($pdo,$order,$actor,$device,true,true);
     if($personalProvider!==''){
-        if(!ayooSpV3LiveCashCodOrder($o)||!ayooSpPersonalWalletEnabled($pdo))throw new RuntimeException('Personal e-wallet declarations are not enabled for this order.');
+        if(!ayooSpPersonalWalletOrderEligible($o)||!ayooSpPersonalWalletEnabled($pdo))throw new RuntimeException('Personal e-wallet declarations are not enabled for this order.');
         $requestKey=ayooSpPersonalWalletKey($personalProvider,$paymentReference);
     }elseif(str_starts_with(strtolower($requestKey),'personal_'))throw new RuntimeException('Reserved payment reference prefix.');
     if ($o['status']!=='rider_assigned') throw new RuntimeException('Cash store payment is only available before pickup.');
