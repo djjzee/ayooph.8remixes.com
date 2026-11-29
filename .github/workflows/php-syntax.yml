@@ -288,7 +288,7 @@ jobs:
             'api/v1/_smart_pabili_v3_orders.php':'70449e7a0c3c0a80ea2b9e200530515e5f8e7c60',
             'api/v1/_smart_pabili_v3_proofs.php':'0a77e358bbf773b57660e3852215f44b4c9d9a05',
             'api/v1/_smart_pabili_v3_payments.php':'3c52b1c7fae22e0192f70ed812d1c026d4de676a',
-            'admin/smart_pabili_v3.php':'dd7a627db05035ecd1061bcd80d1abf37eea891a',
+            'admin/smart_pabili_v3.php':'4271395395ec46aff2b411fde93a1e1c89689920',
             'api/v1/orders/purchase.php':'150b6bd805b7edc404e5c3a97e630b4fec9da6d6',
           }
           modern=pathlib.Path('deployment/deploy-pabili-cart-merchant-qr.sh').read_text()
