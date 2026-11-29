@@ -36,7 +36,7 @@ ppGuard(str_contains($list,'s.branch_key COLLATE utf8mb4_bin=l.branch_key COLLAT
 $settings=file_get_contents($root.'/pabili/partner/_settings.php');
 ppGuard(str_contains($portal,"ppPortalNav('tab=settings')"),'Partner Settings tab preserves scoped navigation');
 ppGuard(str_contains($settings,'password_verify'),'Payment account edits require current password');
-ppGuard(str_contains($settings,"VALUES(?,?,?,'pending')"),'Additional personal accounts are pending only');
+ppGuard(str_contains($settings,"qr_payload_encrypted,status) VALUES(?,?,?,?,?,?,?,'pending')"),'Additional personal accounts remain pending until review and store their encrypted QR');
 ppGuard(!str_contains($settings,'ON DUPLICATE KEY UPDATE account_type'),'Adding accounts cannot overwrite registration account');
 ppGuard(str_contains($portal,'Add Personal GCash Account'),'Partner can add multiple GCash accounts');
 ppGuard(str_contains($settings,'already registered for your store'),'Duplicate number rejection');
