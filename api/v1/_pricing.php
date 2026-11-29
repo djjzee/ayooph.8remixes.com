@@ -179,14 +179,24 @@ function ayooMasterVehicleFareAffordable(array $fare,array $delivery):bool {
     }
     return true;
 }
+/** Shared billable road distance for both customer and rider. */
+function ayooMasterBillableKm(float $distanceKm,array $profile):float {
+    if(!is_finite($distanceKm)||$distanceKm<0)throw new InvalidArgumentException('Invalid road distance.');
+    if(($profile['distance_mode']??'started')==='proportional'){
+        $included=(float)($profile['included_km']??0);
+        if(!is_finite($included)||$included<0||$included>10)throw new RuntimeException('Invalid included distance.');
+        return max(0.0,(round($distanceKm*1000)-round($included*1000))/1000);
+    }
+    return (float)ceil(max(0.0,$distanceKm)-0.0000001);
+}
 /** Snapshot both net fares at checkout; use the existing rate if a later
  * city/global configuration conflicts. No customer fee change or unfunded pay. */
-function ayooMasterVehicleFareQuote(array $profile,int $startedKm,float $allowance,float $fee,float $riderRate):?array {
+function ayooMasterVehicleFareQuote(array $profile,float $billableKm,float $allowance,float $fee,float $riderRate):?array {
     $fare=$profile['vehicle_fare']??null;
     if(!$fare||!ayooMasterVehicleFareAffordable($fare,$profile))return null;
     $out=[];
     foreach(['bicycle','motorcycle'] as $type){
-        $gross=round($fare[$type.'_base']+$startedKm*$fare[$type.'_per_km'],2);
+        $gross=round($fare[$type.'_base']+$billableKm*$fare[$type.'_per_km'],2);
         $net=round($gross-round($gross*$riderRate/100,2)+$allowance,2);
         if($net>round($fee-$profile['cost_reserve']-$profile['minimum_margin'],2)+0.00001)return null;
         $out[$type]=(int)round($net*100);
@@ -205,6 +215,9 @@ function ayooMasterDeliveryProfile(PDO $pdo, ?int $cityId=null): array
         if($cityId&&($all['master_city_'.$cityId.'_enabled']??'0')==='1'&&isset($all[$cityKey])&&is_numeric($all[$cityKey]))$profile[$key]=max(0.0,(float)$all[$cityKey]);
     }
     $prefix=$cityId&&($all['master_city_'.$cityId.'_enabled']??'0')==='1'?'master_city_'.$cityId.'_':'master_global_';
+    // Existing city overrides without these keys preserve their old billing.
+    $profile['distance_mode']=($all[$prefix.'distance_mode']??'started')==='proportional'?'proportional':'started';
+    $profile['included_km']=max(0.0,min(10.0,(float)($all[$prefix.'included_km']??1)));
     $profile['guard']=($all[$prefix.'guard']??'0')==='1';
     $profile['cost_reserve']=max(0.0,(float)($all[$prefix.'cost_reserve']??0));
     $profile['minimum_margin']=max(0.0,(float)($all[$prefix.'minimum_margin']??0));
@@ -235,11 +248,11 @@ function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = 
     $maxKm=max(1.0,min(50.0,ayooSettingFloat($pdo,'rider_pricing_max_delivery_km',50.0)));
     if($distanceKm>$maxKm+0.000001)throw new RuntimeException('The nearest store is beyond the '.rtrim(rtrim(number_format($maxKm,2,'.',''),'0'),'.').' km delivery limit.');
 
-    $startedKm=(int)ceil(max(0.0,$distanceKm)-0.0000001);
     $threshold=max(1.0,min($maxKm,ayooSettingFloat($pdo,'rider_pricing_long_distance_km',30.0)));
     $remoteStartedKm=(int)ceil(max(0.0,$distanceKm-$threshold)-0.0000001);
-    $profile=$profile??ayooMasterDeliveryProfile($pdo);
+    $profile=($profile??ayooMasterDeliveryProfile($pdo))+['distance_mode'=>'started','included_km'=>0.0];
     if(!empty($profile['guard'])&&!ayooMasterDeliverySpreadValid($profile))throw new RuntimeException('Delivery pricing is temporarily unavailable: contact AYOO Support.');
+    $billableKm=ayooMasterBillableKm($distanceKm,$profile);
     $perKm=$profile['per_km'];
     $returnPerKm=max(0.0,ayooSettingFloat($pdo,'rider_pricing_return_allowance_per_km',8.0));
 
@@ -256,22 +269,23 @@ function ayooRiderDistancePricing(PDO $pdo, float $distanceKm, ?string $atUtc = 
     else{$timeKey='rider_pricing_time_2100_2400';$timeLabel='9 PM–12 AM';$fallback=0.0;}
     $timeAdjustment=max(0.0,ayooSettingFloat($pdo,$timeKey,$fallback));
     $returnAllowance=round($remoteStartedKm*$returnPerKm,2);
-    $deliveryFee=round($profile['customer_base']+($startedKm*$perKm)+$timeAdjustment+$returnAllowance,2);
-    $grossRider=round($profile['rider_base']+($startedKm*$perKm),2);
+    $deliveryFee=round($profile['customer_base']+($billableKm*$perKm)+$timeAdjustment+$returnAllowance,2);
+    $grossRider=round($profile['rider_base']+($billableKm*$perKm),2);
     $riderRate=(float)($profile['rider_commission_pct']??0.0);
     $riderDeduction=round($grossRider*$riderRate/100,2);
     // Time and remote allowances are protected; tips are added at checkout.
     $riderEarning=round($grossRider-$riderDeduction+$timeAdjustment+$returnAllowance,2);
     return [
-        'distance_km'=>round($distanceKm,3),'billed_started_km'=>$startedKm,
+        'distance_km'=>round($distanceKm,3),'billed_started_km'=>(int)ceil($billableKm-0.0000001),
+        'billable_distance_km'=>$billableKm,'included_distance_km'=>$profile['distance_mode']==='proportional'?$profile['included_km']:0.0,'distance_billing_mode'=>$profile['distance_mode'],
         'delivery_fee'=>$deliveryFee,'rider_earning'=>$riderEarning,
         'rider_share_pct'=>$deliveryFee>0?round($riderEarning/$deliveryFee*100,4):0.0,
         'rider_commission_rate'=>$riderRate,'rider_commission'=>round($deliveryFee-$riderEarning,2),'rider_gross_fare'=>$grossRider,'rider_commission_deduction'=>$riderDeduction,
-        'vehicle_earnings_cents'=>ayooMasterVehicleFareQuote($profile,$startedKm,$timeAdjustment+$returnAllowance,$deliveryFee,$riderRate),
+        'vehicle_earnings_cents'=>ayooMasterVehicleFareQuote($profile,$billableKm,$timeAdjustment+$returnAllowance,$deliveryFee,$riderRate),
         'master_incentive'=>$profile['incentive']??null,'master_reserve_cents'=>(int)round(($profile['cost_reserve']+$profile['minimum_margin'])*100),
         'long_distance'=>$distanceKm>$threshold,'long_distance_threshold_km'=>$threshold,
         'remote_return_allowance'=>$returnAllowance,'time_band'=>$timeLabel,
-        'time_adjustment'=>$timeAdjustment,'pricing_model'=>'ayoo_rider_guide_2026_v1',
+        'time_adjustment'=>$timeAdjustment,'pricing_model'=>$profile['distance_mode']==='proportional'?'ayoo_rider_guide_2026_v2':'ayoo_rider_guide_2026_v1',
     ];
 }
 

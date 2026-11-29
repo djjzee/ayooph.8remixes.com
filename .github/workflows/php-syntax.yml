@@ -140,6 +140,8 @@ jobs:
         run: php tests/sandbox_purchase_fund_test.php
       - name: Test Service fee reconciliation and net COD remittance
         run: php tests/order_pricing_net_cod_test.php
+      - name: Test included-distance pricing and vehicle fare affordability
+        run: php tests/master_delivery_pricing_test.php
       - name: Test Model 2 receipt adjustment and prepaid proof safety
         run: php tests/smart_pabili_receipt_adjustments_test.php
       - name: Test TEST-only Customer Credit policy, consent and top-up ledger
