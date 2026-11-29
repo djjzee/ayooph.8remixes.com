@@ -294,23 +294,29 @@ function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
  if($q->fetchColumn()!=='submitting'||(int)$attempt['livemode']!==1||!empty($attempt['simulated'])||!empty($attempt['sandbox']))throw new RuntimeException('company_transfer_not_durably_claimed');
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_recipients WHERE id=?');$q->execute([(int)$attempt['recipient_id']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:[];
  $decoded=ayooSpV3Qr($qr);$amount=(int)$attempt['amount_cents'];$reference=(string)$attempt['reference_number'];
- if(!ayooSpV3CompanyRecipientMatches($recipient,$c)||!$decoded['merchant_p2m_candidate']
-    ||!hash_equals($c['recipient_fingerprint'],$decoded['fingerprint'])
-    ||!ayooSpV3CompanyAmountAllowed($amount,(int)$attempt['fee_cents'],ayooSpV3CompanyConfiguredCap())||($decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)
+ $personal=(bool)($decoded['personal_p2p_candidate']??false);$merchant=(bool)$decoded['merchant_p2m_candidate'];
+ $kindMatches=($recipient['kind']??'')==='personal_gcash'?$personal:($merchant&&in_array((string)($recipient['kind']??''),['merchant_qr','business_gcash'],true));
+ if(!ayooSpV3CompanyRecipientMatches($recipient,$c)||!$kindMatches
+    ||!hash_equals((string)$recipient['fingerprint'],$decoded['fingerprint'])
+    ||!ayooSpV3CompanyAmountAllowed($amount,(int)$attempt['fee_cents'],ayooSpV3CompanyConfiguredCap())
+    ||($decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)
     ||!preg_match('/^AYM2[A-F0-9]{20}$/D',$reference))throw new RuntimeException('company_transfer_recipient_or_pilot_amount_invalid');
- $http=ayooSpV3CompanyHttp();
- $wallets=$http('GET','/v2/wallets/?fields=balance',null,null);$rows=$wallets['data']??null;$available=null;
+ $http=ayooSpV3CompanyHttp();$wallets=$http('GET','/v2/wallets/?fields=balance',null,null);$rows=$wallets['data']??null;$available=null;
  if(is_array($rows)&&array_is_list($rows))foreach($rows as $row){
   $w=$row['attributes']??$row;
   if(($row['id']??$w['id']??null)===$c['wallet_id']&&($w['merchant_id']??null)===$c['merchant_id']
-     &&($w['livemode']??null)===true&&($w['status']??null)==='activated'&&($w['is_default']??null)===true)
-    $available=$w['balance']['available']??null;
+     &&($w['livemode']??null)===true&&($w['status']??null)==='activated'&&($w['is_default']??null)===true)$available=$w['balance']['available']??null;
  }
  if(!is_int($available)||$available<$amount+(int)$attempt['fee_cents'])throw new RuntimeException('company_transfer_wallet_balance_unverified');
- // A committed attempt and a stable idempotency key precede the only POST.
- // The acknowledgement is NOT proof of success; reconcile by exact reference.
- $http('POST','/v3/qr/mpm/execute',['qr_string'=>$qr,'amount'=>$amount,'reference_number'=>$reference],'ayoo-model2-qr-'.$reference);
- return ayooSpV3CompanyTransferLookup($attempt,$c,$http);
+ // PayMongo's v3 MPM execute returns the transfer ID. Persist it before polling;
+ // if the response is lost, lookup by the stable reference and never repeat POST.
+ $sent=$http('POST','/v3/qr/mpm/execute',['qr_string'=>$qr,'amount'=>$amount,'reference_number'=>$reference],'ayoo-model2-qr-'.$reference);
+ $transferId=(string)($sent['data']['transfer_id']??$sent['transfer_id']??'');
+ if(preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$transferId)){
+  $pdo->prepare("UPDATE ayoo_sp_v3_attempts SET provider_id=?,provider_status='pending',updated_at_utc=UTC_TIMESTAMP(6) WHERE id=? AND status='submitting'")->execute([$transferId,(int)$attempt['id']]);
+  $attempt['provider_id']=$transferId;
+ }
+ return ayooSpV3CompanyTransferLookup($attempt,$c,$http,$qr);
 }
 function ayooSpV3ProviderPoll(PDO $pdo,array $attempt):array {
  if(!empty($attempt['sandbox']))return ayooSpSandboxPoll($pdo,$attempt);
@@ -319,8 +325,10 @@ function ayooSpV3ProviderPoll(PDO $pdo,array $attempt):array {
   return [...$r,'outgoing'=>true,'simulated'=>true,'livemode'=>0,'recipient_id'=>(int)$attempt['recipient_id']];
  }
  if(ayooFinancialLivemode()!==1||(int)$attempt['livemode']!==1||!empty($attempt['simulated'])||!empty($attempt['sandbox']))throw new RuntimeException('company_transfer_poll_mode_invalid');
- // Reconciliation is read-only and remains possible even when new sends are paused.
- return ayooSpV3CompanyTransferLookup($attempt,ayooSpV3CompanyContract($pdo),ayooSpV3CompanyHttp());
+ $q=$pdo->prepare('SELECT qr_encrypted FROM ayoo_sp_v3_authorizations WHERE id=?');$q->execute([(string)$attempt['authorization_id']]);$encrypted=$q->fetchColumn();
+ if(!is_string($encrypted)||$encrypted==='')throw new RuntimeException('company_transfer_qr_recovery_missing');
+ $qr=ayooSpV3Decrypt($pdo,$encrypted);
+ return ayooSpV3CompanyTransferLookup($attempt,ayooSpV3CompanyContract($pdo),ayooSpV3CompanyHttp(),$qr);
 }
 function ayooSpV3Result(PDO $pdo,int $attemptId,array $result):void {
  if(!$pdo->inTransaction())throw new LogicException('Locked result transaction required.');$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_attempts WHERE id=? FOR UPDATE');$q->execute([$attemptId]);$a=$q->fetch(PDO::FETCH_ASSOC);if(!$a)throw new RuntimeException('Attempt not found.');
