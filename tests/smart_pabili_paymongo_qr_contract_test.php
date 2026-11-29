@@ -44,7 +44,7 @@ qrContractReject(fn()=>ayooSpV3QrPrepareExecute([...$attempt,'reference_number'=
 qrContractReject(fn()=>ayooSpV3QrPrepareExecute($attempt,substr($qr,0,-1).(substr($qr,-1)==='0'?'1':'0'),$decoded['fingerprint']),'Corrupt QR CRC');
 qrContractAssert(!ayooSpV3QrCreateAckIsPaymentProof(['data'=>['status'=>'succeeded']]),'Provider create acknowledgement never settles order');
 $paymentFile=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php');
-qrContractAssert(str_contains($paymentFile,'outgoing_provider_adapter_unverified'),'Existing live send remains disabled');
+qrContractAssert(str_contains($paymentFile,'outgoing_provider_adapter_unverified')&&str_contains($paymentFile,'ayooSpV3CompanyTransferLookup'),'Unapproved live send remains blocked; approved pilot reconciles by reference');
 $proofs=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_proofs.php');
 $start=strpos($proofs,'if($fundedCodRemitted){');
 $end=strpos($proofs,'// QR-paid or prepaid orders retain',$start);
@@ -55,3 +55,15 @@ qrContractAssert(str_contains($branch,"'rider_earning_cash_retained_cents'"),'Jo
 qrContractAssert(str_contains($branch,"'net_ayoo_remittance_cents'"),'Net remittance determines COD liability');
 qrContractAssert(!str_contains($branch,'ayooWalletCreditRiderSettlement('),'COD branch may never double-credit rider wallet');
 echo "PayMongo QR execution offline contract and COD cash-retained earning checks passed. No funds moved.\n";
+
+require_once dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php';
+$c=['merchant_id'=>'org_fixture123','recipient_id'=>33,'source_account_sha256'=>hash('sha256','1111111111'),'recipient_account_sha256'=>hash('sha256','2222222222'),'recipient_bic'=>'TESTPHM2XXX'];
+$a=[...$attempt,'fee_cents'=>1000];
+$resource=['id'=>'tr_fixture123','livemode'=>true,'currency'=>'PHP','merchant_id'=>'org_fixture123','reference_number'=>$a['reference_number'],'amount'=>500,'fee'=>1000,'status'=>'succeeded','source_account'=>['number'=>'1111111111','bic'=>'PAEYPHM2XXX'],'destination_account'=>['number'=>'2222222222','bic'=>'TESTPHM2XXX']];
+qrContractAssert(ayooSpV3CompanyTransferNormalize(['data'=>$resource],$a,$c)['status']==='succeeded','Verified exact transfer response accepted');
+foreach([['livemode'=>false],['amount'=>501],['fee'=>1001],['reference_number'=>'wrong'],['status'=>'paid'],['destination_account'=>['number'=>'9999999999','bic'=>'TESTPHM2XXX']]] as $bad)
+ qrContractReject(fn()=>ayooSpV3CompanyTransferNormalize(['data'=>array_replace($resource,$bad)],$a,$c),'Mismatched live result rejected');
+$calls=[];$mock=static function($method,$path,$body,$key)use(&$calls,$resource){$calls[]=$method;if(str_contains($path,'reference_number='))return ['data'=>[$resource]];return ['data'=>$resource];};
+qrContractAssert(ayooSpV3CompanyTransferLookup($a,$c,$mock)['provider_id']==='tr_fixture123'&&$calls===['GET','GET'],'Lost acknowledgement recovery uses only GET and exact reference');
+qrContractReject(fn()=>ayooSpV3CompanyTransferLookup($a,$c,static fn()=>['data'=>[]]),'Absent result must hold and never resend');
+echo "Company LIVE QR adapter offline contract checks passed. No provider requests or money moved.\n";
