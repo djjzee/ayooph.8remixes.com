@@ -10,6 +10,9 @@ require_once __DIR__.'/_smart_pabili_v3_proofs.php';
 require_once __DIR__.'/_smart_pabili_v3_orders.php';
 require_once __DIR__.'/_smart_pabili_rider_cash.php';
 function ayooSpV3Ready(PDO $pdo):bool {try{return (bool)$pdo->query('SELECT 1 FROM ayoo_sp_schema_versions WHERE schema_version=3')->fetchColumn();}catch(Throwable $e){return false;}}
+function ayooSpV3FundingSourcesReady(PDO $pdo):bool {
+ try{$pdo->query('SELECT funding_source FROM ayoo_sp_v3_authorizations LIMIT 0');$pdo->query('SELECT funding_source,provider_qr_id FROM ayoo_sp_v3_attempts LIMIT 0');$pdo->query('SELECT funding_source FROM ayoo_sp_v3_reservations LIMIT 0');return true;}catch(Throwable $e){return false;}
+}
 function ayooSpV3Settings(PDO $pdo,bool $lock=false):array {
  if(!ayooSpV3Ready($pdo))return [];
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_settings WHERE livemode=?'.($lock?' FOR UPDATE':''));$q->execute([ayooFinancialLivemode()]);return $q->fetch(PDO::FETCH_ASSOC)?:[];
@@ -19,6 +22,7 @@ function ayooSpV3Order(PDO $pdo,int $id):bool {
  if(!ayooSpV3Ready($pdo))return false;$q=$pdo->prepare('SELECT execution_mode FROM ayoo_sp_orders WHERE order_id=?');$q->execute([$id]);return $q->fetchColumn()==='secure_v3';
 }
 function ayooSpV3LiveGate(PDO $pdo):void {
+ if(!ayooSpV3FundingSourcesReady($pdo))throw new RuntimeException('funding_source_migration_required: Apply the rider wallet and PayMongo QR ID migration before LIVE payments.');
  $s=ayooSpV3Settings($pdo);$c=json_decode($s['provider_contract_json']??'null',true)?:[];
  if(ayooEnv('AYOO_MODEL2_OUTBOUND_KILL_SWITCH','1')!=='0'||ayooEnv('AYOO_MODEL2_OWNER_LIVE_AUTHORIZED','0')!=='1'||ayooFinancialLivemode()!==1||empty($s['qr_live_enabled']))throw new RuntimeException('outbound_disabled: Live outgoing QR payments require separate owner authorization and emergency-switch release.');
  foreach(['wallet_id','entitlement_evidence','recipient_validation_evidence','status_contract_evidence','fee_contract_evidence','sandbox_decision_evidence'] as $key)if(trim((string)($c[$key]??''))==='')throw new RuntimeException('provider_capability_unverified: Verify the funded wallet, execute entitlement, recipient identity, fees and outgoing status contract first.');
@@ -27,6 +31,7 @@ function ayooSpV3LiveGate(PDO $pdo):void {
  ayooSpV3CompanyContract($pdo);
 }
 function ayooSpV3CanCheckout(PDO $pdo):bool {
+ if(!ayooSpV3FundingSourcesReady($pdo))return false;
  $s=ayooSpV3Settings($pdo);if(empty($s['model2_enabled']))return false;
  if(ayooSpV3Simulator($pdo)||ayooSpSandboxEnabled($pdo))return true;
  try{ayooSpV3LiveGate($pdo);return true;}catch(RuntimeException $e){return false;}
