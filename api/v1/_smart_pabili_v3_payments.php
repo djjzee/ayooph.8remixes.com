@@ -352,7 +352,7 @@ function ayooSpV3Result(PDO $pdo,int $attemptId,array $result):void {
  }elseif($status==='failed'){
   ayooSpV3ReleaseRiderSource($pdo,$a);
   $pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='PAYMENT_FAILED' WHERE order_id=?")->execute([(int)$a['order_id']]);
-  $pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='released',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")->execute([(int)$a['order_id']]);
+  $pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='held',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")->execute([(int)$a['order_id']]);
  }
 }
 function ayooSpV3Work(PDO $pdo,int $attemptId):void {
