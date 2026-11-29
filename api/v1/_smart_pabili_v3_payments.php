@@ -233,18 +233,20 @@ function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $
  $a=$r['attributes']??$r;if(!is_array($a))throw new RuntimeException('company_transfer_shape_unknown');
  $id=(string)($r['id']??$a['transfer_id']??$a['id']??'');
  $src=$a['source_account']??$a['sender']??null;$dst=$a['destination_account']??$a['receiver']??null;
- $decoded=$qr!==null?ayooSpV3Qr($qr):null;$expectedBic=$decoded['institution_bic']??null;
+ $decoded=$qr!==null?ayooSpV3Qr($qr):null;$expectedBic=$decoded['institution_bic']??null;$expectedAccount=$decoded['institution_account_number']??null;
  $srcBic=is_array($src)?(string)($src['bic']??$src['bank_code']??''):'';
  $srcNumber=is_array($src)?(string)($src['number']??$src['bank_account_number']??''):'';
  $dstBic=is_array($dst)?(string)($dst['bic']??$dst['bank_code']??''):'';
+ $dstNumber=is_array($dst)?(string)($dst['number']??$dst['bank_account_number']??''):'';
  if(!is_array($src)||!is_array($dst)
     ||!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$id)
     ||($a['livemode']??null)!==true||($a['currency']??null)!=='PHP'
-    ||($a['merchant_id']??null)!==$c['merchant_id']
+    ||($a['merchant_id']??null)!==$c['merchant_id']||($a['wallet_id']??null)!==$c['wallet_id']
     ||($a['reference_number']??null)!==$attempt['reference_number']
     ||!is_int($a['amount']??null)||$a['amount']!==(int)$attempt['amount_cents']
     ||$srcBic!=='PAEYPHM2XXX'||$srcNumber===''||!hash_equals($c['source_account_sha256'],hash('sha256',$srcNumber))
-    ||($expectedBic!==null&&$dstBic!==$expectedBic))
+    ||($expectedBic!==null&&$dstBic!==$expectedBic)
+    ||($expectedAccount!==null&&($dstNumber===''||$dstNumber!==$expectedAccount)))
   throw new RuntimeException('company_transfer_binding_mismatch: do not retry or mark paid.');
  $fee=$a['fee']??null;
  if(!is_int($fee)||$fee<0||$fee>(int)$attempt['fee_cents']
