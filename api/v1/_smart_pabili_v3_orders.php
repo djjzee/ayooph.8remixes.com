@@ -169,7 +169,7 @@ function ayooSpV3Payload(PDO $pdo,int $id,string $audience):array {
   $verifiedPrepaid=!empty($paymentOrder['prepaid_verified_at_utc'])&&($paymentOrder['payment_status']==='paid'||ayooSpV3VerifiedPrepaidWithAdjustment($paymentOrder));
   $liveOrderEligible=$livePilot||$verifiedPrepaid;$providerReady=false;$companyAvailable=0;
   try{$providerReady=ayooSpV3CanCheckout($pdo)&&$liveOrderEligible;$fund=ayooSpV3Fund($pdo);$companyAvailable=max(0,(int)($fund['available_cents']??0));}catch(Throwable $e){$providerReady=false;}
-  $walletSources=ayooSpV3WalletSourceBalances($pdo,(int)$paymentOrder['rider_id']);
+  try{$walletSources=ayooSpV3WalletSourceBalances($pdo,(int)$paymentOrder['rider_id']);}catch(Throwable $e){$walletSources=['ayoo_pay_cents'=>0,'rider_earnings_cents'=>0];}
   $personalEnabled=!empty(ayooSpV3Settings($pdo)['personal_enabled']);
   $s['funding_balances']=['company_funds_cents'=>$companyAvailable,'ayoo_pay_cents'=>(int)$walletSources['ayoo_pay_cents'],'rider_earnings_cents'=>(int)$walletSources['rider_earnings_cents']];
   $s['store_payment_sources']=['personal_cash'=>$s['cash_advance_enabled'],'personal_ewallet'=>ayooSpPersonalWalletOrderEligible($paymentOrder)&&ayooSpPersonalWalletEnabled($pdo),'ayoo_pay'=>$providerReady&&(int)$walletSources['ayoo_pay_cents']>0,'rider_earnings'=>$providerReady&&(int)$walletSources['rider_earnings_cents']>0,'company_qr_route'=>!$cashCod||$livePilot,'company_qr_live'=>$providerReady&&$companyAvailable>0,'personal_gcash_qr'=>$personalEnabled,'rider_funded_cod'=>$cashCod];
