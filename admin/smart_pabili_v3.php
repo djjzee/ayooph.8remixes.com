@@ -9,6 +9,51 @@ if(($_GET['view']??'')==='pricing'){
  require_once dirname(__DIR__).'/api/v1/_service_area.php';
  if(!adminHasPermission('settings.manage',$admin)||!in_array((string)($admin['admin_level']??''),['master','ceo'],true)){http_response_code(403);exit('Master/CEO settings permission required.');}
  $masterLegacyTab=(string)($_GET['tab']??'');
+ // Read-only API capability probe. Never invokes the execute endpoint or changes financial state.
+ $qrPreflight=null;
+ if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['pricing_action']??'')==='qr_preflight'){
+  verifyCsrf();$qrPreflight=[];
+  $qr=trim((string)($_POST['probe_qr']??''));$transfer=trim((string)($_POST['probe_transfer']??''));
+  try{
+   if(ayooFinancialLivemode()!==1)throw new RuntimeException('Select LIVE financial mode for this read-only check.');
+   if($qr!==''&&(strlen($qr)<20||strlen($qr)>4096||preg_match('/[\x00-\x1f\x7f]/',$qr)))throw new RuntimeException('Enter the complete decoded QR text, not an image URL.');
+   if($transfer!==''&&!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$transfer))throw new RuntimeException('Enter an existing PayMongo transfer ID beginning with tr_.');
+   require_once dirname(__DIR__).'/api/v1/browser/payments/_paymongo.php';
+   $cfg=ayooPaymongoSettings(true);ayooPaymongoAssertConfigured($cfg);
+   $shape=static function(array $r):string {
+    $resource=$r['data']??$r;
+    if(is_array($resource)&&array_is_list($resource))$resource=$resource[0]??[];
+    if(!is_array($resource))return 'Unexpected response structure';
+    $fields=$resource['attributes']??$resource;
+    if(!is_array($fields))return 'Unexpected attributes structure';
+    $keys=array_filter(array_keys($fields),static fn($k)=>is_string($k)&&preg_match('/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/D',$k));
+    return implode(', ',array_slice(array_values($keys),0,45));
+   };
+   $probe=static function(string $label,callable $call)use(&$qrPreflight):void{
+    try{$qrPreflight[$label]=['ok'=>true,'detail'=>$call()];}
+    catch(Throwable $ex){$code=(int)$ex->getCode();$qrPreflight[$label]=['ok'=>false,'detail'=>$code>=400&&$code<=599?'Provider HTTP '.$code.' — request not verified.':'Request failed or response contract unknown.'];}
+   };
+   $probe('LIVE wallet access',static function()use($cfg,$shape):string{
+    $r=ayooPaymongoApi('GET','/v2/wallets',null,$cfg);
+    $rows=$r['data']??null;if(!is_array($rows)||!array_is_list($rows))throw new RuntimeException('Unknown wallet list shape.');
+    $active=0;foreach($rows as $row){$attr=$row['attributes']??$row;if(is_array($attr)&&($attr['livemode']??null)===true&&($attr['status']??'')==='activated')$active++;}
+    return 'Wallets returned: '.count($rows).'; explicitly LIVE and activated: '.$active.'. Fields: '.$shape($r);
+   });
+   if($qr!=='')$probe('QR dry decode',static function()use($cfg,$qr,$shape):string{
+    $r=ayooPaymongoApi('POST','/v3/qr/mpm/dry/decode',['nation'=>'ph','qr_string'=>$qr],$cfg);
+    return 'Decoded response received; no transfer requested. Fields: '.$shape($r);
+   });
+   if($transfer!=='')$probe('Existing transfer lookup',static function()use($cfg,$transfer,$shape):string{
+    $r=ayooPaymongoApi('GET','/v2/transfers/'.rawurlencode($transfer),null,$cfg);
+    $resource=$r['data']??$r;$attr=$resource['attributes']??[];
+    if(($resource['id']??'')!==$transfer||!is_array($attr))throw new RuntimeException('Unknown transfer response shape.');
+    $status=$attr['status']??null;$status=is_string($status)&&preg_match('/^[a-z_]{1,32}$/D',$status)?$status:'unknown';
+    $fee=is_int($attr['fee']??null)&&$attr['fee']>=0?'PHP '.number_format($attr['fee']/100,2):'not confirmed';
+    return 'Status: '.$status.'; fee: '.$fee.'; explicit LIVE: '.(($attr['livemode']??null)===true?'yes':'not confirmed').'. Fields: '.$shape($r);
+   });
+  }catch(Throwable $ex){$qrPreflight['Setup']=['ok'=>false,'detail'=>$ex instanceof RuntimeException&&get_class($ex)===RuntimeException&&in_array($ex->getMessage(),['Select LIVE financial mode for this read-only check.','Enter the complete decoded QR text, not an image URL.','Enter an existing PayMongo transfer ID beginning with tr_.'],true)?$ex->getMessage():'LIVE provider configuration could not be verified.'];}
+ }
+
  if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['pricing_action']??'')==='store_payment_sources'){
   verifyCsrf();
   try{
@@ -161,7 +206,7 @@ if(($_GET['view']??'')==='pricing'){
   }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$error=$ex instanceof PDOException?'Commission save failed; no rates changed.':$ex->getMessage();}
  }
  $fields=['customer_base'=>['Customer delivery base fee',0,200,1],'rider_base'=>['Rider base earnings',0,200,1],'per_km'=>['Additional fee per road km (customer and rider)',0,50,1],'included_km'=>['Included delivery distance (km)',0,10,0.1],'cost_reserve'=>['Estimated costs reserve per order',0,50,1],'minimum_margin'=>['Minimum delivery margin after reserve',0,30,1]];
- if($masterLegacyTab===''&&($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&!in_array(($_POST['pricing_action']??''),['commission','vehicle','fare','incentive','store_payment_sources'],true)){
+ if($masterLegacyTab===''&&($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&!in_array(($_POST['pricing_action']??''),['commission','vehicle','fare','incentive','store_payment_sources','qr_preflight'],true)){
   verifyCsrf();
   try{
    if(!$engine)throw new RuntimeException('Official road-distance pricing is disabled. Enable it through existing settings first.');
@@ -218,7 +263,7 @@ if(($_GET['view']??'')==='pricing'){
  <?php
  $mpPricingLinks=['pricing-form'=>'Delivery Pricing','commission-form'=>'Commissions','vehicle-form'=>'Vehicle Coverage','fare-form'=>'Vehicle Earnings','incentive-form'=>'Rider Incentives','operations'=>'Profit & Operations','store-payment-form'=>'Rider Store Payments'];
  $mpLegacyGroups=['SYSTEM & OPERATIONS'=>['business-system'=>'General & Support','smart-dispatch'=>'Smart Dispatch','cod'=>'COD Policy','vendor'=>'Vendor Payouts','rider'=>'Rider Payouts','security'=>'Security','smart_pabili'=>'Pabili Approval'], 'ADVANCED / FALLBACK'=>['business-rider-pricing'=>'Advanced Road Rates','commissions'=>'Versioned Commissions','delivery'=>'Versioned Delivery Rules','business-delivery'=>'Legacy Delivery','business-pabili'=>'Pabili Pricing','business-pharmacy'=>'Pharmacy Pricing','business-commission'=>'Fallback Commission','business-payout'=>'Fallback Payouts']];
- $mpPanel=!empty($storeSourceError)?'store-payment-form':'pricing-form';foreach(['commission_saved'=>'commission-form','vehicle_saved'=>'vehicle-form','fare_saved'=>'fare-form','incentive_saved'=>'incentive-form'] as $flag=>$target)if(isset($_GET[$flag]))$mpPanel=$target;
+ $mpPanel=(!empty($storeSourceError)||$qrPreflight!==null)?'store-payment-form':'pricing-form';foreach(['commission_saved'=>'commission-form','vehicle_saved'=>'vehicle-form','fare_saved'=>'fare-form','incentive_saved'=>'incentive-form'] as $flag=>$target)if(isset($_GET[$flag]))$mpPanel=$target;
  if($error) $mpPanel=['commission'=>'commission-form','vehicle'=>'vehicle-form','fare'=>'fare-form','incentive'=>'incentive-form'][(string)($_POST['pricing_action']??'')]??'pricing-form';
  $mpBase='smart_pabili_v3.php?view=pricing&city='.$cityId;
  ?>
@@ -295,7 +340,15 @@ if(($_GET['view']??'')==='pricing'){
  <?php if(ayooFinancialLivemode()===1&&ayooSpV3Ready($pdo)):try{ayooSpV3LiveGate($pdo);$gateReason='Configuration checks passed; outgoing adapter still pending.';}catch(RuntimeException $ex){$gateReason=explode(':',$ex->getMessage(),2)[0];}catch(Throwable $ex){$gateReason='Readiness check unavailable.';}?><p>Current configuration gate: <?=e($gateReason)?></p><?php endif;?>
  <p>Required: verified funded provider wallet, merchant identity validation, outgoing execution and status contract, fees and reconciliation, owner authorization, and source-specific wallet reservations. No toggle on this page releases the outgoing kill switch.</p>
  <p><a href="smart_pabili_v3.php?view=advanced">Open secure payment / device approvals</a></p></details>
- <button type="submit">Save payment policy</button></form></section></details>
+ <button type="submit">Save payment policy</button></form>
+ <div class="field"><h3>Check PayMongo LIVE API access (no money sent)</h3>
+ <p>Uses the existing server-side LIVE key. Only wallet listing, QR dry decode and retrieval of an existing transfer are permitted. A successful check does not authorize outgoing execution.</p>
+ <form method="post" autocomplete="off"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="pricing_action" value="qr_preflight">
+ <label for="probe_qr">Optional: decoded merchant QR text</label><textarea id="probe_qr" name="probe_qr" maxlength="4096" rows="3" class="input" placeholder="Paste QR text (not a secret key)" autocomplete="off"></textarea>
+ <label for="probe_transfer">Optional: existing outgoing transfer ID</label><input id="probe_transfer" name="probe_transfer" maxlength="123" placeholder="tr_..." autocomplete="off">
+ <button type="submit">Check LIVE API Access</button></form>
+ <?php if($qrPreflight!==null):foreach($qrPreflight as $label=>$check):?><p class="<?=$check['ok']?'ok':'alert'?>"><strong><?=e($label)?> — <?=$check['ok']?'Response received':'Not verified'?></strong><br><?=e($check['detail'])?></p><?php endforeach;endif;?>
+ </div></section></details>
  <details class="mp-accordion" id="panel-operations" data-master-section="operations"><summary><span>Profit &amp; operations<small>Order activity and recorded settlement share.</small></span></summary><section id="operations"><h2>Operations &amp; settled revenue</h2>
  <?php
  $ops=null;$settled=null;
