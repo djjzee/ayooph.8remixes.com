@@ -331,18 +331,29 @@ function ayooSpV3ProviderPoll(PDO $pdo,array $attempt):array {
  return ayooSpV3CompanyTransferLookup($attempt,ayooSpV3CompanyContract($pdo),ayooSpV3CompanyHttp(),$qr);
 }
 function ayooSpV3Result(PDO $pdo,int $attemptId,array $result):void {
- if(!$pdo->inTransaction())throw new LogicException('Locked result transaction required.');$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_attempts WHERE id=? FOR UPDATE');$q->execute([$attemptId]);$a=$q->fetch(PDO::FETCH_ASSOC);if(!$a)throw new RuntimeException('Attempt not found.');
+ if(!$pdo->inTransaction())throw new LogicException('Locked result transaction required.');
+ $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_attempts WHERE id=? FOR UPDATE');$q->execute([$attemptId]);$a=$q->fetch(PDO::FETCH_ASSOC);if(!$a)throw new RuntimeException('Attempt not found.');
  if((bool)($result['sandbox']??false)!==(bool)($a['sandbox']??false))throw new RuntimeException('Sandbox/ordinary outgoing result mismatch.');
  if(empty($result['outgoing'])||$result['reference_number']!==$a['reference_number']||(int)$result['amount_cents']!==(int)$a['amount_cents']||(int)$result['recipient_id']!==(int)$a['recipient_id']||(int)$result['livemode']!==(int)$a['livemode']||(bool)($result['simulated']??false)!==(bool)$a['simulated']||($a['simulated']&&!ayooSpV3Simulator($pdo)&&!ayooSpCatalogTestOrder($pdo,(int)$a['order_id'])))throw new RuntimeException('outgoing_result_mismatch: No payment was credited.');
  $status=(string)$result['status'];if(!in_array($status,['pending','succeeded','failed'],true))throw new RuntimeException('unknown_outgoing_status: Reconciliation hold required.');
  if(in_array($a['status'],['succeeded','failed'],true)){if($a['status']!==$status)throw new RuntimeException('terminal_status_conflict: Investigate the authoritative provider history.');return;}
  $fee=(int)$result['fee_cents'];if($fee<0||$fee>(int)$a['fee_cents'])throw new RuntimeException('unexpected_transfer_fee: Hold for provider fee reconciliation.');
- $pdo->prepare('UPDATE ayoo_sp_v3_attempts SET status=?,provider_id=?,provider_status=?,fee_cents=CASE WHEN ?=\'pending\' THEN fee_cents ELSE ? END,updated_at_utc=UTC_TIMESTAMP(6) WHERE id=?')->execute([$status,mb_substr($result['provider_id'],0,100),$status,$status,$fee,$attemptId]);
+ $pdo->prepare('UPDATE ayoo_sp_v3_attempts SET status=?,provider_id=?,provider_status=?,fee_cents=CASE WHEN ?=\\'pending\\' THEN fee_cents ELSE ? END,updated_at_utc=UTC_TIMESTAMP(6) WHERE id=?')->execute([$status,mb_substr($result['provider_id'],0,100),$status,$status,$fee,$attemptId]);
  if($status==='succeeded'){
-  $amount=(int)$a['amount_cents'];ayooWalletPost($pdo,'sp:v3:merchant:'.$a['order_id'],['system:sp_purchase_fund_cash'=>-($amount+$fee),'system:sp_retail_expense'=>$amount,'system:sp_disbursement_fees'=>$fee],(!empty($a['sandbox'])?'PAYMONGO TEST ONLY · NO REAL STORE PAYMENT · ':($a['simulated']?'SIMULATED ':'')).'Verified outgoing retail payment · order #'.$a['order_id']);
-  $pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='spent',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")->execute([(int)$a['order_id']]);$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='STORE_PAID',secure_fee_cents=? WHERE order_id=?")->execute([$fee,(int)$a['order_id']]);
+  $amount=(int)$a['amount_cents'];$deltas=['system:sp_purchase_fund_cash'=>-($amount+$fee),'system:sp_retail_expense'=>$amount,'system:sp_disbursement_fees'=>$fee];
+  $source=(string)($a['funding_source']??'company_funds');
+  if($source==='ayoo_pay'){$deltas['system:sp_source_reserve']=-$amount;$deltas['system:escrow']=$amount;}
+  elseif($source==='rider_earnings'){$deltas['system:sp_source_reserve']=-$amount;$deltas['system:rider-earnings']=$amount;}
+  elseif($source!=='company_funds')throw new RuntimeException('Unknown rider funding source; reconciliation hold required.');
+  ayooWalletPost($pdo,'sp:v3:merchant:'.$a['order_id'],$deltas,(!empty($a['sandbox'])?'PAYMONGO TEST ONLY · NO REAL STORE PAYMENT · ':($a['simulated']?'SIMULATED ':'')).'Verified outgoing retail payment · source '.$source.' · order #'.$a['order_id']);
+  $pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='spent',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")->execute([(int)$a['order_id']]);
+  $pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='STORE_PAID',secure_fee_cents=? WHERE order_id=?")->execute([$fee,(int)$a['order_id']]);
   $pdo->prepare("UPDATE ayoo_sp_purchase_funding SET authorized_cents=?,state='provider_paid',external_reference=? WHERE order_id=?")->execute([$amount,$a['reference_number'],(int)$a['order_id']]);
- }elseif($status==='failed'){$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='PAYMENT_FAILED' WHERE order_id=?")->execute([(int)$a['order_id']]);$pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='held' WHERE order_id=?")->execute([(int)$a['order_id']]);}
+ }elseif($status==='failed'){
+  ayooSpV3ReleaseRiderSource($pdo,$a);
+  $pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='PAYMENT_FAILED' WHERE order_id=?")->execute([(int)$a['order_id']]);
+  $pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='released',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")->execute([(int)$a['order_id']]);
+ }
 }
 function ayooSpV3Work(PDO $pdo,int $attemptId):void {
  $pdo->beginTransaction();try{$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_attempts WHERE id=? FOR UPDATE');$q->execute([$attemptId]);$a=$q->fetch(PDO::FETCH_ASSOC);if(!$a||$a['status']!=='queued'){$pdo->commit();return;}
