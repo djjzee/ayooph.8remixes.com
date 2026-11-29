@@ -13,6 +13,7 @@ ppAssert(count($qrFunction->getParameters())===1);
 ppAssert((string)$qrFunction->getParameters()[0]->getType()==='PDO');
 $paymentSource=file_get_contents(dirname(__DIR__).'/pabili/partner/_payment.php');
 ppAssert(str_contains($paymentSource,'personal_p2p_candidate'));
+ppAssert(str_contains($paymentSource,'ppPaymentQrColumnsReady'));
 ppAssert(str_contains($paymentSource,'ayooSpV3Encrypt($p,$qr)'));
 ppAssert(str_contains($paymentSource,'qr_payload_encrypted'));
 $settingsSource=file_get_contents(dirname(__DIR__).'/pabili/partner/_settings.php');
