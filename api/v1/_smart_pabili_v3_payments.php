@@ -211,44 +211,38 @@ function ayooSpV3Confirm(PDO $pdo,int $id,int $actor,string $device,string $auth
  * Only the separately reviewed, bound merchant/recipient may be used.
  */
 function ayooSpV3CompanyAdapterVersion():string {
- return hash('sha256','ayoo-company-qr-v1:live-reference-source-destination-amount-fee-status');
+ return hash('sha256','ayoo-company-qr-v2:live-reference-source-account-destination-bic-amount-fee-status-p2p');
 }
 function ayooSpV3CompanyContract(PDO $pdo):array {
  $s=ayooSpV3Settings($pdo);$c=json_decode($s['provider_contract_json']??'null',true);
  if(!is_array($c)||($c['reviewed_response_schema_sha256']??'')!==ayooSpV3CompanyAdapterVersion()
     ||(int)($c['approved_change_id']??0)<1)throw new RuntimeException('outgoing_provider_adapter_unverified: independently approved company QR adapter contract required.');
- foreach(['source_account_sha256','recipient_account_sha256','recipient_fingerprint'] as $k)
-  if(!preg_match('/^[a-f0-9]{64}$/D',(string)($c[$k]??'')))throw new RuntimeException('company_qr_contract_invalid: account and recipient binding missing.');
+ if(!preg_match('/^[a-f0-9]{64}$/D',(string)($c['source_account_sha256']??'')))throw new RuntimeException('company_qr_contract_invalid: source wallet account binding missing.');
  if(!preg_match('/^wallet_[A-Za-z0-9_-]{6,120}$/D',(string)($c['wallet_id']??''))
-    ||!preg_match('/^(?:org|merch|merchant)_[A-Za-z0-9_-]{6,120}$/D',(string)($c['merchant_id']??''))
-    ||!preg_match('/^[A-Z0-9]{8}(?:[A-Z0-9]{3})?$/D',(string)($c['recipient_bic']??''))
-    ||(int)($c['recipient_id']??0)<1)throw new RuntimeException('company_qr_contract_invalid: wallet or beneficiary binding missing.');
+    ||!preg_match('/^(?:org|merch|merchant)_[A-Za-z0-9_-]{6,120}$/D',(string)($c['merchant_id']??'')))
+  throw new RuntimeException('company_qr_contract_invalid: LIVE wallet or merchant binding missing.');
  return $c;
 }
 function ayooSpV3CompanyRecipientMatches(array $r,array $c):bool {
  return ($r['status']??'')==='approved'&&(int)($r['approved_by']??0)>0
-    &&(int)($r['id']??0)===(int)$c['recipient_id']
-    &&hash_equals((string)$c['recipient_fingerprint'],(string)($r['fingerprint']??''))
+    &&preg_match('/^[a-f0-9]{64}$/D',(string)($r['fingerprint']??''))===1
     &&ayooSpV3MerchantQrKindAllowed((string)($r['kind']??''));
 }
-function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $c):array {
+function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $c,?string $qr=null):array {
  $r=$resource['data']??$resource;
  if(!is_array($r))throw new RuntimeException('company_transfer_shape_unknown');
- $a=$r['attributes']??$r;
- if(!is_array($a))throw new RuntimeException('company_transfer_shape_unknown');
- $id=(string)($r['id']??$a['id']??'');
- $src=$a['source_account']??null;$dst=$a['destination_account']??null;
+ $a=$r['attributes']??$r;if(!is_array($a))throw new RuntimeException('company_transfer_shape_unknown');
+ $id=(string)($r['id']??$a['id']??'');$src=$a['source_account']??null;$dst=$a['destination_account']??null;
+ $decoded=$qr!==null?ayooSpV3Qr($qr):null;$expectedBic=$decoded['institution_bic']??null;
  if(!is_array($src)||!is_array($dst)
     ||!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$id)
     ||($a['livemode']??null)!==true||($a['currency']??null)!=='PHP'
     ||($a['merchant_id']??null)!==$c['merchant_id']
     ||($a['reference_number']??null)!==$attempt['reference_number']
     ||!is_int($a['amount']??null)||$a['amount']!==(int)$attempt['amount_cents']
-    ||(int)$attempt['recipient_id']!==(int)$c['recipient_id']
     ||($src['bic']??null)!=='PAEYPHM2XXX'
     ||!is_string($src['number']??null)||!hash_equals($c['source_account_sha256'],hash('sha256',$src['number']))
-    ||($dst['bic']??null)!==$c['recipient_bic']
-    ||!is_string($dst['number']??null)||!hash_equals($c['recipient_account_sha256'],hash('sha256',$dst['number'])))
+    ||($expectedBic!==null&&($dst['bic']??null)!==$expectedBic))
   throw new RuntimeException('company_transfer_binding_mismatch: do not retry or mark paid.');
  $fee=$a['fee']??null;
  if(!is_int($fee)||$fee<0||$fee>(int)$attempt['fee_cents']
@@ -256,27 +250,23 @@ function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $
  return ['provider_id'=>$id,'reference_number'=>$attempt['reference_number'],'amount_cents'=>$a['amount'],'fee_cents'=>$fee,
     'status'=>$a['status'],'recipient_id'=>(int)$attempt['recipient_id'],'livemode'=>1,'outgoing'=>true,'simulated'=>false,'sandbox'=>false];
 }
-function ayooSpV3CompanyTransferLookup(array $attempt,array $c,callable $http):array {
+function ayooSpV3CompanyTransferLookup(array $attempt,array $c,callable $http,?string $qr=null):array {
  // Recover even if the original POST response was lost. Never repeat POST.
  $reference=(string)$attempt['reference_number'];
  if(!preg_match('/^AYM2[A-F0-9]{20}$/D',$reference))throw new RuntimeException('company_transfer_reference_invalid');
  $known=(string)($attempt['provider_id']??'');
  if(preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$known)){
-  $result=ayooSpV3CompanyTransferNormalize($http('GET','/v2/transfers/'.rawurlencode($known),null,null),$attempt,$c);
-  if($result['provider_id']!==$known)throw new RuntimeException('company_transfer_id_mismatch');
-  return $result;
+  $result=ayooSpV3CompanyTransferNormalize($http('GET','/v2/transfers/'.rawurlencode($known),null,null),$attempt,$c,$qr);
+  if($result['provider_id']!==$known)throw new RuntimeException('company_transfer_id_mismatch');return $result;
  }
  $list=$http('GET','/v2/transfers?limit=10&reference_number='.rawurlencode($reference),null,null);
  $rows=$list['data']['transfers']??$list['data']??null;
  if(!is_array($rows)||!array_is_list($rows))throw new RuntimeException('company_transfer_list_shape_unknown');
- $matches=[];
- foreach($rows as $row){if(!is_array($row))continue;$a=$row['attributes']??$row;if(($a['reference_number']??null)===$reference)$matches[]=$row;}
+ $matches=[];foreach($rows as $row){if(!is_array($row))continue;$a=$row['attributes']??$row;if(($a['reference_number']??null)===$reference)$matches[]=$row;}
  if(count($matches)!==1)throw new RuntimeException('company_transfer_lookup_pending_or_ambiguous: do not resend.');
- $id=(string)($matches[0]['id']??'');
- if(!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$id))throw new RuntimeException('company_transfer_id_unknown');
- $result=ayooSpV3CompanyTransferNormalize($http('GET','/v2/transfers/'.rawurlencode($id),null,null),$attempt,$c);
- if($result['provider_id']!==$id)throw new RuntimeException('company_transfer_id_mismatch');
- return $result;
+ $id=(string)($matches[0]['id']??'');if(!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$id))throw new RuntimeException('company_transfer_id_unknown');
+ $result=ayooSpV3CompanyTransferNormalize($http('GET','/v2/transfers/'.rawurlencode($id),null,null),$attempt,$c,$qr);
+ if($result['provider_id']!==$id)throw new RuntimeException('company_transfer_id_mismatch');return $result;
 }
 function ayooSpV3CompanyHttp():callable {
  require_once __DIR__.'/browser/payments/_paymongo.php';
