@@ -61,3 +61,8 @@ if(!str_contains($payments,'This COD order uses rider cash, not an AYOO-funded t
 if(!str_contains($orders,'ayooSpPersonalWalletOrderEligible($paymentOrder)&&ayooSpPersonalWalletEnabled($pdo)'))throw new RuntimeException('UI and declaration eligibility diverged');
 if(!str_contains($cash,"['wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp']")||!str_contains($cash,"!empty(\$o['prepaid_verified_at_utc'])"))throw new RuntimeException('Verified prepaid guard missing');
 echo "PASS: external payment source and reference guards\n";
+
+// GET polling must use the authenticated role, never customer-default or caller input.
+$shoppingRoute=$read('api/v1/orders/shopping.php');
+if(!str_contains($shoppingRoute,'ayooSpPayload($pdo,(int)$o[\'id\'],(string)$user[\'role\'])'))throw new RuntimeException('Rider shopping GET loses rider-only payment source fields');
+echo "PASS: authenticated shopping GET audience\n";
