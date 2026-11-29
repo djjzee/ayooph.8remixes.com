@@ -16,7 +16,7 @@ try{
  elseif($action==='proof_challenge')$data=ayooSpV3ProofChallenge($pdo,$id,$actor,$device,(string)($in['kind']??''));
  elseif($action==='proof_upload')$data=ayooSpV3Upload($pdo,$id,$actor,$device,$in);
  elseif($action==='purchase_float'){ayooSpRequireRequestKey($in);$data=ayooSpV2UseFloat($pdo,$order,$actor,(string)$in['request_key']);}
- elseif($action==='rider_ewallet_paid'){ayooSpRequireRequestKey($in);$data=ayooSpCashDeclare($pdo,$id,$actor,$device,(string)$in['request_key'],(string)($in['provider']??''),(string)($in['payment_reference']??''));}
+ elseif($action==='rider_ewallet_paid'){ayooSpRequireRequestKey($in);if(!in_array($in['provider']??'', ['gcash','maya'],true))throw new RuntimeException('Select a valid personal e-wallet.');$data=ayooSpCashDeclare($pdo,$id,$actor,$device,(string)$in['request_key'],(string)($in['provider']??''),(string)($in['payment_reference']??''));}
  elseif($action==='rider_cash_paid'){ayooSpRequireRequestKey($in);$data=ayooSpCashDeclare($pdo,$id,$actor,$device,(string)$in['request_key']);}
  elseif($action==='incident')$data=['incident_id'=>ayooSpV3Incident($pdo,$id,$actor,(string)($in['kind']??'purchase_problem'),(string)($in['note']??'Rider requests controlled review.'))];
  else throw new RuntimeException('Unknown purchase action.');
