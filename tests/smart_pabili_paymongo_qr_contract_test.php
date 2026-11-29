@@ -65,7 +65,7 @@ $qr=$payload.qrContractCrc($payload);$qrDecoded=ayooSpV3Qr($qr);
 qrContractAssert($qrDecoded['personal_p2p_candidate']===true&&$qrDecoded['institution_bic']==='GXCHPHM2XXX','GCash personal QR recognized as P2P');
 $c=['merchant_id'=>'org_fixture123','source_account_sha256'=>hash('sha256','1111111111'),'wallet_id'=>'wallet_fixture123'];
 $a=[...$attempt,'fee_cents'=>1000,'provider_id'=>'tr_fixture123'];
-$resource=['id'=>'tr_fixture123','livemode'=>true,'currency'=>'PHP','merchant_id'=>'org_fixture123','reference_number'=>$a['reference_number'],'amount'=>500,'fee'=>1000,'status'=>'succeeded','source_account'=>['number'=>'1111111111','bic'=>'PAEYPHM2XXX'],'destination_account'=>['number'=>'2222222222','bic'=>'GXCHPHM2XXX']];
+$resource=['id'=>'tr_fixture123','type'=>'wallet_transaction','livemode'=>true,'currency'=>'PHP','merchant_id'=>'org_fixture123','reference_number'=>$a['reference_number'],'amount'=>500,'fee'=>1000,'status'=>'succeeded','transfer_id'=>'tr_fixture123','sender'=>['bank_account_number'=>'1111111111','bank_code'=>'PAEYPHM2XXX'],'receiver'=>['bank_account_number'=>'2222222222','bank_code'=>'GXCHPHM2XXX']];
 qrContractAssert(ayooSpV3CompanyTransferNormalize(['data'=>$resource],$a,$c,$qr)['status']==='succeeded','Verified P2P transfer response with matching GCash BIC accepted');
 foreach([['livemode'=>false],['amount'=>501],['fee'=>1001],['reference_number'=>'wrong'],['status'=>'paid'],['destination_account'=>['number'=>'2222222222','bic'=>'WRONGPHM2XXX']]] as $bad)
  qrContractReject(fn()=>ayooSpV3CompanyTransferNormalize(['data'=>array_replace($resource,$bad)],$a,$c,$qr),'Mismatched live result rejected');
