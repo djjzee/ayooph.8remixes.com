@@ -3,7 +3,7 @@
 # The historic Rider cash-advance installer remains in the repository for
 # audits/rollback, but is not reusable from current main: four PHP source SHAs
 # were superseded by the independently reviewed merchant-QR release (#42).
-# Keep provider QR outgoing kill switches ON; this deploy cannot send money.
+# This deploy does not initiate a payment. Keep outgoing kill switches ON until DB migrations, recipient approval and LIVE transfer contract validation are complete.
 deployment:
   tasks:
     - /bin/bash deployment/deploy-prepaid-adjustment-dependency.sh
