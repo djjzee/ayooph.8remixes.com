@@ -146,7 +146,7 @@ function ayooSpV3WalletSourceBalances(PDO $pdo,int $riderId):array {
  ayooWalletSync($pdo,$userId);$account='user:'.$userId;
  $q=$pdo->prepare("SELECT
   COALESCE(SUM(CASE WHEN e.amount_cents>0 AND v.event_key NOT LIKE 'sp:v3:source-release:%' THEN e.amount_cents ELSE 0 END),0) credits,
-  COALESCE(SUM(CASE WHEN e.amount_cents>0 AND (v.event_key LIKE 'rider-earning:%' OR v.event_key=?) THEN e.amount_cents ELSE 0 END),0) earnings,
+  COALESCE(SUM(CASE WHEN e.amount_cents>0 AND (v.event_key LIKE 'rider-earning:%' OR v.event_key='rider-earning-reserve-release:v1' OR v.event_key=?) THEN e.amount_cents ELSE 0 END),0) earnings,
   COALESCE(SUM(CASE WHEN e.amount_cents<0 AND v.event_key NOT LIKE 'sp:v3:source-reserve:%' THEN -e.amount_cents ELSE 0 END),0) generic_debits
   FROM ayoo_wallet_accounts a JOIN ayoo_wallet_entries e ON e.account_id=a.id JOIN ayoo_wallet_events v ON v.id=e.event_id
   WHERE a.account_key=? AND v.livemode=?");
@@ -157,7 +157,7 @@ function ayooSpV3WalletSourceBalances(PDO $pdo,int $riderId):array {
  $q=$pdo->prepare("SELECT funding_source,COALESCE(SUM(amount_cents),0) reserved FROM ayoo_sp_v3_reservations r JOIN orders o ON o.id=r.order_id WHERE o.rider_id=? AND r.livemode=? AND r.state IN('held','submitted','spent') AND NOT EXISTS(SELECT 1 FROM ayoo_sp_v3_attempts a WHERE a.order_id=r.order_id AND a.status='failed') GROUP BY funding_source");
  $q->execute([$riderId,ayooFinancialLivemode()]);$reserved=['ayoo_pay'=>0,'rider_earnings'=>0];foreach($q->fetchAll(PDO::FETCH_ASSOC) as $x)if(isset($reserved[$x['funding_source']]))$reserved[$x['funding_source']]=(int)$x['reserved'];
  $earningAvailable=max(0,$earningBase-$reserved['rider_earnings']);
- try{require_once __DIR__.'/_phase5_cod.php';$cod=ayooP5Summary($pdo,$riderId);if(!empty($cod['cod_restricted'])||(float)$cod['collected_cod_outstanding']>0||(float)$cod['legacy_unreconciled_cod']>0||(float)$cod['cod_reserve_gap']>0||(float)$cod['overdue_amount']>0)$earningAvailable=0;}catch(Throwable $e){$earningAvailable=0;}
+ try{require_once __DIR__.'/_phase5_cod.php';$cod=ayooP5Summary($pdo,$riderId);if(!empty($cod['cod_restricted'])||(float)($cod['collected_cod_outstanding']??0)>0||(float)($cod['legacy_unreconciled_cod']??0)>0||(float)($cod['cod_reserve_gap']??0)>0||(float)($cod['overdue_amount']??0)>0)$earningAvailable=0;}catch(Throwable $e){$earningAvailable=0;}
  return ['ayoo_pay_cents'=>max(0,$payBase-$reserved['ayoo_pay']),'rider_earnings_cents'=>$earningAvailable,'user_id'=>$userId];
 }
 function ayooSpV3ReserveRiderSource(PDO $pdo,int $id,int $riderId,string $source,int $amount):void {
@@ -166,7 +166,7 @@ function ayooSpV3ReserveRiderSource(PDO $pdo,int $id,int $riderId,string $source
  if((int)$balances[$key]<$amount)throw new RuntimeException('rider_funding_insufficient: Selected rider wallet source does not have enough available balance.');
  if($source==='rider_earnings'){
   require_once __DIR__.'/_phase5_cod.php';$summary=ayooP5Summary($pdo,$riderId);
-  if(!empty($summary['cod_restricted'])||(float)$summary['collected_cod_outstanding']>0||(float)$summary['legacy_unreconciled_cod']>0||(float)$summary['cod_reserve_gap']>0||(float)$summary['overdue_amount']>0)
+  if(!empty($summary['cod_restricted'])||(float)($summary['collected_cod_outstanding']??0)>0||(float)($summary['legacy_unreconciled_cod']??0)>0||(float)($summary['cod_reserve_gap']??0)>0||(float)($summary['overdue_amount']??0)>0)
    throw new RuntimeException('rider_earnings_cod_hold: Clear COD remittance and reserve shortfall before using Rider Earnings.');
  }
  $userId=(int)$balances['user_id'];ayooWalletPost($pdo,'sp:v3:source-reserve:'.$id,['user:'.$userId=>-$amount,'system:sp_source_reserve'=>$amount],'Reserved rider-selected '.$source.' for Pabili store payment · order #'.$id);
