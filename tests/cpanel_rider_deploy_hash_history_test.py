@@ -31,8 +31,8 @@ superseded = {
     "api/v1/_smart_pabili_v3_orders.php": "743bc58199f8d5577a873de7976a58d620a60c44",
     "api/v1/_smart_pabili_v3_proofs.php": "0a77e358bbf773b57660e3852215f44b4c9d9a05",
     "api/v1/_smart_pabili_v3_payments.php": "3c52b1c7fae22e0192f70ed812d1c026d4de676a",
-    "admin/smart_pabili_v3.php": "d533a81e094c45698b18a494702e2bd7c2c402af",
-    "api/v1/orders/purchase.php": "150b6bd805b7edc404e5c3a97e630b4fec9da6d6",
+    "admin/smart_pabili_v3.php": "ab88d99f9eeac0dbf69beb18bf90de6cd6207e49",
+    "api/v1/orders/purchase.php": "0469e81c9198e78f9d36ba73351e10c1b5ca5f45",
 }
 modern = Path("deployment/deploy-pabili-cart-merchant-qr.sh").read_text()
 bicycle = Path("deployment/deploy-bicycle-riders.sh").read_text()
