@@ -229,20 +229,22 @@ function ayooSpV3CompanyRecipientMatches(array $r,array $c):bool {
     &&ayooSpV3MerchantQrKindAllowed((string)($r['kind']??''));
 }
 function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $c,?string $qr=null):array {
- $r=$resource['data']??$resource;
- if(!is_array($r))throw new RuntimeException('company_transfer_shape_unknown');
+ $r=$resource['data']??$resource;if(!is_array($r))throw new RuntimeException('company_transfer_shape_unknown');
  $a=$r['attributes']??$r;if(!is_array($a))throw new RuntimeException('company_transfer_shape_unknown');
- $id=(string)($r['id']??$a['id']??'');$src=$a['source_account']??null;$dst=$a['destination_account']??null;
+ $id=(string)($r['id']??$a['transfer_id']??$a['id']??'');
+ $src=$a['source_account']??$a['sender']??null;$dst=$a['destination_account']??$a['receiver']??null;
  $decoded=$qr!==null?ayooSpV3Qr($qr):null;$expectedBic=$decoded['institution_bic']??null;
+ $srcBic=is_array($src)?(string)($src['bic']??$src['bank_code']??''):'';
+ $srcNumber=is_array($src)?(string)($src['number']??$src['bank_account_number']??''):'';
+ $dstBic=is_array($dst)?(string)($dst['bic']??$dst['bank_code']??''):'';
  if(!is_array($src)||!is_array($dst)
     ||!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$id)
     ||($a['livemode']??null)!==true||($a['currency']??null)!=='PHP'
     ||($a['merchant_id']??null)!==$c['merchant_id']
     ||($a['reference_number']??null)!==$attempt['reference_number']
     ||!is_int($a['amount']??null)||$a['amount']!==(int)$attempt['amount_cents']
-    ||($src['bic']??null)!=='PAEYPHM2XXX'
-    ||!is_string($src['number']??null)||!hash_equals($c['source_account_sha256'],hash('sha256',$src['number']))
-    ||($expectedBic!==null&&($dst['bic']??null)!==$expectedBic))
+    ||$srcBic!=='PAEYPHM2XXX'||$srcNumber===''||!hash_equals($c['source_account_sha256'],hash('sha256',$srcNumber))
+    ||($expectedBic!==null&&$dstBic!==$expectedBic))
   throw new RuntimeException('company_transfer_binding_mismatch: do not retry or mark paid.');
  $fee=$a['fee']??null;
  if(!is_int($fee)||$fee<0||$fee>(int)$attempt['fee_cents']
