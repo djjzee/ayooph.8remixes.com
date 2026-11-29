@@ -156,7 +156,7 @@ function ayooSpV3Payload(PDO $pdo,int $id,string $audience):array {
  $cash=ayooSpCashClaimRow($pdo,$id);
  $s['cash_advance']=$cash?ayooSpCashPublicRow($cash):null;
  $s['cash_advance_enabled']=ayooSpCashReady($pdo);
- if($cash)$s['payment']=['id'=>$cash['id'],'status'=>$cash['status']==='rejected'?'cash_rejected':'cash_declared','source'=>ayooSpPersonalWalletSource($cash),'amount_cents'=>(int)$cash['amount_cents'],'reference_number'=>'CASH-'.$id,'simulated'=>(int)$cash['livemode']===0];
+ if($cash)$s['payment']=['id'=>$cash['id'],'status'=>$cash['status']==='rejected'?'cash_rejected':'cash_declared','source'=>'rider_cash','funding_source'=>ayooSpPersonalWalletSource($cash),'amount_cents'=>(int)$cash['amount_cents'],'reference_number'=>'CASH-'.$id,'simulated'=>(int)$cash['livemode']===0];
  $q=$pdo->prepare('SELECT id,kind,state,uploaded_at_utc FROM ayoo_sp_v3_proofs WHERE order_id=? ORDER BY id');$q->execute([$id]);$s['proofs']=$q->fetchAll(PDO::FETCH_ASSOC);$s['simulated']=ayooSpV3Simulator($pdo);$s['protocol']=3;$s['model2_cod_enabled']=ayooSpSandboxCodOrder($pdo,$id);
  $q=$pdo->prepare('SELECT o.payment_method,o.financial_livemode,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=?');$q->execute([$id]);$paymentOrder=$q->fetch(PDO::FETCH_ASSOC)?:[];
  if(ayooSpV3LiveCashCodOrder($paymentOrder))$s['model2_cod_enabled']=true;
