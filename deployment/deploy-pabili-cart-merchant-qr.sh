@@ -58,9 +58,11 @@ declare -a FILES=(
  "admin/smart_pabili_v3.php"
  "assets/pabili-catalog.js"
  "api/v1/orders/purchase.php"
+ "api/v1/orders/shopping.php"
  "api/v1/_smart_pabili_rider_cash.php"
 )
 declare -A EXPECTED_OLD=(
+ ["api/v1/orders/shopping.php"]="f484de54f45224010c6e05dea977973c32164834"
  ["admin/cod.php"]="5d2919bc03500565695a995101eb8250c5652010"
  ["admin/shared_trips.php"]="7ed2d05f98431e6a6c7fde8ea96f4e324b9b98ab"
  ["api/v1/_cod_allocation_policy.php"]="733d93c712e6d96cb6d20394b03dfe6c5b488077"
@@ -91,6 +93,7 @@ declare -A EXPECTED_OLD=(
  ["api/v1/orders/purchase.php"]="bc5e61609edfa8f67a4e2560670aaa89a6a48859"
 )
 declare -A EXPECTED_NEW=(
+ ["api/v1/orders/shopping.php"]="b73adae6b54e4d8bd19eab4dcdbaac9c2d65e2d6"
  ["admin/cod.php"]="8fbfcfecfcda705275363701e513c4ce7cb21a83"
  ["admin/shared_trips.php"]="e6a959466bfede728e0b7cee25311cda371d9ef8"
  ["api/v1/_cod_allocation_policy.php"]="ffcc4c8333629866b6fb2bfcce0f6f5c6a115029"
