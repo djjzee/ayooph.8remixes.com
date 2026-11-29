@@ -23,15 +23,15 @@ assert len(new) == 15 and set(new) == set(old), "Source deployment scope must re
 # The old installer must NEVER silently accept those new files; deployment
 # of the new release uses its own separately SHA-pinned scoped script.
 superseded = {
-    "api/v1/_smart_pabili_rider_cash.php": "b8b5dcc2044b61a1cf7996086effe737c22dc1c0",
+    "api/v1/_smart_pabili_rider_cash.php": "57b7daaf3fdc0a23c13b5eb11245caca0120ba54",
     "api/v1/_cod_allocation_policy.php": "ffcc4c8333629866b6fb2bfcce0f6f5c6a115029",
     "api/v1/_smart_pabili_qrph.php": "f4d4e5cba4e052e02e43f5e03c90313337f4fd57",
     "api/v1/_smart_pabili_v3.php": "fdc650929d9fdc6c1d07b4b50df0c757c768e2a2",
     "api/v1/_smart_pabili_v2.php": "0d703956d6d78ff9dbed5849afe06da6ed1fe7c5",
-    "api/v1/_smart_pabili_v3_orders.php": "70449e7a0c3c0a80ea2b9e200530515e5f8e7c60",
+    "api/v1/_smart_pabili_v3_orders.php": "743bc58199f8d5577a873de7976a58d620a60c44",
     "api/v1/_smart_pabili_v3_proofs.php": "0a77e358bbf773b57660e3852215f44b4c9d9a05",
     "api/v1/_smart_pabili_v3_payments.php": "3c52b1c7fae22e0192f70ed812d1c026d4de676a",
-    "admin/smart_pabili_v3.php": "dd7a627db05035ecd1061bcd80d1abf37eea891a",
+    "admin/smart_pabili_v3.php": "411575df21fc683d9c0066687db9d8fe7fc6f9ca",
     "api/v1/orders/purchase.php": "150b6bd805b7edc404e5c3a97e630b4fec9da6d6",
 }
 modern = Path("deployment/deploy-pabili-cart-merchant-qr.sh").read_text()
