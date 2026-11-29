@@ -57,12 +57,31 @@ function ayooSpCashClaimed(PDO $pdo,int $order): bool {
     return ayooSpCashClaimRow($pdo,$order)!==null;
 }
 
+/** Personal e-wallet transfers happen outside AYOO. A unique provider reference
+ * identifies a declaration, not a verified payment or a company disbursement. */
+function ayooSpPersonalWalletKey(string $provider,string $reference):string {
+    $provider=strtolower(trim($provider));$reference=strtoupper(trim($reference));
+    if(!in_array($provider,['gcash','maya'],true)||!preg_match('/^[A-Z0-9-]{8,64}$/D',$reference))throw new RuntimeException('Enter the genuine GCash or Maya transaction reference (8–64 characters).');
+    return 'personal_'.$provider.'_'.$reference;
+}
+function ayooSpPersonalWalletSource(array $claim):string {
+    foreach(['gcash','maya'] as $provider)if(str_starts_with((string)($claim['request_key']??''),'personal_'.$provider.'_'))return 'personal_'.$provider;
+    return 'rider_cash';
+}
+function ayooSpPersonalWalletEnabled(PDO $pdo):bool {
+    require_once __DIR__.'/_pricing.php';
+    return ayooSpCashReady($pdo)&&ayooSettingFloat($pdo,'master_personal_ewallet_enabled',0)>=0.5;
+}
 /** Rider explicitly confirms cash has ALREADY been handed to the cashier. */
-function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string $requestKey): array {
+function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string $requestKey,string $personalProvider='',string $paymentReference=''): array {
     if (!$pdo->inTransaction()) throw new LogicException('Cash declaration requires locked order transaction.');
     if (!ayooSpCashReady($pdo)) throw new RuntimeException('cash_advance_not_enabled: Ask AYOO Finance to install Cash Advance from Secure Pabili Admin.');
     if (!preg_match('/^[A-Za-z0-9_-]{16,100}$/D',$requestKey)) throw new RuntimeException('A persistent cash-payment request key is required.');
     $o=ayooSpV3Context($pdo,$order,$actor,$device,true,true);
+    if($personalProvider!==''){
+        if(!ayooSpV3LiveCashCodOrder($o)||!ayooSpPersonalWalletEnabled($pdo))throw new RuntimeException('Personal e-wallet declarations are not enabled for this order.');
+        $requestKey=ayooSpPersonalWalletKey($personalProvider,$paymentReference);
+    }elseif(str_starts_with($requestKey,'personal_'))throw new RuntimeException('Reserved payment reference prefix.');
     if ($o['status']!=='rider_assigned') throw new RuntimeException('Cash store payment is only available before pickup.');
     $already=ayooSpCashClaimRow($pdo,$order,true);
     if ($already) {
@@ -131,7 +150,7 @@ function ayooSpCashDeclare(PDO $pdo,int $order,int $actor,string $device,string 
 function ayooSpCashPublicRow(array $r): array {
     return [
       'id'=>(int)$r['id'],'amount_cents'=>(int)$r['amount_cents'],
-      'status'=>(string)$r['status'],'source'=>'rider_cash',
+      'status'=>(string)$r['status'],'source'=>ayooSpPersonalWalletSource($r),
       'declared_at_utc'=>(string)$r['declared_at_utc'],
       'reviewed_at_utc'=>$r['reviewed_at_utc'],
       'reimbursed_at_utc'=>$r['reimbursed_at_utc'],
