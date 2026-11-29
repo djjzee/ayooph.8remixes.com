@@ -252,10 +252,30 @@ function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $
  return ['provider_id'=>$id,'reference_number'=>$attempt['reference_number'],'amount_cents'=>$a['amount'],'fee_cents'=>$fee,
     'status'=>$a['status'],'recipient_id'=>(int)$attempt['recipient_id'],'livemode'=>1,'outgoing'=>true,'simulated'=>false,'sandbox'=>false];
 }
+function ayooSpV3CompanyQrNormalize(array $resource,array $attempt,array $c,callable $http,?string $qr=null):array {
+ $r=$resource['data']??$resource;$a=$r['attributes']??$r;if(!is_array($a))throw new RuntimeException('company_qr_shape_unknown');
+ $qrId=(string)($r['id']??$a['id']??'');$status=(string)($a['status']??$r['status']??'');
+ if(!preg_match('/^qr_[A-Za-z0-9_-]{6,120}$/D',$qrId)||$qrId!==(string)($attempt['provider_qr_id']??''))throw new RuntimeException('company_qr_id_mismatch');
+ $meta=$a['metadata']??$r['metadata']??[];if(!is_array($meta))$meta=[];
+ $transferId=(string)($meta['transfer_id']??'');
+ if($status==='pending')return ['provider_id'=>$qrId,'reference_number'=>$attempt['reference_number'],'amount_cents'=>(int)$attempt['amount_cents'],'fee_cents'=>0,'status'=>'pending','recipient_id'=>(int)$attempt['recipient_id'],'livemode'=>1,'outgoing'=>true,'simulated'=>false,'sandbox'=>false];
+ if($status==='expired'&&$transferId==='')return ['provider_id'=>$qrId,'reference_number'=>$attempt['reference_number'],'amount_cents'=>(int)$attempt['amount_cents'],'fee_cents'=>0,'status'=>'failed','recipient_id'=>(int)$attempt['recipient_id'],'livemode'=>1,'outgoing'=>true,'simulated'=>false,'sandbox'=>false];
+ if(!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$transferId))throw new RuntimeException('company_qr_transfer_id_pending: wait for authoritative QR webhook or retry GET.');
+ $transfer=$http('GET','/v2/transfers/'.rawurlencode($transferId),null,null);
+ $normalized=ayooSpV3CompanyTransferNormalize($transfer,$attempt,$c,$qr);
+ if($status==='expired'&&$normalized['status']==='succeeded')throw new RuntimeException('company_qr_status_conflict: QR expired but transfer is succeeded.');
+ if($status==='paid'&&$normalized['status']==='failed')throw new RuntimeException('company_qr_status_conflict: QR paid but transfer is failed.');
+ return $normalized;
+}
 function ayooSpV3CompanyTransferLookup(array $attempt,array $c,callable $http,?string $qr=null):array {
- // Recover even if the original POST response was lost. Never repeat POST.
+ // Recover from the QR object first. The execute response returns a QR ID;
+ // qr.paid/qr.expired webhooks wake this poller, while GET is authoritative.
  $reference=(string)$attempt['reference_number'];
  if(!preg_match('/^AYM2[A-F0-9]{20}$/D',$reference))throw new RuntimeException('company_transfer_reference_invalid');
+ $qrId=(string)($attempt['provider_qr_id']??'');
+ if(preg_match('/^qr_[A-Za-z0-9_-]{6,120}$/D',$qrId)){
+  return ayooSpV3CompanyQrNormalize($http('GET','/v3/qr/'.rawurlencode($qrId),null,null),$attempt,$c,$http,$qr);
+ }
  $known=(string)($attempt['provider_id']??'');
  if(preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$known)){
   $result=ayooSpV3CompanyTransferNormalize($http('GET','/v2/transfers/'.rawurlencode($known),null,null),$attempt,$c,$qr);
