@@ -28,8 +28,8 @@ function ayooSpV3P2mTemplate(array $accounts):bool {
 function ayooSpV3P2pGcashData(array $accounts):?array {
  foreach($accounts as $template) {
   if(!is_array($template)||strtolower(trim((string)($template['00']??'')))!=='com.p2pqrpay')continue;
-  $bic=strtoupper(trim((string)($template['01']??'')));
-  if($bic==='GXCHPHM2XXX')return ['bic'=>$bic,'account_number'=>trim((string)($template['02']??'')),'proxy_id'=>trim((string)($template['03']??'')),'account_reference'=>trim((string)($template['04']??''))];
+  $bic=strtoupper(trim((string)($template['01']??'')));$account=trim((string)($template['02']??''));
+  if($bic==='GXCHPHM2XXX'&&preg_match('/^[0-9]{6,20}$/D',$account))return ['bic'=>$bic,'account_number'=>$account,'proxy_id'=>trim((string)($template['03']??'')),'account_reference'=>trim((string)($template['04']??''))];
  }
  return null;
 }
