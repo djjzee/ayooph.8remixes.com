@@ -15,7 +15,7 @@ if(($_GET['view']??'')==='pricing'){
    $new=($_POST['personal_ewallet']??'0')==='1'?'1':'0';
    if($new==='1'&&!ayooSpCashReady($pdo))throw new RuntimeException('Install the existing cash advance ledger first.');
    $pdo->beginTransaction();
-   $old=adminSetting($pdo,'master_personal_ewallet_enabled','0');
+   $q=$pdo->prepare("SELECT setting_value FROM system_settings WHERE setting_key='master_personal_ewallet_enabled' FOR UPDATE");$q->execute();$old=$q->fetchColumn();
    $pdo->prepare("INSERT INTO system_settings(setting_key,setting_value,setting_group,description,updated_by) VALUES('master_personal_ewallet_enabled',?,'smart_dispatch','Allow external personal e-wallet purchase declarations for rider-funded LIVE COD.',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by=VALUES(updated_by)")->execute([$new,$actor]);
    $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,details_json,ip_address) VALUES(?,?,?,?,?)')->execute([$actor,'master_store_payment_sources.saved','system_settings',json_encode(['before'=>$old,'after'=>$new],JSON_THROW_ON_ERROR),substr((string)($_SERVER['REMOTE_ADDR']??''),0,64)]);
    $pdo->commit();header('Location: smart_pabili_v3.php?view=pricing&city='.(int)($_GET['city']??0).'#store-payment-form');exit;
@@ -290,6 +290,11 @@ if(($_GET['view']??'')==='pricing'){
  <div class="field"><h3>Personal GCash / Maya</h3><label><input type="checkbox" name="personal_ewallet" value="1" <?=ayooSpPersonalWalletEnabled($pdo)?'checked':''?>> Allow already-paid external e-wallet declarations</label><p>Actual transaction reference and receipt required. No AYOO transfer is made.</p></div>
  <div class="field"><h3>AYOO Pay / Rider Earnings</h3><p>Locked — requires verified outgoing provider and atomic wallet reservation / debit / reversal ledger.</p></div>
  <div class="field"><h3>AYOO Funds</h3><p>Existing secure merchant funding flow only. Rider-funded COD is not eligible; provider and device gates remain mandatory.</p></div></div>
+ <details class="mp-note" open><summary>LIVE merchant payment readiness</summary>
+ <p>Outgoing merchant execution and status polling are not yet implemented for an approved provider contract. Incoming QR Ph checkout does not provide this capability.</p>
+ <?php if(ayooFinancialLivemode()===1&&ayooSpV3Ready($pdo)):try{ayooSpV3LiveGate($pdo);$gateReason='Configuration checks passed; outgoing adapter still pending.';}catch(RuntimeException $ex){$gateReason=explode(':',$ex->getMessage(),2)[0];}catch(Throwable $ex){$gateReason='Readiness check unavailable.';}?><p>Current configuration gate: <?=e($gateReason)?></p><?php endif;?>
+ <p>Required: verified funded provider wallet, merchant identity validation, outgoing execution and status contract, fees and reconciliation, owner authorization, and source-specific wallet reservations. No toggle on this page releases the outgoing kill switch.</p>
+ <p><a href="smart_pabili_v3.php?view=advanced">Open secure payment / device approvals</a></p></details>
  <button type="submit">Save payment policy</button></form></section></details>
  <details class="mp-accordion" id="panel-operations" data-master-section="operations"><summary><span>Profit &amp; operations<small>Order activity and recorded settlement share.</small></span></summary><section id="operations"><h2>Operations &amp; settled revenue</h2>
  <?php
