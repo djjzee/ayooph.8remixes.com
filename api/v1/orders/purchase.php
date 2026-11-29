@@ -14,15 +14,62 @@ try{
  if($method==='POST'&&$action==='funding_qr_preview'){
   if((int)$order['financial_livemode']!==1||$order['status']!=='rider_assigned'||ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id))throw new RuntimeException('Assigned LIVE shopping order required for funding preview.');
   $source=(string)($in['funding_source']??'');if(!in_array($source,['ayoo_pay','rider_earnings','company_funds'],true))throw new RuntimeException('Select a funding source.');
-  $amount=$in['amount_cents']??null;if(!is_int($amount)||$amount<1||$amount>5000000)throw new RuntimeException('Enter a valid cashier amount.');
-  $raw=(string)($in['qr_string']??'');$decoded=ayooSpV3Qr($raw);
-  $q=$pdo->prepare("SELECT kind,label,status FROM ayoo_sp_v3_recipients WHERE vendor_id=? AND fingerprint=? LIMIT 1");$q->execute([(int)$order['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:null;
-  $preview=['funding_source'=>$source,'scan_only'=>true,'payment_sent'=>false,'payment_allowed'=>false,'qr_mode'=>$decoded['dynamic']?'dynamic':'static','qr_amount_cents'=>$decoded['amount_cents'],'entered_amount_cents'=>$amount,'amount_matches'=>$decoded['amount_cents']===null||$decoded['amount_cents']===$amount,'merchant_qr_detected'=>(bool)$decoded['merchant_p2m_candidate'],'recipient_label'=>(string)($recipient['label']??$decoded['untrusted_display_name']),'recipient_approved'=>($recipient['status']??'')==='approved','provider_identity_verified'=>false,'provider_decode'=>'not_checked'];
-  // Commit before network I/O. The dry-decode endpoint cannot initiate a payment.
+  $amount=$in['amount_cents']??null;if(!is_int($amount)||$amount<1||$amount>200000)throw new RuntimeException('Store amount must be within the PHP 2,000 pilot limit.');
+  $context=ayooSpV3Context($pdo,$id,$actor,$device);$raw=(string)($in['qr_string']??'');$decoded=ayooSpV3Qr($raw);
+  $q=$pdo->prepare("SELECT r.id,r.kind,r.label,r.status,r.vendor_id,r.fingerprint,r.approved_by FROM ayoo_sp_v3_recipients r WHERE r.vendor_id=? AND r.fingerprint=? LIMIT 1");
+  $q->execute([(int)$context['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:null;
+  $q=$pdo->prepare("SELECT classification,enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=?");$q->execute([(int)$context['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC)?:null;
+  $settings=ayooSpV3Settings($pdo);$areas=array_filter(array_map('trim',explode(',',(string)($settings['pilot_areas']??''))));
+  $storeReady=$store&&(int)$store['enabled']===1&&(int)$store['frozen']===0&&in_array((string)$store['pilot_area'],$areas,true);
+  $personalQr=(bool)($decoded['personal_p2p_candidate']??false);$merchantQr=(bool)$decoded['merchant_p2m_candidate'];
+  $kindMatches=$recipient&&(($personalQr&&$recipient['kind']==='personal_gcash')||($merchantQr&&in_array($recipient['kind'],['merchant_qr','business_gcash'],true)));
+  $recipientApproved=$recipient&&$recipient['status']==='approved'&&(int)$recipient['approved_by']>0&&$kindMatches;
+  $personalEligible=$personalQr&&$recipientApproved&&!empty($settings['personal_enabled'])&&($store['classification']??'')==='verified_pabili_partner';
+  $merchantEligible=$merchantQr&&$recipientApproved;
+  $cashier=ayooSpV2Cashier($pdo,$id);$cashierAmount=(int)($cashier['amount_cents']??0);$qrAmount=$decoded['amount_cents'];
+  $amountMatches=$cashierAmount>0&&$amount===$cashierAmount&&($qrAmount===null||$qrAmount===$cashierAmount);
+  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1");$q->execute([$id]);$paymentLocked=(bool)$q->fetchColumn()||ayooSpV2PaidByFloat($pdo,$id)||ayooSpCashClaimed($pdo,$id);
+  $liveOrderEligible=ayooSpV3LiveCodPilot($pdo,$context)||(!empty($context['prepaid_verified_at_utc'])&&($context['payment_status']==='paid'||ayooSpV3VerifiedPrepaidWithAdjustment($context)));
+  $providerReady=ayooSpV3CanCheckout($pdo)&&$liveOrderEligible;
+  $fee=(int)$settings['fee_reserve'];$cap=$personalQr?(int)$settings['personal_cap']:(int)$settings['merchant_cap'];
+  $fund=['available_cents'=>0,'shortfall_cents'=>PHP_INT_MAX];
+  try{$fund=ayooSpV3Fund($pdo);}catch(Throwable $e){$providerReady=false;}
+  try{$walletSources=ayooSpV3WalletSourceBalances($pdo,(int)$context['rider_id']);}catch(Throwable $e){$walletSources=['ayoo_pay_cents'=>0,'rider_earnings_cents'=>0];$providerReady=false;}
+  $sourceAvailable=match($source){'ayoo_pay'=>(int)$walletSources['ayoo_pay_cents'],'rider_earnings'=>(int)$walletSources['rider_earnings_cents'],default=>(int)$fund['available_cents']};
+  // Wallet-backed rider sources release the same amount of rider wallet
+  // liability when reserved; preview that exact release before confirming.
+  $effectiveCompanyAvailable=(int)$fund['available_cents']+($source==='company_funds'?0:$amount);
+  $effectiveShortfall=max(0,(int)$fund['shortfall_cents']-($source==='company_funds'?0:$amount));
+  $companyReady=$effectiveShortfall===0&&$effectiveCompanyAvailable>=$amount+$fee;
+  $sourceReady=$source==='company_funds'?$sourceAvailable>=$amount+$fee:$sourceAvailable>=$amount;
+  $recipientReady=$personalEligible||$merchantEligible;
+  $cashRouteBlocked=ayooSpV3LiveCashCodOrder($context)&&!ayooSpV3LiveCodPilot($pdo,$context);
+  $paymentAllowed=$recipientReady&&$storeReady&&$amountMatches&&!$paymentLocked&&$providerReady&&$companyReady&&$sourceReady&&!$cashRouteBlocked
+      &&$amount+$fee<=$cap&&ayooSpV3CompanyAmountAllowed($amount,$fee,ayooSpV3CompanyConfiguredCap());
+  $reason=match(true){
+    $personalQr&&!$personalEligible=>'personal_gcash_recipient_not_approved',
+    !$personalQr&&!$merchantQr=>'unsupported_qr_type',
+    !$recipientReady=>'exact_seller_qr_not_approved',
+    !$storeReady=>'pabili_partner_store_not_active',
+    !$amountMatches=>'store_amount_mismatch',
+    $paymentLocked=>'payment_already_attempted',
+    !$providerReady=>'live_provider_or_order_gate_not_ready',
+    !$sourceReady=>'selected_funding_balance_insufficient',
+    !$companyReady=>'company_purchase_fund_or_fee_insufficient',
+    $cashRouteBlocked=>'cash_cod_not_eligible_for_company_funding',
+    $amount+$fee>$cap=>'recipient_purchase_cap_exceeded',
+    default=>'ready_to_confirm_payment'
+  };
+  $preview=['funding_source'=>$source,'scan_only'=>true,'payment_sent'=>false,'payment_allowed'=>(bool)$paymentAllowed,
+    'qr_mode'=>$decoded['dynamic']?'dynamic':'static','qr_amount_cents'=>$qrAmount,'entered_amount_cents'=>$amount,
+    'cashier_amount_cents'=>$cashierAmount,'amount_matches'=>$amountMatches,'merchant_qr_detected'=>$merchantQr,
+    'personal_qr_detected'=>$personalQr,'recipient_kind'=>$recipient['kind']??null,'recipient_label'=>(string)($recipient['label']??$decoded['untrusted_display_name']),
+    'recipient_approved'=>(bool)$recipientApproved,'personal_recipient_verified'=>(bool)$personalEligible,
+    'provider_identity_verified'=>false,'provider_decode'=>'not_checked','source_available_cents'=>$sourceAvailable,
+    'company_available_after_source_reservation_cents'=>$effectiveCompanyAvailable,'reason'=>$reason];
   $pdo->commit();
   try{
-   require_once dirname(__DIR__).'/browser/payments/_paymongo.php';
-   $cfg=ayooPaymongoSettings(true);
+   require_once dirname(__DIR__).'/browser/payments/_paymongo.php';$cfg=ayooPaymongoSettings(true);
    $response=ayooPaymongoApi('POST','/v3/qr/mpm/dry/decode',['nation'=>'ph','qr_string'=>$raw],$cfg);
    $preview['provider_decode']=!empty($response)&&empty($response['errors'])?'response_received':'unrecognized_response';
   }catch(Throwable $ex){$code=(int)$ex->getCode();$preview['provider_decode']=$code>=400&&$code<=599?'http_'.$code:'unverified';}
@@ -30,7 +77,7 @@ try{
  }
  if($method==='GET'||in_array($action,['status','refresh'],true))$data=ayooSpV3Payload($pdo,$id,'rider');
  elseif($action==='inspect_qr')$data=ayooSpV3InspectQr($pdo,$id,$actor,$device,(string)($in['qr_string']??''));
- elseif($action==='authorize')$data=ayooSpV3Authorize($pdo,$id,$actor,$device,(string)($in['qr_string']??''),!empty($in['merchant_confirmed']));
+ elseif($action==='authorize')$data=ayooSpV3Authorize($pdo,$id,$actor,$device,(string)($in['qr_string']??''),!empty($in['merchant_confirmed']),(string)($in['funding_source']??'company_funds'));
  elseif($action==='confirm')$data=ayooSpV3Confirm($pdo,$id,$actor,$device,(string)($in['authorization_id']??''),(string)($in['authorization_token']??''));
  elseif($action==='proof_challenge')$data=ayooSpV3ProofChallenge($pdo,$id,$actor,$device,(string)($in['kind']??''));
  elseif($action==='proof_upload')$data=ayooSpV3Upload($pdo,$id,$actor,$device,$in);

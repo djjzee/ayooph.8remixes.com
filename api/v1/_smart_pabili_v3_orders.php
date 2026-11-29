@@ -19,21 +19,18 @@ function ayooSpV3CompanyConfiguredCap():int {
  * strict small purchase cap. No customer prepayment is fabricated for COD.
  */
 function ayooSpV3LiveCodPilot(PDO $pdo,array $o):bool {
-  if(($o['payment_method']??'')!=='cod'||ayooFinancialLivemode()!==1
-     ||ayooEnv('AYOO_V3_LIVE_COD_PILOT_ENABLED','0')!=='1')return false;
-  $vendor=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_VENDOR_ID','0');
-  $rider=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_RIDER_ID','0');
-  $cap=ayooSpV3CompanyConfiguredCap();
-  $items=ayooSpCents($o['subtotal']??'0');
-  if($vendor<1||$rider<1||!ayooSpV3CompanyAmountAllowed($items,0,$cap)
-     ||(int)($o['vendor_id']??0)!==$vendor
-     ||(int)($o['financial_livemode']??-1)!==1)return false;
-  // Checkout has no assigned rider yet. Once assigned, only the explicitly
-  // vetted test rider may authorize the merchant payment.
-  if((int)($o['rider_id']??0)>0&&(int)$o['rider_id']!==$rider)return false;
-  return ayooSpV3CanCheckout($pdo);
+ if(($o['payment_method']??'')!=='cod'||ayooFinancialLivemode()!==1
+    ||ayooEnv('AYOO_V3_LIVE_COD_PILOT_ENABLED','0')!=='1'
+    ||(int)($o['financial_livemode']??-1)!==1)return false;
+ $vendor=(int)($o['vendor_id']??0);$items=ayooSpCents($o['subtotal']??'0');$cap=ayooSpV3CompanyConfiguredCap();
+ if($vendor<1||!ayooSpV3CompanyAmountAllowed($items,0,$cap))return false;
+ $q=$pdo->prepare('SELECT classification,enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=?');$q->execute([$vendor]);$store=$q->fetch(PDO::FETCH_ASSOC);
+ $settings=ayooSpV3Settings($pdo);$areas=array_filter(array_map('trim',explode(',',(string)($settings['pilot_areas']??''))));
+ if(!$store||$store['classification']!=='verified_pabili_partner'||!(int)$store['enabled']||(int)$store['frozen']||!in_array((string)$store['pilot_area'],$areas,true))return false;
+ // Any approved rider may pay an approved Pabili Partner account; per-device,
+ // recipient, daily velocity, amount, and wallet-balance checks remain at scan/authorization.
+ return ayooSpV3CanCheckout($pdo);
 }
-
 /** Live rider-funded retail checkout never authorizes an AYOO outgoing transfer. */
 function ayooSpV3CashCheckoutBlock(PDO $pdo,int $vendorId,int $amount=0,bool $liveCod=false):?string {
  if(ayooFinancialLivemode()!==1)return 'pabili_live_mode_required';
@@ -168,11 +165,17 @@ function ayooSpV3Payload(PDO $pdo,int $id,string $audience):array {
  $q=$pdo->prepare('SELECT o.id,o.vendor_id,o.rider_id,o.subtotal,o.payment_method,o.financial_livemode,o.payment_status,o.status,s.prepaid_verified_at_utc,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=?');$q->execute([$id]);$paymentOrder=$q->fetch(PDO::FETCH_ASSOC)?:[];
  if(ayooSpV3LiveCashCodOrder($paymentOrder))$s['model2_cod_enabled']=true;
  if($audience==='rider'){
-  $cashCod=ayooSpV3LiveCashCodOrder($paymentOrder);
-  $s['store_payment_sources']=['personal_cash'=>$s['cash_advance_enabled'],'personal_ewallet'=>ayooSpPersonalWalletOrderEligible($paymentOrder)&&ayooSpPersonalWalletEnabled($pdo),'ayoo_pay'=>false,'rider_earnings'=>false,'company_qr_route'=>!$cashCod,'company_qr_live'=>!$cashCod&&ayooSpV3LiveCodPilot($pdo,$paymentOrder),'rider_funded_cod'=>$cashCod];
+  $cashCod=ayooSpV3LiveCashCodOrder($paymentOrder);$livePilot=ayooSpV3LiveCodPilot($pdo,$paymentOrder);
+  $verifiedPrepaid=!empty($paymentOrder['prepaid_verified_at_utc'])&&($paymentOrder['payment_status']==='paid'||ayooSpV3VerifiedPrepaidWithAdjustment($paymentOrder));
+  $liveOrderEligible=$livePilot||$verifiedPrepaid;$providerReady=false;$companyAvailable=0;
+  try{$providerReady=ayooSpV3CanCheckout($pdo)&&$liveOrderEligible;$fund=ayooSpV3Fund($pdo);$companyAvailable=max(0,(int)($fund['available_cents']??0));}catch(Throwable $e){$providerReady=false;}
+  try{$walletSources=ayooSpV3WalletSourceBalances($pdo,(int)$paymentOrder['rider_id']);}catch(Throwable $e){$walletSources=['ayoo_pay_cents'=>0,'rider_earnings_cents'=>0];}
+  $personalEnabled=!empty(ayooSpV3Settings($pdo)['personal_enabled']);
+  $s['funding_balances']=['company_funds_cents'=>$companyAvailable,'ayoo_pay_cents'=>(int)$walletSources['ayoo_pay_cents'],'rider_earnings_cents'=>(int)$walletSources['rider_earnings_cents']];
+  $s['store_payment_sources']=['personal_cash'=>$s['cash_advance_enabled'],'personal_ewallet'=>ayooSpPersonalWalletOrderEligible($paymentOrder)&&ayooSpPersonalWalletEnabled($pdo),'ayoo_pay'=>$providerReady&&(int)$walletSources['ayoo_pay_cents']>0,'rider_earnings'=>$providerReady&&(int)$walletSources['rider_earnings_cents']>0,'company_qr_route'=>!$cashCod||$livePilot,'company_qr_live'=>$providerReady&&$companyAvailable>0,'personal_gcash_qr'=>$personalEnabled,'rider_funded_cod'=>$cashCod];
  }
  $s['sandbox']=ayooSpSandboxOrder($pdo,$id);$s['catalog_test']=ayooSpCatalogTestOrder($pdo,$id);if($s['catalog_test'])$s['simulated']=true;
- $s['funding_instructions']='AYOO QR and Purchase Float are available. Riders may alternatively declare their own cash purchase and submit camera proofs for separate Finance reimbursement. Personal cash is never rider earnings or COD capacity; no automatic payout is created.';
+ $s['funding_instructions']='Approved seller QR payments may use AYOO Funds, the rider’s AYOO Pay balance, or available Rider Earnings. Every payment checks the exact approved QR, available balance, rider device, order amount and PayMongo transfer status. Personal cash remains a separate advance flow.';
  require_once __DIR__.'/_customer_credit.php';
  $credit=ayooCustomerCreditOrder($pdo,$id);
  $s['customer_credit']=$credit?['state'=>(string)$credit['state'],
