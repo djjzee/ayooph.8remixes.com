@@ -21,7 +21,11 @@ function ppPaymentInput(array $post):array{
     if($name===''||mb_strlen($name)>180||!preg_match('/^09[0-9]{9}$/D',$mobile))throw new RuntimeException('Enter the registered GCash account name and Philippine mobile number.');
     return ['personal','gcash',$name,$mobile,'pending'];
 }
+function ppPaymentQrColumnsReady(PDO $p):bool{
+    try{$p->query('SELECT qr_mime,qr_image,qr_fingerprint,qr_payload_encrypted FROM ayoo_pp_payment_accounts LIMIT 0');return true;}catch(PDOException $e){return false;}
+}
 function ppPaymentQr(PDO $p):array{
+    if(!ppPaymentQrColumnsReady($p))throw new RuntimeException('Apply 20261129_pabili_partner_personal_qr_payloads.sql before uploading a personal GCash QR.');
     $f=$_FILES['payment_qr']??null;
     if(!is_array($f)||($f['error']??null)!==UPLOAD_ERR_OK||!is_string($f['tmp_name']??null)||!is_uploaded_file($f['tmp_name'])||($f['size']??0)>3*1024*1024)throw new RuntimeException('Upload the seller’s personal GCash QR image (JPG/PNG, up to 3 MB).');
     $info=@getimagesize($f['tmp_name']);
