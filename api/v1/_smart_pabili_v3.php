@@ -146,17 +146,19 @@ function ayooSpV3WalletSourceBalances(PDO $pdo,int $riderId):array {
  ayooWalletSync($pdo,$userId);$account='user:'.$userId;
  $q=$pdo->prepare("SELECT
   COALESCE(SUM(CASE WHEN e.amount_cents>0 AND v.event_key NOT LIKE 'sp:v3:source-release:%' THEN e.amount_cents ELSE 0 END),0) credits,
-  COALESCE(SUM(CASE WHEN e.amount_cents>0 AND v.event_key LIKE 'topup:%' THEN e.amount_cents ELSE 0 END),0) topups,
   COALESCE(SUM(CASE WHEN e.amount_cents>0 AND (v.event_key LIKE 'rider-earning:%' OR v.event_key=?) THEN e.amount_cents ELSE 0 END),0) earnings,
   COALESCE(SUM(CASE WHEN e.amount_cents<0 AND v.event_key NOT LIKE 'sp:v3:source-reserve:%' THEN -e.amount_cents ELSE 0 END),0) generic_debits
   FROM ayoo_wallet_accounts a JOIN ayoo_wallet_entries e ON e.account_id=a.id JOIN ayoo_wallet_events v ON v.id=e.event_id
   WHERE a.account_key=? AND v.livemode=?");
  $q->execute(['opening:'.$userId,$account,ayooFinancialLivemode()]);$r=$q->fetch(PDO::FETCH_ASSOC)?:[];
- $credits=(int)($r['credits']??0);$topups=(int)($r['topups']??0);$earnings=(int)($r['earnings']??0);$debits=(int)($r['generic_debits']??0);
+ $credits=(int)($r['credits']??0);$earnings=(int)($r['earnings']??0);$debits=(int)($r['generic_debits']??0);
+ $q=$pdo->prepare("SELECT COALESCE(SUM(amount_cents),0) FROM ayoo_wallet_topups WHERE user_id=? AND livemode=? AND status='paid'");$q->execute([$userId,ayooFinancialLivemode()]);$topups=(int)$q->fetchColumn();
  $other=max(0,$credits-$topups-$earnings);$payBase=max(0,$topups+$other-$debits);$earningBase=max(0,$earnings-max(0,$debits-$topups-$other));
  $q=$pdo->prepare("SELECT funding_source,COALESCE(SUM(amount_cents),0) reserved FROM ayoo_sp_v3_reservations r JOIN orders o ON o.id=r.order_id WHERE o.rider_id=? AND r.livemode=? AND r.state IN('held','submitted','spent') GROUP BY funding_source");
  $q->execute([$riderId,ayooFinancialLivemode()]);$reserved=['ayoo_pay'=>0,'rider_earnings'=>0];foreach($q->fetchAll(PDO::FETCH_ASSOC) as $x)if(isset($reserved[$x['funding_source']]))$reserved[$x['funding_source']]=(int)$x['reserved'];
- return ['ayoo_pay_cents'=>max(0,$payBase-$reserved['ayoo_pay']),'rider_earnings_cents'=>max(0,$earningBase-$reserved['rider_earnings']),'user_id'=>$userId];
+ $earningAvailable=max(0,$earningBase-$reserved['rider_earnings']);
+ try{require_once __DIR__.'/_phase5_cod.php';$cod=ayooP5Summary($pdo,$riderId);if(!empty($cod['cod_restricted'])||(float)$cod['collected_cod_outstanding']>0||(float)$cod['legacy_unreconciled_cod']>0||(float)$cod['cod_reserve_gap']>0||(float)$cod['overdue_amount']>0)$earningAvailable=0;}catch(Throwable $e){$earningAvailable=0;}
+ return ['ayoo_pay_cents'=>max(0,$payBase-$reserved['ayoo_pay']),'rider_earnings_cents'=>$earningAvailable,'user_id'=>$userId];
 }
 function ayooSpV3ReserveRiderSource(PDO $pdo,int $id,int $riderId,string $source,int $amount):void {
  if(!in_array($source,['ayoo_pay','rider_earnings'],true))return;
