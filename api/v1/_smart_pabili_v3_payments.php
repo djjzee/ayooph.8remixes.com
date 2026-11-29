@@ -41,7 +41,7 @@ function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo
  return $o;
 }
 function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):void {
- if(ayooSpV3LiveCashCodOrder($o))throw new RuntimeException('rider_cash_purchase_required: This COD order uses rider cash, not an AYOO-funded transfer.');
+ if(ayooSpV3LiveCashCodOrder($o)&&!ayooSpV3LiveCodPilot($pdo,$o))throw new RuntimeException('rider_cash_purchase_required: This COD order is outside the approved Pabili Partner company-funding pilot.');
  if(ayooSpCatalogTestOrder($pdo,(int)$o['id'])){
   if(!ayooSpCatalogTestCheckout($pdo,(int)$o['vendor_id'])||(int)$o['financial_livemode']!==0||$recipient['kind']!=='sandbox_fixture'||$recipient['status']!=='approved'||(int)$recipient['vendor_id']!==(int)$o['vendor_id'])throw new RuntimeException('Active TEST catalog and TEST QR required.');
   if($o['status']!=='rider_assigned'||($o['payment_method']!=='cod'&&(!$o['prepaid_verified_at_utc']||$o['payment_status']!=='paid')))throw new RuntimeException('Assigned order and completed customer payment required.');
@@ -107,7 +107,7 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   }
   $sandboxTest=ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id);
   $recognized=$merchantRecipient||$personalRecipient;
-  $ready=$recognized&&$storeReady&&$amountMatches&&!$paymentLocked&&$providerReady&&!ayooSpV3LiveCashCodOrder($o);
+  $ready=$recognized&&$storeReady&&$amountMatches&&!$paymentLocked&&$providerReady&&(!ayooSpV3LiveCashCodOrder($o)||ayooSpV3LiveCodPilot($pdo,$o));
   $reason=match(true){
     $recipientRevoked=>'recipient_revoked',
     $personalQr&&!$personalRecipient=>'personal_gcash_not_approved_or_disabled',
@@ -361,7 +361,7 @@ function ayooSpV3Work(PDO $pdo,int $attemptId):void {
   $q=$pdo->prepare("SELECT x.*,s.version current_version,o.status order_status,r.status recipient_status FROM ayoo_sp_v3_authorizations x JOIN ayoo_sp_orders s ON s.order_id=x.order_id JOIN orders o ON o.id=x.order_id JOIN ayoo_sp_v3_recipients r ON r.id=x.recipient_id WHERE x.id=? FOR UPDATE");$q->execute([$a['authorization_id']]);$auth=$q->fetch(PDO::FETCH_ASSOC);
   if(!$auth||$auth['state']!=='consumed'||(int)$auth['quote_version']!==(int)$auth['current_version']||$auth['order_status']!=='rider_assigned'||$auth['recipient_status']!=='approved')throw new RuntimeException('Consumed purchase authorization no longer matches the active order/recipient.');
   $q=$pdo->prepare('SELECT u.id FROM riders r JOIN users u ON u.id=r.user_id WHERE r.id=?');$q->execute([(int)$a['rider_id']]);$workerOrder=ayooSpV3Context($pdo,(int)$a['order_id'],(int)$q->fetchColumn(),$auth['device_hash']);
-  if((int)$a['livemode']===1&&!ayooSpV3LiveCodPilot($pdo,$workerOrder))throw new RuntimeException('company_live_pilot_required: pilot scope no longer matches.');
+  if((int)$a['livemode']===1&&($workerOrder['payment_method']??'')==='cod'&&!ayooSpV3LiveCodPilot($pdo,$workerOrder))throw new RuntimeException('company_live_pilot_required: verified Pabili Partner COD pilot scope no longer matches.');
   $q=$pdo->prepare('SELECT enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=? FOR UPDATE');$q->execute([(int)$workerOrder['vendor_id']]);$branch=$q->fetch(PDO::FETCH_ASSOC);
   if(!$catalogTest&&(!$branch||!$branch['enabled']||$branch['frozen']||!in_array($branch['pilot_area'],array_map('trim',explode(',',$s['pilot_areas'])),true)))throw new RuntimeException('Branch was frozen before submission.');
   if((int)$auth['amount_cents']!==(int)$a['amount_cents']||(int)$auth['fee_cents']!==(int)$a['fee_cents']||$workerOrder['purchase_authorized_total_cents']===null)throw new RuntimeException('Payment authorization amount changed.');
