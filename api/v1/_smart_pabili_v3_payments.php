@@ -56,6 +56,7 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
  if($recipient['kind']==='sandbox_fixture'&&!ayooSpSandboxOrder($pdo,(int)$o['id']))throw new RuntimeException('TEST recipient cannot be used for ordinary or LIVE purchasing.');
  $sandboxCod=ayooSpSandboxCodOrder($pdo,(int)$o['id']);
  $livePilotCod=ayooSpV3LiveCodPilot($pdo,$o);
+ if(ayooFinancialLivemode()===1&&(!$livePilotCod||!ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo))))throw new RuntimeException('company_live_pilot_required: only the approved company-funded COD pilot and independently verified merchant may pay.');
  if($o['status']!=='rider_assigned'
     ||(!$sandboxCod&&!$livePilotCod&&($o['payment_method']==='cod'||!$o['prepaid_verified_at_utc'])))
     throw new RuntimeException('prepaid_only: Verified prepaid assignment or approved live COD pilot required.');
@@ -86,7 +87,7 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   $o=ayooSpV3Context($pdo,$id,$actor,$device);
   $decoded=ayooSpV3Qr($qr); // Strict QR Ph TLV, CRC, currency and country.
   $merchantQr=(bool)$decoded['merchant_p2m_candidate'];
-  $q=$pdo->prepare("SELECT r.id,r.kind,r.label,r.status,r.vendor_id
+  $q=$pdo->prepare("SELECT r.id,r.kind,r.label,r.status,r.vendor_id,r.fingerprint,r.approved_by
        FROM ayoo_sp_v3_recipients r
        WHERE r.vendor_id=? AND r.fingerprint=? LIMIT 1");
   $q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);
@@ -114,6 +115,10 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   // Fail closed: PayMongo wallet outgoing QR contract remains independently
   // gated, even when the QR and merchant association have been inspected.
   $providerReady=ayooSpV3CanCheckout($pdo);
+  if(ayooFinancialLivemode()===1){
+   $providerReady=$providerReady&&ayooSpV3LiveCodPilot($pdo,$o);
+   $merchantRecipient=$merchantRecipient&&$recipient!==null&&$providerReady&&ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo));
+  }
   $sandboxTest=ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id);
   $ready=$merchantRecipient&&$storeReady&&$amountMatches&&!$paymentLocked
       &&$providerReady&&!ayooSpV3LiveCashCodOrder($o);
@@ -169,6 +174,7 @@ function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr
  $q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC);
  if($recipient && $recipient['status']!=='approved')
     throw new RuntimeException('recipient_revoked: This previously blocked recipient cannot be paid. Contact AYOO support.');
+ if(ayooFinancialLivemode()===1&&(!$recipient||!ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo))))throw new RuntimeException('company_recipient_not_approved: the exact merchant QR must be independently approved for this pilot.');
  if(!$recipient&&!$catalogTest&&!ayooSpSandboxOrder($pdo,$id)){
   // Audit the FIRST P2M QR scanned at the real counter; do not demand a
   // Finance-admin registration for every chain branch. Rider must attest
@@ -231,6 +237,90 @@ function ayooSpV3Confirm(PDO $pdo,int $id,int $actor,string $device,string $auth
  $pdo->prepare('INSERT INTO ayoo_sp_v3_attempts(order_id,authorization_id,recipient_id,rider_id,livemode,reference_number,amount_cents,fee_cents,simulated) VALUES(?,?,?,?,?,?,?,?,?)')->execute([$id,$authorization,(int)$a['recipient_id'],(int)$o['rider_id'],ayooFinancialLivemode(),$reference,(int)$a['amount_cents'],(int)$a['fee_cents'],(ayooSpCatalogTestOrder($pdo,$id)||ayooSpV3Simulator($pdo))?1:0]);$attempt=(int)$pdo->lastInsertId();if(!empty($a['sandbox']))$pdo->prepare('UPDATE ayoo_sp_v3_attempts SET sandbox=1 WHERE id=?')->execute([$attempt]);
  $pdo->prepare("UPDATE ayoo_sp_v3_authorizations SET state='consumed' WHERE id=?")->execute([$authorization]);$pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='submitted',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")->execute([$id]);$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='PAYMENT_PENDING' WHERE order_id=?")->execute([$id]);return ['id'=>$attempt,'status'=>'queued','reference_number'=>$reference];
 }
+/** Company-funded pilot adapter. No rider wallet or earnings balance is spent.
+ * Only the separately reviewed, bound merchant/recipient may be used.
+ */
+function ayooSpV3CompanyAdapterVersion():string {
+ return hash('sha256','ayoo-company-qr-v1:live-reference-source-destination-amount-fee-status');
+}
+function ayooSpV3CompanyContract(PDO $pdo):array {
+ $s=ayooSpV3Settings($pdo);$c=json_decode($s['provider_contract_json']??'null',true);
+ if(!is_array($c)||($c['reviewed_response_schema_sha256']??'')!==ayooSpV3CompanyAdapterVersion()
+    ||(int)($c['approved_change_id']??0)<1)throw new RuntimeException('outgoing_provider_adapter_unverified: independently approved company QR adapter contract required.');
+ foreach(['source_account_sha256','recipient_account_sha256','recipient_fingerprint'] as $k)
+  if(!preg_match('/^[a-f0-9]{64}$/D',(string)($c[$k]??'')))throw new RuntimeException('company_qr_contract_invalid: account and recipient binding missing.');
+ if(!preg_match('/^wallet_[A-Za-z0-9_-]{6,120}$/D',(string)($c['wallet_id']??''))
+    ||!preg_match('/^(?:org|merch|merchant)_[A-Za-z0-9_-]{6,120}$/D',(string)($c['merchant_id']??''))
+    ||!preg_match('/^[A-Z0-9]{8}(?:[A-Z0-9]{3})?$/D',(string)($c['recipient_bic']??''))
+    ||(int)($c['recipient_id']??0)<1)throw new RuntimeException('company_qr_contract_invalid: wallet or beneficiary binding missing.');
+ return $c;
+}
+function ayooSpV3CompanyRecipientMatches(array $r,array $c):bool {
+ return ($r['status']??'')==='approved'&&(int)($r['approved_by']??0)>0
+    &&(int)($r['id']??0)===(int)$c['recipient_id']
+    &&hash_equals((string)$c['recipient_fingerprint'],(string)($r['fingerprint']??''))
+    &&ayooSpV3MerchantQrKindAllowed((string)($r['kind']??''));
+}
+function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $c):array {
+ $r=$resource['data']??$resource;
+ if(!is_array($r))throw new RuntimeException('company_transfer_shape_unknown');
+ $a=$r['attributes']??$r;
+ if(!is_array($a))throw new RuntimeException('company_transfer_shape_unknown');
+ $id=(string)($r['id']??$a['id']??'');
+ $src=$a['source_account']??null;$dst=$a['destination_account']??null;
+ if(!is_array($src)||!is_array($dst)
+    ||!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$id)
+    ||($a['livemode']??null)!==true||($a['currency']??null)!=='PHP'
+    ||($a['merchant_id']??null)!==$c['merchant_id']
+    ||($a['reference_number']??null)!==$attempt['reference_number']
+    ||!is_int($a['amount']??null)||$a['amount']!==(int)$attempt['amount_cents']
+    ||(int)$attempt['recipient_id']!==(int)$c['recipient_id']
+    ||($src['bic']??null)!=='PAEYPHM2XXX'
+    ||!is_string($src['number']??null)||!hash_equals($c['source_account_sha256'],hash('sha256',$src['number']))
+    ||($dst['bic']??null)!==$c['recipient_bic']
+    ||!is_string($dst['number']??null)||!hash_equals($c['recipient_account_sha256'],hash('sha256',$dst['number'])))
+  throw new RuntimeException('company_transfer_binding_mismatch: do not retry or mark paid.');
+ $fee=$a['fee']??null;
+ if(!is_int($fee)||$fee<0||$fee>(int)$attempt['fee_cents']
+    ||!in_array($a['status']??null,['pending','succeeded','failed'],true))throw new RuntimeException('company_transfer_status_or_fee_unknown');
+ return ['provider_id'=>$id,'reference_number'=>$attempt['reference_number'],'amount_cents'=>$a['amount'],'fee_cents'=>$fee,
+    'status'=>$a['status'],'recipient_id'=>(int)$attempt['recipient_id'],'livemode'=>1,'outgoing'=>true,'simulated'=>false,'sandbox'=>false];
+}
+function ayooSpV3CompanyTransferLookup(array $attempt,array $c,callable $http):array {
+ // Recover even if the original POST response was lost. Never repeat POST.
+ $reference=(string)$attempt['reference_number'];
+ if(!preg_match('/^AYM2[A-F0-9]{20}$/D',$reference))throw new RuntimeException('company_transfer_reference_invalid');
+ $known=(string)($attempt['provider_id']??'');
+ if(preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$known)){
+  $result=ayooSpV3CompanyTransferNormalize($http('GET','/v2/transfers/'.rawurlencode($known),null,null),$attempt,$c);
+  if($result['provider_id']!==$known)throw new RuntimeException('company_transfer_id_mismatch');
+  return $result;
+ }
+ $list=$http('GET','/v2/transfers?limit=10&reference_number='.rawurlencode($reference),null,null);
+ $rows=$list['data']['transfers']??$list['data']??null;
+ if(!is_array($rows)||!array_is_list($rows))throw new RuntimeException('company_transfer_list_shape_unknown');
+ $matches=[];
+ foreach($rows as $row){if(!is_array($row))continue;$a=$row['attributes']??$row;if(($a['reference_number']??null)===$reference)$matches[]=$row;}
+ if(count($matches)!==1)throw new RuntimeException('company_transfer_lookup_pending_or_ambiguous: do not resend.');
+ $id=(string)($matches[0]['id']??'');
+ if(!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$id))throw new RuntimeException('company_transfer_id_unknown');
+ $result=ayooSpV3CompanyTransferNormalize($http('GET','/v2/transfers/'.rawurlencode($id),null,null),$attempt,$c);
+ if($result['provider_id']!==$id)throw new RuntimeException('company_transfer_id_mismatch');
+ return $result;
+}
+function ayooSpV3CompanyHttp():callable {
+ require_once __DIR__.'/browser/payments/_paymongo.php';
+ $cfg=ayooPaymongoSettings(true);ayooPaymongoAssertConfigured($cfg);
+ return static function(string $method,string $path,?array $body,?string $key)use($cfg):array {
+  try{return ayooPaymongoApi($method,$path,$body,$cfg,$key);}
+  catch(RuntimeException $ex){
+   // Only GET may be retried at the canonical slash variant.
+   if($method!=='GET'||$ex->getMessage()!=='payment provider returned an unreadable response.')throw $ex;
+   $parts=explode('?',$path,2);if(str_ends_with($parts[0],'/'))throw $ex;
+   return ayooPaymongoApi('GET',$parts[0].'/'.(isset($parts[1])?'?'.$parts[1]:''),null,$cfg);
+  }
+ };
+}
 /** Called only after a durable submitting record has committed. Never auto-retries POST. */
 function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
  if(!empty($attempt['sandbox']))return ayooSpSandboxExecute($pdo,$attempt,$qr);
@@ -239,14 +329,28 @@ function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
   $pdo->prepare('INSERT IGNORE INTO ayoo_sp_v3_simulated_provider(reference_number,provider_id,amount_cents,fee_cents,status) VALUES(?,?,?,?,?)')->execute([$attempt['reference_number'],'sim_'.bin2hex(random_bytes(10)),(int)$attempt['amount_cents'],ayooSpCatalogTestOrder($pdo,(int)$attempt['order_id'])?0:max(0,(int)ayooEnv('AYOO_MODEL2_SIMULATOR_FEE_CENTS','0')),$status]);
   if($scenario==='timeout_success')throw new RuntimeException('Simulated response lost after provider success.');return ayooSpV3ProviderPoll($pdo,$attempt);
  }
- // An unverified endpoint MUST NEVER be contacted with a live secret key.
- // PayMongo's documented /v3/qr/mpm/generate is for RECEIVING QR; it does not
- // establish an outgoing payment. The former guessed /execute could have moved
- // real money but then deliberately thrown 'unknown status' after the call.
- // Leave the original, durable attempt on review hold until a real PayMongo
- // outbound QR create + retrieve + signed event adapter has been verified.
- ayooSpV3LiveGate($pdo);
- throw new RuntimeException('outgoing_provider_adapter_unverified: Live merchant QR transfer not sent. The approved PayMongo outgoing QR response/status contract is required first.');
+ ayooSpV3LiveGate($pdo);$c=ayooSpV3CompanyContract($pdo);
+ $q=$pdo->prepare("SELECT status FROM ayoo_sp_v3_attempts WHERE id=? AND livemode=1 AND simulated=0 AND sandbox=0");$q->execute([(int)$attempt['id']]);
+ if($q->fetchColumn()!=='submitting'||(int)$attempt['livemode']!==1||!empty($attempt['simulated'])||!empty($attempt['sandbox']))throw new RuntimeException('company_transfer_not_durably_claimed');
+ $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_recipients WHERE id=?');$q->execute([(int)$attempt['recipient_id']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:[];
+ $decoded=ayooSpV3Qr($qr);$amount=(int)$attempt['amount_cents'];$reference=(string)$attempt['reference_number'];
+ if(!ayooSpV3CompanyRecipientMatches($recipient,$c)||!$decoded['merchant_p2m_candidate']
+    ||!hash_equals($c['recipient_fingerprint'],$decoded['fingerprint'])
+    ||$amount<1||$amount>500||($decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)
+    ||!preg_match('/^AYM2[A-F0-9]{20}$/D',$reference))throw new RuntimeException('company_transfer_recipient_or_pilot_amount_invalid');
+ $http=ayooSpV3CompanyHttp();
+ $wallets=$http('GET','/v2/wallets/?fields=balance',null,null);$rows=$wallets['data']??null;$available=null;
+ if(is_array($rows)&&array_is_list($rows))foreach($rows as $row){
+  $w=$row['attributes']??$row;
+  if(($row['id']??$w['id']??null)===$c['wallet_id']&&($w['merchant_id']??null)===$c['merchant_id']
+     &&($w['livemode']??null)===true&&($w['status']??null)==='activated'&&($w['is_default']??null)===true)
+    $available=$w['balance']['available']??null;
+ }
+ if(!is_int($available)||$available<$amount+(int)$attempt['fee_cents'])throw new RuntimeException('company_transfer_wallet_balance_unverified');
+ // A committed attempt and a stable idempotency key precede the only POST.
+ // The acknowledgement is NOT proof of success; reconcile by exact reference.
+ $http('POST','/v3/qr/mpm/execute',['qr_string'=>$qr,'amount'=>$amount,'reference_number'=>$reference],'ayoo-model2-qr-'.$reference);
+ return ayooSpV3CompanyTransferLookup($attempt,$c,$http);
 }
 function ayooSpV3ProviderPoll(PDO $pdo,array $attempt):array {
  if(!empty($attempt['sandbox']))return ayooSpSandboxPoll($pdo,$attempt);
@@ -254,7 +358,9 @@ function ayooSpV3ProviderPoll(PDO $pdo,array $attempt):array {
   $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_simulated_provider WHERE reference_number=?');$q->execute([$attempt['reference_number']]);$r=$q->fetch(PDO::FETCH_ASSOC);if(!$r)throw new RuntimeException('Simulated provider has no authoritative result.');
   return [...$r,'outgoing'=>true,'simulated'=>true,'livemode'=>0,'recipient_id'=>(int)$attempt['recipient_id']];
  }
- ayooSpV3LiveGate($pdo);throw new RuntimeException('provider_poll_contract_unverified: Verify the outgoing transfer/QR identifier and status mapping with PayMongo before live pilot.');
+ if(ayooFinancialLivemode()!==1||(int)$attempt['livemode']!==1||!empty($attempt['simulated'])||!empty($attempt['sandbox']))throw new RuntimeException('company_transfer_poll_mode_invalid');
+ // Reconciliation is read-only and remains possible even when new sends are paused.
+ return ayooSpV3CompanyTransferLookup($attempt,ayooSpV3CompanyContract($pdo),ayooSpV3CompanyHttp());
 }
 function ayooSpV3Result(PDO $pdo,int $attemptId,array $result):void {
  if(!$pdo->inTransaction())throw new LogicException('Locked result transaction required.');$q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_attempts WHERE id=? FOR UPDATE');$q->execute([$attemptId]);$a=$q->fetch(PDO::FETCH_ASSOC);if(!$a)throw new RuntimeException('Attempt not found.');
@@ -263,7 +369,7 @@ function ayooSpV3Result(PDO $pdo,int $attemptId,array $result):void {
  $status=(string)$result['status'];if(!in_array($status,['pending','succeeded','failed'],true))throw new RuntimeException('unknown_outgoing_status: Reconciliation hold required.');
  if(in_array($a['status'],['succeeded','failed'],true)){if($a['status']!==$status)throw new RuntimeException('terminal_status_conflict: Investigate the authoritative provider history.');return;}
  $fee=(int)$result['fee_cents'];if($fee<0||$fee>(int)$a['fee_cents'])throw new RuntimeException('unexpected_transfer_fee: Hold for provider fee reconciliation.');
- $pdo->prepare('UPDATE ayoo_sp_v3_attempts SET status=?,provider_id=?,provider_status=?,fee_cents=?,updated_at_utc=UTC_TIMESTAMP(6) WHERE id=?')->execute([$status,mb_substr($result['provider_id'],0,100),$status,$fee,$attemptId]);
+ $pdo->prepare('UPDATE ayoo_sp_v3_attempts SET status=?,provider_id=?,provider_status=?,fee_cents=CASE WHEN ?=\'pending\' THEN fee_cents ELSE ? END,updated_at_utc=UTC_TIMESTAMP(6) WHERE id=?')->execute([$status,mb_substr($result['provider_id'],0,100),$status,$status,$fee,$attemptId]);
  if($status==='succeeded'){
   $amount=(int)$a['amount_cents'];ayooWalletPost($pdo,'sp:v3:merchant:'.$a['order_id'],['system:sp_purchase_fund_cash'=>-($amount+$fee),'system:sp_retail_expense'=>$amount,'system:sp_disbursement_fees'=>$fee],(!empty($a['sandbox'])?'PAYMONGO TEST ONLY · NO REAL STORE PAYMENT · ':($a['simulated']?'SIMULATED ':'')).'Verified outgoing retail payment · order #'.$a['order_id']);
   $pdo->prepare("UPDATE ayoo_sp_v3_reservations SET state='spent',updated_at_utc=UTC_TIMESTAMP(6) WHERE order_id=?")->execute([(int)$a['order_id']]);$pdo->prepare("UPDATE ayoo_sp_orders SET secure_state='STORE_PAID',secure_fee_cents=? WHERE order_id=?")->execute([$fee,(int)$a['order_id']]);
@@ -276,6 +382,7 @@ function ayooSpV3Work(PDO $pdo,int $attemptId):void {
   $q=$pdo->prepare("SELECT x.*,s.version current_version,o.status order_status,r.status recipient_status FROM ayoo_sp_v3_authorizations x JOIN ayoo_sp_orders s ON s.order_id=x.order_id JOIN orders o ON o.id=x.order_id JOIN ayoo_sp_v3_recipients r ON r.id=x.recipient_id WHERE x.id=? FOR UPDATE");$q->execute([$a['authorization_id']]);$auth=$q->fetch(PDO::FETCH_ASSOC);
   if(!$auth||$auth['state']!=='consumed'||(int)$auth['quote_version']!==(int)$auth['current_version']||$auth['order_status']!=='rider_assigned'||$auth['recipient_status']!=='approved')throw new RuntimeException('Consumed purchase authorization no longer matches the active order/recipient.');
   $q=$pdo->prepare('SELECT u.id FROM riders r JOIN users u ON u.id=r.user_id WHERE r.id=?');$q->execute([(int)$a['rider_id']]);$workerOrder=ayooSpV3Context($pdo,(int)$a['order_id'],(int)$q->fetchColumn(),$auth['device_hash']);
+  if((int)$a['livemode']===1&&!ayooSpV3LiveCodPilot($pdo,$workerOrder))throw new RuntimeException('company_live_pilot_required: pilot scope no longer matches.');
   $q=$pdo->prepare('SELECT enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=? FOR UPDATE');$q->execute([(int)$workerOrder['vendor_id']]);$branch=$q->fetch(PDO::FETCH_ASSOC);
   if(!$catalogTest&&(!$branch||!$branch['enabled']||$branch['frozen']||!in_array($branch['pilot_area'],array_map('trim',explode(',',$s['pilot_areas'])),true)))throw new RuntimeException('Branch was frozen before submission.');
   if((int)$auth['amount_cents']!==(int)$a['amount_cents']||(int)$auth['fee_cents']!==(int)$a['fee_cents']||$workerOrder['purchase_authorized_total_cents']===null)throw new RuntimeException('Payment authorization amount changed.');
