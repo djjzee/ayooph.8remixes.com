@@ -218,7 +218,7 @@ if(($_GET['view']??'')==='pricing'){
  <?php
  $mpPricingLinks=['pricing-form'=>'Delivery Pricing','commission-form'=>'Commissions','vehicle-form'=>'Vehicle Coverage','fare-form'=>'Vehicle Earnings','incentive-form'=>'Rider Incentives','operations'=>'Profit & Operations','store-payment-form'=>'Rider Store Payments'];
  $mpLegacyGroups=['SYSTEM & OPERATIONS'=>['business-system'=>'General & Support','smart-dispatch'=>'Smart Dispatch','cod'=>'COD Policy','vendor'=>'Vendor Payouts','rider'=>'Rider Payouts','security'=>'Security','smart_pabili'=>'Pabili Approval'], 'ADVANCED / FALLBACK'=>['business-rider-pricing'=>'Advanced Road Rates','commissions'=>'Versioned Commissions','delivery'=>'Versioned Delivery Rules','business-delivery'=>'Legacy Delivery','business-pabili'=>'Pabili Pricing','business-pharmacy'=>'Pharmacy Pricing','business-commission'=>'Fallback Commission','business-payout'=>'Fallback Payouts']];
- $mpPanel='pricing-form';foreach(['commission_saved'=>'commission-form','vehicle_saved'=>'vehicle-form','fare_saved'=>'fare-form','incentive_saved'=>'incentive-form'] as $flag=>$target)if(isset($_GET[$flag]))$mpPanel=$target;
+ $mpPanel=!empty($storeSourceError)?'store-payment-form':'pricing-form';foreach(['commission_saved'=>'commission-form','vehicle_saved'=>'vehicle-form','fare_saved'=>'fare-form','incentive_saved'=>'incentive-form'] as $flag=>$target)if(isset($_GET[$flag]))$mpPanel=$target;
  if($error) $mpPanel=['commission'=>'commission-form','vehicle'=>'vehicle-form','fare'=>'fare-form','incentive'=>'incentive-form'][(string)($_POST['pricing_action']??'')]??'pricing-form';
  $mpBase='smart_pabili_v3.php?view=pricing&city='.$cityId;
  ?>
@@ -282,7 +282,7 @@ if(($_GET['view']??'')==='pricing'){
  <div class="mp-actions"><span class="mp-dirty">No unsaved changes</span><button type="button" class="mp-secondary" data-master-reset hidden>Cancel changes</button><button type="submit" <?=$engine?'':'disabled'?>>Save funded incentives</button>
  <?php if($incentiveOverride):?><button name="inherit_incentive" value="1" type="submit">Inherit global incentives</button><?php elseif(!$cityId&&$incentiveActive):?><button name="disable_incentive" value="1" type="submit">Disable incentives</button><?php endif;?>
  </div></section></form></details>
- <details class="mp-accordion" id="panel-store-payment-form" data-master-section="store-payment-form"><summary><span>Rider store payments<small>External personal advances and protected funding sources.</small></span></summary>
+ <details class="mp-accordion" id="panel-store-payment-form" data-master-section="store-payment-form" <?=$mpPanel==='store-payment-form'?'open':''?>><summary><span>Rider store payments<small>External personal advances and protected funding sources.</small></span></summary>
  <section><h2>Payment sources</h2><p>Global policy for new and existing eligible rider-funded LIVE COD purchases. Changing the switch does not move money.</p>
  <?php if(!empty($storeSourceError)):?><p class="alert"><?=e($storeSourceError)?></p><?php endif;?>
  <form method="post" id="store-payment-form"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="pricing_action" value="store_payment_sources">
