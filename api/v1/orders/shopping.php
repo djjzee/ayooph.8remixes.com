@@ -15,6 +15,6 @@ try{
  if(!$allowed)throw new RuntimeException('Order not found.');
  if($o['fulfillment_mode']!=='smart_pabili'){$pdo->commit();ayooJson(['success'=>true,'data'=>['shopping'=>null]]);}
  ayooSpExpire($pdo,$o);
- $data=$method==='POST'?ayooSpAction($pdo,$o,$user,$in):ayooSpPayload($pdo,(int)$o['id']);
+ $data=$method==='POST'?ayooSpAction($pdo,$o,$user,$in):ayooSpPayload($pdo,(int)$o['id'],(string)$user['role']);
  $pdo->commit();ayooJson(['success'=>true,'data'=>['shopping'=>$data]]);
 }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();$business=$e instanceof RuntimeException&&!($e instanceof PDOException);if(!$business)error_log('[AYOO shopping] '.$e->getMessage());ayooJson(['success'=>false,'message'=>$business?$e->getMessage():'Unable to update shopping.'],409);}
