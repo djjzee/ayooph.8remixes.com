@@ -28,10 +28,10 @@ superseded = {
     "api/v1/_smart_pabili_qrph.php": "f4d4e5cba4e052e02e43f5e03c90313337f4fd57",
     "api/v1/_smart_pabili_v3.php": "b26bb24311dc5d38949e9fa4d83c994b1acde8bb",
     "api/v1/_smart_pabili_v2.php": "0d703956d6d78ff9dbed5849afe06da6ed1fe7c5",
-    "api/v1/_smart_pabili_v3_orders.php": "0a7f090d02a25ca3008cb4a33706fcb25ad1fb1d",
+    "api/v1/_smart_pabili_v3_orders.php": "19d4ba0f1a4701db43c1276ae6bb6b6a0606ed50",
     "api/v1/_smart_pabili_v3_proofs.php": "0a77e358bbf773b57660e3852215f44b4c9d9a05",
-    "api/v1/_smart_pabili_v3_payments.php": "5ccbce09ce9738163fee74afa3284bc7f0816cd0",
-    "admin/smart_pabili_v3.php": "eaebb251401b1266c2cb06846064114a61b08876",
+    "api/v1/_smart_pabili_v3_payments.php": "02f299bde4fc7e1869c008369491aacd41e1b4a8",
+    "admin/smart_pabili_v3.php": "90ca942d0ade180f13933b91ef7bc420fcca2d10",
     "api/v1/orders/purchase.php": "f0a5260f6de337bb169dfa513c1731d799964c42",
 }
 modern = Path("deployment/deploy-pabili-cart-merchant-qr.sh").read_text()

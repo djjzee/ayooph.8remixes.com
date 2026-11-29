@@ -5,6 +5,13 @@ function ayooSpV3WalletCoverage(PDO $pdo,int $customer,int $extra=0):void {
  $q=$pdo->prepare('SELECT COALESCE(SUM(-e.amount_cents),0) FROM ayoo_wallet_entries e JOIN ayoo_wallet_accounts a ON a.id=e.account_id JOIN ayoo_wallet_events v ON v.id=e.event_id WHERE a.user_id=? AND v.livemode=? AND e.amount_cents<0');$q->execute([$customer,ayooFinancialLivemode()]);$spent=(int)$q->fetchColumn();
  if($verified<$spent+$extra)throw new RuntimeException('verified_prepaid_required: Top up AYOO Pay through verified PayMongo payment acceptance before ordering or approving additional payment. Earnings/COD allocation alone do not prove customer prepayment.');
 }
+/** Company QR per-purchase ceiling in centavos; lower configured caps still apply. */
+function ayooSpV3CompanyAmountAllowed(int $amount,int $fee,int $cap):bool {
+ return $cap>=1&&$cap<=200000&&$amount>=1&&$amount<=$cap&&$fee>=0&&$fee<=$cap-$amount;
+}
+function ayooSpV3CompanyConfiguredCap():int {
+ return (int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_MAX_CENTS','200000');
+}
 /**
  * Allowlisted, OFF-by-default live COD preparation only. This function NEVER
  * authorizes outgoing QR. It requires a separately approved, activated PayMongo
@@ -16,9 +23,9 @@ function ayooSpV3LiveCodPilot(PDO $pdo,array $o):bool {
      ||ayooEnv('AYOO_V3_LIVE_COD_PILOT_ENABLED','0')!=='1')return false;
   $vendor=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_VENDOR_ID','0');
   $rider=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_RIDER_ID','0');
-  $cap=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_MAX_CENTS','500');
+  $cap=ayooSpV3CompanyConfiguredCap();
   $items=ayooSpCents($o['subtotal']??'0');
-  if($vendor<1||$rider<1||$cap<1||$cap>500||$items<1||$items>$cap
+  if($vendor<1||$rider<1||!ayooSpV3CompanyAmountAllowed($items,0,$cap)
      ||(int)($o['vendor_id']??0)!==$vendor
      ||(int)($o['financial_livemode']??-1)!==1)return false;
   // Checkout has no assigned rider yet. Once assigned, only the explicitly

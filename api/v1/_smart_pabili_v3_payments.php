@@ -67,6 +67,7 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
   if(!$s['personal_enabled']||$store['classification']!=='verified_pabili_partner')throw new RuntimeException('personal_qr_disabled: Unknown personal accounts cannot be paid.');
   $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='personal_first_use' AND status='approved' AND livemode=? AND approved_at_utc>UTC_TIMESTAMP()-INTERVAL 1 DAY");$q->execute([ayooFinancialLivemode()]);$reviewed=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $json){$p=json_decode($json,true);if((int)($p['recipient_id']??0)===(int)$recipient['id']&&(int)($p['order_id']??0)===(int)$o['id'])$reviewed=true;}if(!$reviewed)throw new RuntimeException('personal_enhanced_review_required: Order-specific independent first-use review required.');
  }
+ if(ayooFinancialLivemode()===1&&!ayooSpV3CompanyAmountAllowed($amount,$fee,ayooSpV3CompanyConfiguredCap()))throw new RuntimeException('company_order_cap_exceeded: Store total plus reserved fee exceeds the configured company QR limit (maximum PHP 2,000).');
  $cap=$recipient['kind']==='personal_gcash'?(int)$s['personal_cap']:(int)$s['merchant_cap'];if($amount<1||$amount+$fee>$cap)throw new RuntimeException('order_cap_exceeded: Purchase and fees exceed the configured pilot limit.');
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1");$q->execute([(int)$o['id']]);if($q->fetchColumn())throw new RuntimeException('existing_payment_attempt: Reconcile the existing attempt. Unknown or failed payments cannot be blindly resubmitted.');
  foreach([['rider_id',(int)$o['rider_id'],(int)$s['rider_day_cap']],['recipient_id',(int)$recipient['id'],(int)$s['recipient_day_cap']],['',0,(int)$s['global_day_cap']]] as [$field,$value,$limit]){
@@ -336,7 +337,7 @@ function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
  $decoded=ayooSpV3Qr($qr);$amount=(int)$attempt['amount_cents'];$reference=(string)$attempt['reference_number'];
  if(!ayooSpV3CompanyRecipientMatches($recipient,$c)||!$decoded['merchant_p2m_candidate']
     ||!hash_equals($c['recipient_fingerprint'],$decoded['fingerprint'])
-    ||$amount<1||$amount>500||($decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)
+    ||!ayooSpV3CompanyAmountAllowed($amount,(int)$attempt['fee_cents'],ayooSpV3CompanyConfiguredCap())||($decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)
     ||!preg_match('/^AYM2[A-F0-9]{20}$/D',$reference))throw new RuntimeException('company_transfer_recipient_or_pilot_amount_invalid');
  $http=ayooSpV3CompanyHttp();
  $wallets=$http('GET','/v2/wallets/?fields=balance',null,null);$rows=$wallets['data']??null;$available=null;

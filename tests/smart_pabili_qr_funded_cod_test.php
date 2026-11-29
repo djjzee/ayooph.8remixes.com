@@ -45,7 +45,12 @@ fundedCodAssert(str_contains($cod,'ayooSpV3AfterFundedCodRemittance($pdo,$remitt
 fundedCodAssert(str_contains($phase,'ayooCodNetCollectedCents'), 'Gross COD minus cash-retained rider earning determines credit exposure');
 fundedCodAssert(str_contains($order,'AYOO_V3_LIVE_COD_PILOT_ENABLED'), 'Live COD pilot default-off env gate exists');
 fundedCodAssert(str_contains($order,'AYOO_V3_LIVE_COD_PILOT_VENDOR_ID')&&str_contains($order,'AYOO_V3_LIVE_COD_PILOT_RIDER_ID'), 'Only one approved store and rider can trial live COD');
-fundedCodAssert(str_contains($order,'$cap>500'), 'Per-purchase live pilot hard maximum is ₱5');
+require_once $base.'api/v1/_smart_pabili_v3_orders.php';
+fundedCodAssert(ayooSpV3CompanyAmountAllowed(200000,0,200000),'PHP 2,000 exact company QR ceiling');
+fundedCodAssert(ayooSpV3CompanyAmountAllowed(199000,1000,200000),'Reserved fee counts toward ceiling');
+foreach([[200001,0,200000],[200000,1,200000],[501,0,500],[1,0,200001],[1,-1,200000],[0,0,200000]] as $bad)
+ fundedCodAssert(!ayooSpV3CompanyAmountAllowed(...$bad),'Reject excess, invalid fee or lower configured limit');
+fundedCodAssert(substr_count($pay,'ayooSpV3CompanyAmountAllowed(')>=2,'Actual amount and fee checked at authorization and provider execution');
 fundedCodAssert(str_contains($order,'ayooSpV3CanCheckout($pdo)'), 'Live COD pilot still requires independently approved outgoing provider capabilities');
 fundedCodAssert(str_contains($pay,"'/v3/qr/mpm/execute'")&&str_contains($pay,'company_transfer_not_durably_claimed')&&str_contains($pay,'ayooSpV3CompanyRecipientMatches'), 'Company pilot sends only after durable claim and approved beneficiary binding');
 fundedCodAssert(str_contains($pay,'outgoing_provider_adapter_unverified')&&str_contains($pay,'company_transfer_lookup_pending_or_ambiguous'), 'Missing contract or ambiguous provider status fails closed without resending');
