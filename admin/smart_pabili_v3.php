@@ -41,7 +41,7 @@ if(($_GET['view']??'')==='pricing'){
    };
    $probe('LIVE wallet access',static function()use($cfg,$shape):string{
     // Canonical trailing slash observed on LIVE API: no authenticated redirects.
-    $r=ayooPaymongoApi('GET','/v2/wallets/',null,$cfg);
+    $r=ayooPaymongoApi('GET','/v2/wallets/?fields=balance',null,$cfg);
     $rows=$r['data']??null;
     if(!is_array($rows))throw new RuntimeException('Unknown wallet list shape.');
     if(!array_is_list($rows)){
