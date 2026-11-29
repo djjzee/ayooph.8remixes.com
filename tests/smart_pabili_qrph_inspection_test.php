@@ -68,7 +68,7 @@ verifyQr(str_contains($inspect,'approved_qr_ready_for_rider_confirmation'),'Appr
 verifyQr(str_contains($inspect,'personal_gcash_not_approved_or_disabled'),'Unapproved Personal GCash QR is held before payment');
 verifyQr(str_contains($inspect,'personal_qr_detected'),'Inspection distinguishes Personal GCash P2P from merchant QR');
 verifyQr(str_contains($inspect,'ayooSpV3CanCheckout'),'Outbound payment still requires account-specific live authorization');
-verifyQr(str_contains($backend,'merchant_confirmation_required:')&&str_contains($backend,'recipient_revoked:'),
+verifyQr(str_contains($backend,'recipient_confirmation_required:')&&str_contains($backend,'recipient_revoked:'),
  'Final authorize requires rider confirmation and preserves recipient revocation');
 
 $financeReview=(string)file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3.php');
