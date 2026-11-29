@@ -116,7 +116,7 @@ declare -A EXPECTED_NEW=(
  ["api/v1/_smart_pabili_qrph.php"]="f4d4e5cba4e052e02e43f5e03c90313337f4fd57"
  ["api/v1/_smart_pabili_v3_payments.php"]="3c52b1c7fae22e0192f70ed812d1c026d4de676a"
  ["api/v1/_smart_pabili_v3.php"]="fdc650929d9fdc6c1d07b4b50df0c757c768e2a2"
- ["admin/smart_pabili_v3.php"]="f3e7883a5fd7c75c5773245be2ac6a627f64d57d"
+ ["admin/smart_pabili_v3.php"]="a09434c3b92492997b129963ccc57735930b878e"
  ["assets/pabili-catalog.js"]="22fea4759dd707b5ce8e3df3dc9b1bca80f8e6a1"
  ["api/v1/orders/purchase.php"]="150b6bd805b7edc404e5c3a97e630b4fec9da6d6"
 )
