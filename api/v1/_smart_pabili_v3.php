@@ -146,13 +146,18 @@ function ayooSpV3WalletSourceBalances(PDO $pdo,int $riderId):array {
  ayooWalletSync($pdo,$userId);$account='user:'.$userId;
  $q=$pdo->prepare("SELECT
   COALESCE(SUM(CASE WHEN e.amount_cents>0 AND v.event_key NOT LIKE 'sp:v3:source-release:%' THEN e.amount_cents ELSE 0 END),0) credits,
-  COALESCE(SUM(CASE WHEN e.amount_cents>0 AND (v.event_key LIKE 'rider-earning:%' OR v.event_key='rider-earning-reserve-release:v1' OR v.event_key=?) THEN e.amount_cents ELSE 0 END),0) earnings,
+  COALESCE(SUM(CASE WHEN e.amount_cents>0 AND (
+    v.event_key LIKE 'rider-earning:%' OR v.event_key LIKE 'rider-earning-reserve-release:%' OR v.event_key=?
+    OR (v.event_key LIKE 'topup:%' AND EXISTS(SELECT 1 FROM ayoo_wallet_topups t WHERE CONCAT('topup:',t.reference)=v.event_key AND t.user_id=? AND t.livemode=? AND t.status='paid' AND (t.request_key LIKE 'codreserve_%' OR t.request_key LIKE 'codremit_%')))
+  ) THEN e.amount_cents ELSE 0 END),0) earnings,
+  COALESCE(SUM(CASE WHEN e.amount_cents>0 AND v.event_key LIKE 'topup:%'
+    AND EXISTS(SELECT 1 FROM ayoo_wallet_topups t WHERE CONCAT('topup:',t.reference)=v.event_key AND t.user_id=? AND t.livemode=? AND t.status='paid' AND t.request_key NOT LIKE 'codreserve_%' AND t.request_key NOT LIKE 'codremit_%')
+    THEN e.amount_cents ELSE 0 END),0) ayoo_pay_topups,
   COALESCE(SUM(CASE WHEN e.amount_cents<0 AND v.event_key NOT LIKE 'sp:v3:source-reserve:%' THEN -e.amount_cents ELSE 0 END),0) generic_debits
   FROM ayoo_wallet_accounts a JOIN ayoo_wallet_entries e ON e.account_id=a.id JOIN ayoo_wallet_events v ON v.id=e.event_id
   WHERE a.account_key=? AND v.livemode=?");
- $q->execute(['opening:'.$userId,$account,ayooFinancialLivemode()]);$r=$q->fetch(PDO::FETCH_ASSOC)?:[];
- $credits=(int)($r['credits']??0);$earnings=(int)($r['earnings']??0);$debits=(int)($r['generic_debits']??0);
- $q=$pdo->prepare("SELECT COALESCE(SUM(amount_cents),0) FROM ayoo_wallet_topups WHERE user_id=? AND livemode=? AND status='paid'");$q->execute([$userId,ayooFinancialLivemode()]);$topups=(int)$q->fetchColumn();
+ $q->execute(['opening:'.$userId,$userId,ayooFinancialLivemode(),$userId,ayooFinancialLivemode(),$account,ayooFinancialLivemode()]);$r=$q->fetch(PDO::FETCH_ASSOC)?:[];
+ $credits=(int)($r['credits']??0);$earnings=(int)($r['earnings']??0);$topups=(int)($r['ayoo_pay_topups']??0);$debits=(int)($r['generic_debits']??0);
  $other=max(0,$credits-$topups-$earnings);$payBase=max(0,$topups+$other-$debits);$earningBase=max(0,$earnings-max(0,$debits-$topups-$other));
  $q=$pdo->prepare("SELECT funding_source,COALESCE(SUM(amount_cents),0) reserved FROM ayoo_sp_v3_reservations r JOIN orders o ON o.id=r.order_id WHERE o.rider_id=? AND r.livemode=? AND r.state IN('held','submitted','spent') AND NOT EXISTS(SELECT 1 FROM ayoo_sp_v3_attempts a WHERE a.order_id=r.order_id AND a.status='failed') GROUP BY funding_source");
  $q->execute([$riderId,ayooFinancialLivemode()]);$reserved=['ayoo_pay'=>0,'rider_earnings'=>0];foreach($q->fetchAll(PDO::FETCH_ASSOC) as $x)if(isset($reserved[$x['funding_source']]))$reserved[$x['funding_source']]=(int)$x['reserved'];
