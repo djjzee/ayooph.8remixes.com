@@ -9,6 +9,19 @@ if(($_GET['view']??'')==='pricing'){
  require_once dirname(__DIR__).'/api/v1/_service_area.php';
  if(!adminHasPermission('settings.manage',$admin)||!in_array((string)($admin['admin_level']??''),['master','ceo'],true)){http_response_code(403);exit('Master/CEO settings permission required.');}
  $masterLegacyTab=(string)($_GET['tab']??'');
+ if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['pricing_action']??'')==='store_payment_sources'){
+  verifyCsrf();
+  try{
+   $new=($_POST['personal_ewallet']??'0')==='1'?'1':'0';
+   if($new==='1'&&!ayooSpCashReady($pdo))throw new RuntimeException('Install the existing cash advance ledger first.');
+   $pdo->beginTransaction();
+   $q=$pdo->prepare("SELECT setting_value FROM system_settings WHERE setting_key='master_personal_ewallet_enabled' FOR UPDATE");$q->execute();$old=$q->fetchColumn();
+   $pdo->prepare("INSERT INTO system_settings(setting_key,setting_value,setting_group,description,updated_by) VALUES('master_personal_ewallet_enabled',?,'smart_dispatch','Allow external personal e-wallet purchase declarations for rider-funded LIVE COD.',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by=VALUES(updated_by)")->execute([$new,$actor]);
+   $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,details_json,ip_address) VALUES(?,?,?,?,?)')->execute([$actor,'master_store_payment_sources.saved','system_settings',json_encode(['before'=>$old,'after'=>$new],JSON_THROW_ON_ERROR),substr((string)($_SERVER['REMOTE_ADDR']??''),0,64)]);
+   $pdo->commit();header('Location: smart_pabili_v3.php?view=pricing&city='.(int)($_GET['city']??0).'#store-payment-form');exit;
+  }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$storeSourceError=$ex instanceof PDOException?'Payment source save failed.':$ex->getMessage();}
+ }
+
  if($masterLegacyTab==='password'){header('Location: account.php');exit;}
  $masterLegacyAllowed=['commissions','delivery','smart_pabili','cod','vendor','rider','security','business-delivery','business-pabili','business-rider-pricing','business-pharmacy','business-commission','business-payout','smart-dispatch','business-system'];
  if($masterLegacyTab!==''&&!in_array($masterLegacyTab,$masterLegacyAllowed,true)){http_response_code(404);exit('Settings category not found.');}
@@ -148,7 +161,7 @@ if(($_GET['view']??'')==='pricing'){
   }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$error=$ex instanceof PDOException?'Commission save failed; no rates changed.':$ex->getMessage();}
  }
  $fields=['customer_base'=>['Customer delivery base fee',0,200,1],'rider_base'=>['Rider base earnings',0,200,1],'per_km'=>['Additional fee per road km (customer and rider)',0,50,1],'included_km'=>['Included delivery distance (km)',0,10,0.1],'cost_reserve'=>['Estimated costs reserve per order',0,50,1],'minimum_margin'=>['Minimum delivery margin after reserve',0,30,1]];
- if($masterLegacyTab===''&&($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&!in_array(($_POST['pricing_action']??''),['commission','vehicle','fare','incentive'],true)){
+ if($masterLegacyTab===''&&($_SERVER['REQUEST_METHOD']??'GET')==='POST'&&!in_array(($_POST['pricing_action']??''),['commission','vehicle','fare','incentive','store_payment_sources'],true)){
   verifyCsrf();
   try{
    if(!$engine)throw new RuntimeException('Official road-distance pricing is disabled. Enable it through existing settings first.');
@@ -203,9 +216,9 @@ if(($_GET['view']??'')==='pricing'){
  <div class="sidebar-scrim" data-menu-close></div><main class="main ayoo-main"><header class="topbar ayoo-topbar"><button class="menu-btn" type="button" data-menu aria-label="Open navigation">☰</button><div class="topbar-title"><span class="top-kicker">BUSINESS CONTROL</span><h1>Master System Settings</h1><p>Manage pricing, commissions, vehicles and funded incentives.</p></div><div class="topbar-right"><a class="btn ghost" href="smart_pabili_v3.php">Payment Settings</a><div class="top-admin"><div class="avatar"><?=e(strtoupper(substr((string)$admin['name'],0,1)))?></div><div><b><?=e($admin['name'])?></b><small><?=e((string)(($admin['role_name']??'')?:adminLevelLabel((string)($admin['admin_level']??''))))?></small></div></div></div></header><div class="mp">
  <div class="mp-summary"><p><span class="mp-mode"><?=ayooFinancialLivemode()===1?'LIVE':'TEST'?> MODE</span> &nbsp; Rates apply to new bookings only.</p><a href="smart_pabili_v3.php?view=advanced">Finance approvals</a></div>
  <?php
- $mpPricingLinks=['pricing-form'=>'Delivery Pricing','commission-form'=>'Commissions','vehicle-form'=>'Vehicle Coverage','fare-form'=>'Vehicle Earnings','incentive-form'=>'Rider Incentives','operations'=>'Profit & Operations'];
+ $mpPricingLinks=['pricing-form'=>'Delivery Pricing','commission-form'=>'Commissions','vehicle-form'=>'Vehicle Coverage','fare-form'=>'Vehicle Earnings','incentive-form'=>'Rider Incentives','operations'=>'Profit & Operations','store-payment-form'=>'Rider Store Payments'];
  $mpLegacyGroups=['SYSTEM & OPERATIONS'=>['business-system'=>'General & Support','smart-dispatch'=>'Smart Dispatch','cod'=>'COD Policy','vendor'=>'Vendor Payouts','rider'=>'Rider Payouts','security'=>'Security','smart_pabili'=>'Pabili Approval'], 'ADVANCED / FALLBACK'=>['business-rider-pricing'=>'Advanced Road Rates','commissions'=>'Versioned Commissions','delivery'=>'Versioned Delivery Rules','business-delivery'=>'Legacy Delivery','business-pabili'=>'Pabili Pricing','business-pharmacy'=>'Pharmacy Pricing','business-commission'=>'Fallback Commission','business-payout'=>'Fallback Payouts']];
- $mpPanel='pricing-form';foreach(['commission_saved'=>'commission-form','vehicle_saved'=>'vehicle-form','fare_saved'=>'fare-form','incentive_saved'=>'incentive-form'] as $flag=>$target)if(isset($_GET[$flag]))$mpPanel=$target;
+ $mpPanel=!empty($storeSourceError)?'store-payment-form':'pricing-form';foreach(['commission_saved'=>'commission-form','vehicle_saved'=>'vehicle-form','fare_saved'=>'fare-form','incentive_saved'=>'incentive-form'] as $flag=>$target)if(isset($_GET[$flag]))$mpPanel=$target;
  if($error) $mpPanel=['commission'=>'commission-form','vehicle'=>'vehicle-form','fare'=>'fare-form','incentive'=>'incentive-form'][(string)($_POST['pricing_action']??'')]??'pricing-form';
  $mpBase='smart_pabili_v3.php?view=pricing&city='.$cityId;
  ?>
@@ -269,6 +282,20 @@ if(($_GET['view']??'')==='pricing'){
  <div class="mp-actions"><span class="mp-dirty">No unsaved changes</span><button type="button" class="mp-secondary" data-master-reset hidden>Cancel changes</button><button type="submit" <?=$engine?'':'disabled'?>>Save funded incentives</button>
  <?php if($incentiveOverride):?><button name="inherit_incentive" value="1" type="submit">Inherit global incentives</button><?php elseif(!$cityId&&$incentiveActive):?><button name="disable_incentive" value="1" type="submit">Disable incentives</button><?php endif;?>
  </div></section></form></details>
+ <details class="mp-accordion" id="panel-store-payment-form" data-master-section="store-payment-form" <?=$mpPanel==='store-payment-form'?'open':''?>><summary><span>Rider store payments<small>External personal advances and protected funding sources.</small></span></summary>
+ <section><h2>Payment sources</h2><p>Global policy for new and existing eligible rider-funded LIVE COD purchases. Changing the switch does not move money.</p>
+ <?php if(!empty($storeSourceError)):?><p class="alert"><?=e($storeSourceError)?></p><?php endif;?>
+ <form method="post" id="store-payment-form"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="pricing_action" value="store_payment_sources">
+ <div class="mp-fields"><div class="field"><h3>Personal cash</h3><p><?=ayooSpCashReady($pdo)?'Existing cash advance ledger available.':'Cash ledger unavailable.'?></p></div>
+ <div class="field"><h3>Personal GCash / Maya</h3><label><input type="checkbox" name="personal_ewallet" value="1" <?=ayooSpPersonalWalletEnabled($pdo)?'checked':''?>> Allow already-paid external e-wallet declarations</label><p>Actual transaction reference and receipt required. No AYOO transfer is made.</p></div>
+ <div class="field"><h3>AYOO Pay / Rider Earnings</h3><p>Locked — requires verified outgoing provider and atomic wallet reservation / debit / reversal ledger.</p></div>
+ <div class="field"><h3>AYOO Funds</h3><p>Existing secure merchant funding flow only. Rider-funded COD is not eligible; provider and device gates remain mandatory.</p></div></div>
+ <details class="mp-note" open><summary>LIVE merchant payment readiness</summary>
+ <p>Outgoing merchant execution and status polling are not yet implemented for an approved provider contract. Incoming QR Ph checkout does not provide this capability.</p>
+ <?php if(ayooFinancialLivemode()===1&&ayooSpV3Ready($pdo)):try{ayooSpV3LiveGate($pdo);$gateReason='Configuration checks passed; outgoing adapter still pending.';}catch(RuntimeException $ex){$gateReason=explode(':',$ex->getMessage(),2)[0];}catch(Throwable $ex){$gateReason='Readiness check unavailable.';}?><p>Current configuration gate: <?=e($gateReason)?></p><?php endif;?>
+ <p>Required: verified funded provider wallet, merchant identity validation, outgoing execution and status contract, fees and reconciliation, owner authorization, and source-specific wallet reservations. No toggle on this page releases the outgoing kill switch.</p>
+ <p><a href="smart_pabili_v3.php?view=advanced">Open secure payment / device approvals</a></p></details>
+ <button type="submit">Save payment policy</button></form></section></details>
  <details class="mp-accordion" id="panel-operations" data-master-section="operations"><summary><span>Profit &amp; operations<small>Order activity and recorded settlement share.</small></span></summary><section id="operations"><h2>Operations &amp; settled revenue</h2>
  <?php
  $ops=null;$settled=null;
@@ -472,7 +499,7 @@ try{
  if($lookupRider){$q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_devices WHERE rider_id=? AND status='approved'");$q->execute([$lookupRider]);$deviceApproved=(bool)$q->fetchColumn();}
 }catch(Throwable $ex){$codReadError=true;}
 
-$cashClaims=$cashReady?$pdo->query("SELECT c.id,c.order_id,c.rider_id,c.amount_cents,c.status,c.reviewed_by,c.declared_at_utc,c.reimbursement_reference FROM ayoo_sp_rider_cash_advances c WHERE c.livemode=$mode ORDER BY c.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC):[];
+$cashClaims=$cashReady?$pdo->query("SELECT c.id,c.order_id,c.rider_id,c.amount_cents,c.status,c.reviewed_by,c.declared_at_utc,c.reimbursement_reference,c.request_key FROM ayoo_sp_rider_cash_advances c WHERE c.livemode=$mode ORDER BY c.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC):[];
 function v3Fields(array $fields):void{foreach($fields as $key=>$label)echo '<label>'.e($label).'<input name="'.e($key).'" required></label>';}
 function v3Start(string $kind):void{echo '<form method="post"><input type="hidden" name="csrf" value="'.e(csrfToken()).'"><input type="hidden" name="action" value="propose"><input type="hidden" name="kind" value="'.e($kind).'">';}
 function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ characters)']);echo '<button class="btn primary">Submit for independent Finance approval</button></form>';}
@@ -505,8 +532,8 @@ function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ char
 <section class="panel"><h2>Controlled exceptions</h2><?php v3Start('receiptless');v3Fields(['order_id'=>'Order ID','actual_cents'=>'Confirmed outgoing retail amount','itemized_note'=>'Itemized purchase details','store_acknowledgment'=>'Independently checked store acknowledgment']);v3End();v3Start('incident');v3Fields(['incident_id'=>'Incident ID']);?><select name="resolution"><option>evidence_reviewed</option><option>recovery_pending</option><option>closed_no_money_moved</option></select><?php v3End();?></section>
 <section class="panel"><h2>Independent approval queue</h2><?php foreach($changes as $c):?><p>#<?=(int)$c['id']?> <?=e($c['kind'].' · '.$c['status'].' · '.$c['reason'])?> · proposed by <?=(int)$c['proposed_by']?></p><pre><?php $preview=json_decode($c['payload_json'],true);unset($preview['qr_encrypted']);echo e(json_encode($preview,JSON_PRETTY_PRINT));?></pre><?php if($c['status']==='pending'&&(int)$c['proposed_by']!==$actor):?><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="approve"><input type="hidden" name="change_id" value="<?=(int)$c['id']?>"><button class="btn primary">Independently approve #<?=(int)$c['id']?></button></form><?php endif;endforeach;?></section>
 <section class="panel"><h2>Branches / emergency freeze</h2><?php foreach($stores as $s):?><p><?=e(json_encode($s))?></p><form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="freeze"><input type="hidden" name="vendor_id" value="<?=(int)$s['vendor_id']?>"><input name="reason" placeholder="Freeze reason" required><button class="btn danger">Freeze branch now</button></form><?php endforeach;?></section>
-<section class="panel"><h2>Rider Cash Advances</h2>
-<p>Personal cash spent at stores is tracked separately from rider earnings and COD. Verify the receipt and pickup/drop-off photos. A second Finance reviewer must attest to an actual external reimbursement.</p>
+<section class="panel"><h2>Rider Personal Advances</h2>
+<p>Personal cash and externally paid e-wallet advances are tracked separately from rider earnings and COD. Verify the receipt and pickup/drop-off photos. A second Finance reviewer must attest to an actual external reimbursement.</p>
 <?php if(!$cashReady):?>
  <p>Install the cash-advance ledger once. Existing QR and orders remain unchanged.</p>
  <form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="cash_install"><button class="btn primary">Install Cash Advance Ledger</button></form>
@@ -515,7 +542,7 @@ function v3End():void{v3Fields(['reason'=>'Reason / evidence reference (10+ char
  <article class="panel">
   <p><strong>Claim #<?=(int)$claim['id']?> · Order <?=(int)$claim['order_id']?></strong><br>
   Rider #<?=(int)$claim['rider_id']?> · ₱<?=e(number_format(((int)$claim['amount_cents'])/100,2))?> · <?=e($claim['status'])?><br>
-  Declared <?=e((string)$claim['declared_at_utc'])?></p>
+  Declared <?=e((string)$claim['declared_at_utc'])?><br>Source: <?=e(ayooSpPersonalWalletSource($claim))?><?php if(ayooSpPersonalWalletSource($claim)!=='rider_cash'):?> · Declared reference: <?=e(substr((string)$claim['request_key'],strlen(ayooSpPersonalWalletSource($claim))+1))?><?php endif;?></p>
   <?php if($claim['status']==='declared'):?>
   <p>Approve only after delivered order, exact cashier amount and independently reviewed receipt, pickup and drop-off images.</p>
   <form method="post"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="action" value="cash_review"><input type="hidden" name="claim_id" value="<?=(int)$claim['id']?>">

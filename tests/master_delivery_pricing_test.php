@@ -30,7 +30,7 @@ echo "PASS: delivery spread and quote integration checks\n";
   $billed=ayooMasterBillableKm((float)$km,$p);
   if(abs(round($p['customer_base']+$billed*$p['per_km'],2)-$customer)>0.00001||abs(round($p['rider_base']+$billed*$p['per_km'],2)-$rider)>0.00001)throw new RuntimeException('Unexpected fare at '.$km.' km');
   $vehicle=ayooMasterVehicleFareQuote($p,$billed,0.0,(float)$customer,0.0);
-  if($vehicle===null||$vehicle['motorcycle_cents']!==(int)round($rider*100)||$vehicle['bicycle_cents']>(int)round(($customer-5)*100))throw new RuntimeException('Vehicle fare funding mismatch at '.$km.' km');
+  if($vehicle===null||$vehicle['motorcycle']!==(int)round($rider*100)||$vehicle['bicycle']>(int)round(($customer-5)*100))throw new RuntimeException('Vehicle fare funding mismatch at '.$km.' km');
  }
  if(ayooMasterBillableKm(0.8,[])!==1.0||ayooMasterBillableKm(1.1,['distance_mode'=>'started','included_km'=>1])!==2.0)throw new RuntimeException('Legacy billing changed without activation.');
  if(ayooMasterBillableKm(1.5,['distance_mode'=>'proportional','included_km'=>2])!==0.0)throw new RuntimeException('Included distance not respected.');

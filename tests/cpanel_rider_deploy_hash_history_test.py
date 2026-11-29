@@ -19,25 +19,27 @@ old = values("EXPECTED_OLD")
 prev = values("PREVIOUS_REVIEWED")
 assert len(new) == 15 and set(new) == set(old), "Source deployment scope must remain unchanged"
 # The Rider cash-advance script is a historical, fixed-SHA installer. Four
-# of its inputs now have an independently reviewed QR/merchant-only update.
+# of its inputs now have independently reviewed successor releases.
 # The old installer must NEVER silently accept those new files; deployment
-# of the new release uses its own separately SHA-pinned seven-file script.
+# of the new release uses its own separately SHA-pinned scoped script.
 superseded = {
+    "api/v1/_smart_pabili_rider_cash.php": "b8b5dcc2044b61a1cf7996086effe737c22dc1c0",
+    "api/v1/_cod_allocation_policy.php": "ffcc4c8333629866b6fb2bfcce0f6f5c6a115029",
     "api/v1/_smart_pabili_qrph.php": "f4d4e5cba4e052e02e43f5e03c90313337f4fd57",
     "api/v1/_smart_pabili_v3.php": "fdc650929d9fdc6c1d07b4b50df0c757c768e2a2",
     "api/v1/_smart_pabili_v2.php": "0d703956d6d78ff9dbed5849afe06da6ed1fe7c5",
-    "api/v1/_smart_pabili_v3_orders.php": "7eea95f6ae2dadc11a2c885cc752cef84894c0e4",
-    "api/v1/_smart_pabili_v3_proofs.php": "0e2b040dcae806f14d4ad9745cdd545732eef187",
-    "api/v1/_smart_pabili_v3_payments.php": "aa03999fb7d1bf09f5108350ab8b1bef843b1c3b",
-    "admin/smart_pabili_v3.php": "60ac9f31b7d018a8fb33ed1a66301698502523a7",
-    "api/v1/orders/purchase.php": "86e82694537899b0ab91733e369f2c1236a82cb7",
+    "api/v1/_smart_pabili_v3_orders.php": "70449e7a0c3c0a80ea2b9e200530515e5f8e7c60",
+    "api/v1/_smart_pabili_v3_proofs.php": "0a77e358bbf773b57660e3852215f44b4c9d9a05",
+    "api/v1/_smart_pabili_v3_payments.php": "3c52b1c7fae22e0192f70ed812d1c026d4de676a",
+    "admin/smart_pabili_v3.php": "a09434c3b92492997b129963ccc57735930b878e",
+    "api/v1/orders/purchase.php": "150b6bd805b7edc404e5c3a97e630b4fec9da6d6",
 }
 modern = Path("deployment/deploy-pabili-cart-merchant-qr.sh").read_text()
 bicycle = Path("deployment/deploy-bicycle-riders.sh").read_text()
 for path, sha in new.items():
     actual = subprocess.check_output(["git", "hash-object", path], text=True).strip()
     if path == "admin/actions.php":
-        assert actual == "5648a11b0c4ef45295b578c02d8440105ed27d43"
+        assert actual == "ca52cd9468fb111025b83acb2b8f2dae41851027"
         assert f'["{path}"]="{sha}"' in bicycle and f'["{path}"]="{actual}"' in bicycle
     elif path in superseded:
         assert actual == superseded[path], f"Unreviewed superseding merchant QR version for {path}: {actual}"

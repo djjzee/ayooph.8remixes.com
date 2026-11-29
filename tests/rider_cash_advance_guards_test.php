@@ -45,3 +45,17 @@ foreach($checks as $label=>$ok){
     echo "PASS: $label\n";
 }
 echo "Rider Cash Advance safety checks passed (static only; DB integration is separate).\n";
+
+require_once $root.'/api/v1/_smart_pabili_rider_cash.php';
+foreach(['gcash','maya'] as $provider){
+ $key=ayooSpPersonalWalletKey($provider,'AB123456789');
+ if(ayooSpPersonalWalletSource(['request_key'=>$key])!=='personal_'.$provider)throw new RuntimeException('Incorrect funding source');
+}
+if(ayooSpPersonalWalletSource(['request_key'=>'ordinary-request-123'])!=='rider_cash')throw new RuntimeException('Legacy cash source changed');
+foreach([['gcash',''],['unknown','AB123456789']] as [$provider,$ref]){
+ $rejected=false;try{ayooSpPersonalWalletKey($provider,$ref);}catch(RuntimeException $e){$rejected=true;}
+ if(!$rejected)throw new RuntimeException('Invalid e-wallet reference accepted');
+}
+if(!str_contains($route,"'rider_ewallet_paid'")||!str_contains($cash,'!ayooSpV3LiveCashCodOrder($o)||!ayooSpPersonalWalletEnabled($pdo)'))throw new RuntimeException('Personal e-wallet eligibility guard missing');
+if(!str_contains($payments,'This COD order uses rider cash, not an AYOO-funded transfer.'))throw new RuntimeException('Company QR gate missing');
+echo "PASS: external payment source and reference guards\n";
