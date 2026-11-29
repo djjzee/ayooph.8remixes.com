@@ -162,7 +162,7 @@ function ayooSpV3Payload(PDO $pdo,int $id,string $audience):array {
  if(ayooSpV3LiveCashCodOrder($paymentOrder))$s['model2_cod_enabled']=true;
  if($audience==='rider'){
   $cashCod=ayooSpV3LiveCashCodOrder($paymentOrder);
-  $s['store_payment_sources']=['personal_cash'=>$s['cash_advance_enabled'],'personal_ewallet'=>$cashCod&&ayooSpPersonalWalletEnabled($pdo),'ayoo_pay'=>false,'rider_earnings'=>false,'ayoo_funds'=>!$cashCod,'rider_funded_cod'=>$cashCod];
+  $s['store_payment_sources']=['personal_cash'=>$s['cash_advance_enabled'],'personal_ewallet'=>$cashCod&&ayooSpPersonalWalletEnabled($pdo),'ayoo_pay'=>false,'rider_earnings'=>false,'company_qr_route'=>!$cashCod,'rider_funded_cod'=>$cashCod];
  }
  $s['sandbox']=ayooSpSandboxOrder($pdo,$id);$s['catalog_test']=ayooSpCatalogTestOrder($pdo,$id);if($s['catalog_test'])$s['simulated']=true;
  $s['funding_instructions']='AYOO QR and Purchase Float are available. Riders may alternatively declare their own cash purchase and submit camera proofs for separate Finance reimbursement. Personal cash is never rider earnings or COD capacity; no automatic payout is created.';
