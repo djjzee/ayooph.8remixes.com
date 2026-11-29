@@ -56,17 +56,15 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
  if($recipient['kind']==='sandbox_fixture'&&!ayooSpSandboxOrder($pdo,(int)$o['id']))throw new RuntimeException('TEST recipient cannot be used for ordinary or LIVE purchasing.');
  $sandboxCod=ayooSpSandboxCodOrder($pdo,(int)$o['id']);
  $livePilotCod=ayooSpV3LiveCodPilot($pdo,$o);
- if(ayooFinancialLivemode()===1&&(!$livePilotCod||!ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo))))throw new RuntimeException('company_live_pilot_required: only the approved company-funded COD pilot and independently verified merchant may pay.');
+ $verifiedPrepaid=!empty($o['prepaid_verified_at_utc'])&&($o['payment_status']==='paid'||ayooSpV3VerifiedPrepaidWithAdjustment($o));
+ if(ayooFinancialLivemode()===1&&!ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo)))throw new RuntimeException('company_live_recipient_required: exact approved merchant or Pabili Partner GCash recipient is required.');
  if($o['status']!=='rider_assigned'
-    ||(!$sandboxCod&&!$livePilotCod&&($o['payment_method']==='cod'||!$o['prepaid_verified_at_utc'])))
-    throw new RuntimeException('prepaid_only: Verified prepaid assignment or approved live COD pilot required.');
+    ||(!$sandboxCod&&(($o['payment_method']==='cod'&&!$livePilotCod)||($o['payment_method']!=='cod'&&!$verifiedPrepaid))))
+    throw new RuntimeException('prepaid_only: Verified customer prepayment or active Pabili Partner COD pilot required.');
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_stores WHERE vendor_id=? FOR UPDATE');$q->execute([(int)$o['vendor_id']]);$store=$q->fetch(PDO::FETCH_ASSOC);$areas=array_filter(array_map('trim',explode(',',$s['pilot_areas'])));
  if(!$store||!$store['enabled']||$store['frozen']||!in_array($store['pilot_area'],$areas,true))throw new RuntimeException('store_review_required: Branch is frozen, unverified or outside the configured pilot.');
  if($recipient['status']!=='approved'||(int)$recipient['vendor_id']!==(int)$o['vendor_id'])throw new RuntimeException('recipient_mismatch: Independently approved branch account required.');
- if($recipient['kind']==='personal_gcash'){
-  if(!$s['personal_enabled']||$store['classification']!=='verified_pabili_partner')throw new RuntimeException('personal_qr_disabled: Unknown personal accounts cannot be paid.');
-  $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='personal_first_use' AND status='approved' AND livemode=? AND approved_at_utc>UTC_TIMESTAMP()-INTERVAL 1 DAY");$q->execute([ayooFinancialLivemode()]);$reviewed=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $json){$p=json_decode($json,true);if((int)($p['recipient_id']??0)===(int)$recipient['id']&&(int)($p['order_id']??0)===(int)$o['id'])$reviewed=true;}if(!$reviewed)throw new RuntimeException('personal_enhanced_review_required: Order-specific independent first-use review required.');
- }
+ if($recipient['kind']==='personal_gcash'&&(!$s['personal_enabled']||$store['classification']!=='verified_pabili_partner'))throw new RuntimeException('personal_qr_disabled: Personal GCash QR is available only for approved Pabili Partner accounts.');
  if(ayooFinancialLivemode()===1&&!ayooSpV3CompanyAmountAllowed($amount,$fee,ayooSpV3CompanyConfiguredCap()))throw new RuntimeException('company_order_cap_exceeded: Store total plus reserved fee exceeds the configured company QR limit (maximum PHP 2,000).');
  $cap=$recipient['kind']==='personal_gcash'?(int)$s['personal_cap']:(int)$s['merchant_cap'];if($amount<1||$amount+$fee>$cap)throw new RuntimeException('order_cap_exceeded: Purchase and fees exceed the configured pilot limit.');
  $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1");$q->execute([(int)$o['id']]);if($q->fetchColumn())throw new RuntimeException('existing_payment_attempt: Reconcile the existing attempt. Unknown or failed payments cannot be blindly resubmitted.');
