@@ -40,6 +40,14 @@ try{
  elseif($action==='incident')$data=['incident_id'=>ayooSpV3Incident($pdo,$id,$actor,(string)($in['kind']??'purchase_problem'),(string)($in['note']??'Rider requests controlled review.'))];
  else throw new RuntimeException('Unknown purchase action.');
  $pdo->commit();
+ if($method==='POST'&&in_array($action,['confirm','refresh'],true)&&ayooFinancialLivemode()===1){
+  $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_attempts WHERE order_id=? AND livemode=1 AND simulated=0 AND sandbox=0 ORDER BY id DESC LIMIT 1");$q->execute([$id]);$a=$q->fetch(PDO::FETCH_ASSOC);
+  if($a){
+   if($a['status']==='queued')ayooSpV3Work($pdo,(int)$a['id']);
+   elseif(in_array($a['status'],['submitting','pending','unknown_status'],true)){try{$r=ayooSpV3ProviderPoll($pdo,$a);$pdo->beginTransaction();ayooSpV3Result($pdo,(int)$a['id'],$r);$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();}}
+   $data=ayooSpV3Payload($pdo,$id,'rider');
+  }
+ }
  if($method==='POST'&&($action==='refresh'||($action==='confirm'&&(ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id))))&&(ayooSpV3Simulator($pdo)||ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id))){
   $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_attempts WHERE order_id=? ORDER BY id DESC LIMIT 1');$q->execute([$id]);$a=$q->fetch(PDO::FETCH_ASSOC);
   if($a){if($a['status']==='queued')ayooSpV3Work($pdo,(int)$a['id']);else{try{$r=ayooSpV3ProviderPoll($pdo,$a);$pdo->beginTransaction();ayooSpV3Result($pdo,(int)$a['id'],$r);$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();}}}

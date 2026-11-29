@@ -158,11 +158,11 @@ function ayooSpV3Payload(PDO $pdo,int $id,string $audience):array {
  $s['cash_advance_enabled']=ayooSpCashReady($pdo);
  if($cash)$s['payment']=['id'=>$cash['id'],'status'=>$cash['status']==='rejected'?'cash_rejected':'cash_declared','source'=>'rider_cash','funding_source'=>ayooSpPersonalWalletSource($cash),'amount_cents'=>(int)$cash['amount_cents'],'reference_number'=>'CASH-'.$id,'simulated'=>(int)$cash['livemode']===0];
  $q=$pdo->prepare('SELECT id,kind,state,uploaded_at_utc FROM ayoo_sp_v3_proofs WHERE order_id=? ORDER BY id');$q->execute([$id]);$s['proofs']=$q->fetchAll(PDO::FETCH_ASSOC);$s['simulated']=ayooSpV3Simulator($pdo);$s['protocol']=3;$s['model2_cod_enabled']=ayooSpSandboxCodOrder($pdo,$id);
- $q=$pdo->prepare('SELECT o.payment_method,o.financial_livemode,o.payment_status,o.status,s.prepaid_verified_at_utc,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=?');$q->execute([$id]);$paymentOrder=$q->fetch(PDO::FETCH_ASSOC)?:[];
+ $q=$pdo->prepare('SELECT o.id,o.vendor_id,o.rider_id,o.subtotal,o.payment_method,o.financial_livemode,o.payment_status,o.status,s.prepaid_verified_at_utc,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=?');$q->execute([$id]);$paymentOrder=$q->fetch(PDO::FETCH_ASSOC)?:[];
  if(ayooSpV3LiveCashCodOrder($paymentOrder))$s['model2_cod_enabled']=true;
  if($audience==='rider'){
   $cashCod=ayooSpV3LiveCashCodOrder($paymentOrder);
-  $s['store_payment_sources']=['personal_cash'=>$s['cash_advance_enabled'],'personal_ewallet'=>ayooSpPersonalWalletOrderEligible($paymentOrder)&&ayooSpPersonalWalletEnabled($pdo),'ayoo_pay'=>false,'rider_earnings'=>false,'company_qr_route'=>!$cashCod,'rider_funded_cod'=>$cashCod];
+  $s['store_payment_sources']=['personal_cash'=>$s['cash_advance_enabled'],'personal_ewallet'=>ayooSpPersonalWalletOrderEligible($paymentOrder)&&ayooSpPersonalWalletEnabled($pdo),'ayoo_pay'=>false,'rider_earnings'=>false,'company_qr_route'=>!$cashCod,'company_qr_live'=>!$cashCod&&ayooSpV3LiveCodPilot($pdo,$paymentOrder),'rider_funded_cod'=>$cashCod];
  }
  $s['sandbox']=ayooSpSandboxOrder($pdo,$id);$s['catalog_test']=ayooSpCatalogTestOrder($pdo,$id);if($s['catalog_test'])$s['simulated']=true;
  $s['funding_instructions']='AYOO QR and Purchase Float are available. Riders may alternatively declare their own cash purchase and submit camera proofs for separate Finance reimbursement. Personal cash is never rider earnings or COD capacity; no automatic payout is created.';

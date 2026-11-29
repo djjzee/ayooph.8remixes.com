@@ -47,8 +47,8 @@ fundedCodAssert(str_contains($order,'AYOO_V3_LIVE_COD_PILOT_ENABLED'), 'Live COD
 fundedCodAssert(str_contains($order,'AYOO_V3_LIVE_COD_PILOT_VENDOR_ID')&&str_contains($order,'AYOO_V3_LIVE_COD_PILOT_RIDER_ID'), 'Only one approved store and rider can trial live COD');
 fundedCodAssert(str_contains($order,'$cap>500'), 'Per-purchase live pilot hard maximum is ₱5');
 fundedCodAssert(str_contains($order,'ayooSpV3CanCheckout($pdo)'), 'Live COD pilot still requires independently approved outgoing provider capabilities');
-fundedCodAssert(!str_contains($pay,"'/v3/qr/mpm/execute'"), 'Unverified live QR endpoint is NEVER submitted');
-fundedCodAssert(str_contains($pay,'outgoing_provider_adapter_unverified'), 'Missing provider adapter fails closed without moving funds');
+fundedCodAssert(str_contains($pay,"'/v3/qr/mpm/execute'")&&str_contains($pay,'company_transfer_not_durably_claimed')&&str_contains($pay,'ayooSpV3CompanyRecipientMatches'), 'Company pilot sends only after durable claim and approved beneficiary binding');
+fundedCodAssert(str_contains($pay,'outgoing_provider_adapter_unverified')&&str_contains($pay,'company_transfer_lookup_pending_or_ambiguous'), 'Missing contract or ambiguous provider status fails closed without resending');
 fundedCodAssert(str_contains($pay,'existing_payment_attempt'), 'Unknown prior QR attempts block resubmission');
 fundedCodAssert(str_contains($proof,'ayooSpCashCodRemittanceReady'), 'Rider-funded COD retains its own separate verified settlement');
 fundedCodAssert(str_contains($proof,'ayooWalletCreditRiderSettlement'), 'Prepaid rider earnings still post through existing wallet flow');

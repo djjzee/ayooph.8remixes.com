@@ -284,13 +284,13 @@ jobs:
             'api/v1/_smart_pabili_rider_cash.php':'57b7daaf3fdc0a23c13b5eb11245caca0120ba54',
             'api/v1/_cod_allocation_policy.php':'ffcc4c8333629866b6fb2bfcce0f6f5c6a115029',
             'api/v1/_smart_pabili_qrph.php':'f4d4e5cba4e052e02e43f5e03c90313337f4fd57',
-            'api/v1/_smart_pabili_v3.php':'fdc650929d9fdc6c1d07b4b50df0c757c768e2a2',
+            'api/v1/_smart_pabili_v3.php':'b26bb24311dc5d38949e9fa4d83c994b1acde8bb',
             'api/v1/_smart_pabili_v2.php':'0d703956d6d78ff9dbed5849afe06da6ed1fe7c5',
-            'api/v1/_smart_pabili_v3_orders.php':'743bc58199f8d5577a873de7976a58d620a60c44',
+            'api/v1/_smart_pabili_v3_orders.php':'0a7f090d02a25ca3008cb4a33706fcb25ad1fb1d',
             'api/v1/_smart_pabili_v3_proofs.php':'0a77e358bbf773b57660e3852215f44b4c9d9a05',
-            'api/v1/_smart_pabili_v3_payments.php':'3c52b1c7fae22e0192f70ed812d1c026d4de676a',
-            'admin/smart_pabili_v3.php':'ab88d99f9eeac0dbf69beb18bf90de6cd6207e49',
-            'api/v1/orders/purchase.php':'0469e81c9198e78f9d36ba73351e10c1b5ca5f45',
+            'api/v1/_smart_pabili_v3_payments.php':'5ccbce09ce9738163fee74afa3284bc7f0816cd0',
+            'admin/smart_pabili_v3.php':'eaebb251401b1266c2cb06846064114a61b08876',
+            'api/v1/orders/purchase.php':'f0a5260f6de337bb169dfa513c1731d799964c42',
           }
           modern=pathlib.Path('deployment/deploy-pabili-cart-merchant-qr.sh').read_text()
           bicycle=pathlib.Path('deployment/deploy-bicycle-riders.sh').read_text()
