@@ -66,3 +66,11 @@ echo "PASS: external payment source and reference guards\n";
 $shoppingRoute=$read('api/v1/orders/shopping.php');
 if(!str_contains($shoppingRoute,'ayooSpPayload($pdo,(int)$o[\'id\'],(string)$user[\'role\'])'))throw new RuntimeException('Rider shopping GET loses rider-only payment source fields');
 echo "PASS: authenticated shopping GET audience\n";
+
+$previewStart=strpos($route,"\$action==='funding_qr_preview'");
+$previewEnd=strpos($route,"if(\$method==='GET'||in_array",$previewStart);
+if($previewStart===false||$previewEnd===false)throw new RuntimeException('Funding preview missing');
+$preview=substr($route,$previewStart,$previewEnd-$previewStart);
+foreach(['ayooSpV3Authorize(', 'ayooSpV3Confirm(', 'ayooWalletPost(', '/v3/qr/mpm/execute', 'ayooSpV3Reserve('] as $forbidden)if(str_contains($preview,$forbidden))throw new RuntimeException('Preview can move funds: '.$forbidden);
+if(!str_contains($preview,"'payment_allowed'=>false")||!str_contains($preview,"'payment_sent'=>false")||!str_contains($preview,"/v3/qr/mpm/dry/decode"))throw new RuntimeException('Preview contract invalid');
+echo "PASS: funding QR preview is read only\n";
