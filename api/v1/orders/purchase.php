@@ -34,7 +34,7 @@ try{
   $fee=(int)$settings['fee_reserve'];$cap=$personalQr?(int)$settings['personal_cap']:(int)$settings['merchant_cap'];
   $fund=['available_cents'=>0,'shortfall_cents'=>PHP_INT_MAX];
   try{$fund=ayooSpV3Fund($pdo);}catch(Throwable $e){$providerReady=false;}
-  $walletSources=ayooSpV3WalletSourceBalances($pdo,(int)$context['rider_id']);
+  try{$walletSources=ayooSpV3WalletSourceBalances($pdo,(int)$context['rider_id']);}catch(Throwable $e){$walletSources=['ayoo_pay_cents'=>0,'rider_earnings_cents'=>0];$providerReady=false;}
   $sourceAvailable=match($source){'ayoo_pay'=>(int)$walletSources['ayoo_pay_cents'],'rider_earnings'=>(int)$walletSources['rider_earnings_cents'],default=>(int)$fund['available_cents']};
   // Wallet-backed rider sources release the same amount of rider wallet
   // liability when reserved; preview that exact release before confirming.
