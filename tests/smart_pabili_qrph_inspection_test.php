@@ -46,6 +46,7 @@ verifyQr($merchant['merchant_p2m_candidate']===true,'Interoperable QR Ph P2M rem
 verifyQr($personal['merchant_p2m_candidate']===false,'Generic P2P QR is not treated as merchant QR');
 verifyQr($personalGcash['merchant_p2m_candidate']===false&&$personalGcash['personal_p2p_candidate']===true,'GCash com.p2pqrpay QR is recognized as personal P2P only');
 verifyQr($personalGcash['institution_bic']==='GXCHPHM2XXX','Personal GCash QR binds to GCash BIC');
+verifyQr($personalGcash['institution_account_number']==='12345678','Personal GCash QR exposes the encoded recipient account binding');
 verifyQr($merchant['provider_identity_verified']===false,'P2M QR format does not prove account ownership');
 $bad=fakeQr('merchant-alpha');
 $bad=substr_replace($bad,'0000',-4);
