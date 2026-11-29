@@ -211,7 +211,8 @@ jobs:
                  'api/v1/_smart_pabili_v3.php',
                  'admin/smart_pabili_v3.php',
                  'assets/pabili-catalog.js',
-                 'api/v1/orders/purchase.php']
+                 'api/v1/orders/purchase.php',
+                 'api/v1/orders/shopping.php']
           for p in files:
               sha=subprocess.check_output(['git','hash-object',p],text=True).strip()
               assert f'["{p}"]="{sha}"' in s,'Unreviewed source '+p
