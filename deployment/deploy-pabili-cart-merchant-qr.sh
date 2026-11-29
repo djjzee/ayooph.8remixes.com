@@ -121,13 +121,13 @@ declare -A EXPECTED_NEW=(
  ["index.php"]="ef731a9977edde6b4871ecfd1654345abf964428"
  ["api/v1/_pabili_catalog.php"]="5822707cf68c12f9241f67e2709d66f755566ca1"
  ["api/v1/_store_organizer_storefront.php"]="6cec86f42489beb7bc2af2bc482e6191a7ab51a5"
- ["api/v1/_smart_pabili_qrph.php"]="d8be77aa0da50af3a8394c7d3f6087d3d99e392b"
- ["api/v1/_smart_pabili_v3_payments.php"]="52aaf008291973aa3ea5fb4e49fe5a5a8e80bbbd"
+ ["api/v1/_smart_pabili_qrph.php"]="cafb6a51b50d48a7000612d795c456eba1ea2173"
+ ["api/v1/_smart_pabili_v3_payments.php"]="c3753e2590a381f556435bb1c04cf3d5b9f5186d"
  ["api/v1/browser/payments/model2-outgoing-webhook.php"]="c5a63c2f6e8476f272634aa8449fa5fa53eeb38a"
- ["api/v1/_smart_pabili_v3.php"]="45a233b7073dfdb6b907707680aaa64e95881fe0"
+ ["api/v1/_smart_pabili_v3.php"]="a9278518f58096895bc981418db8b09f79382e2d"
  ["admin/smart_pabili_v3.php"]="0c817cf0c93b1fbc036db59f3f8a4b602f780b70"
  ["assets/pabili-catalog.js"]="22fea4759dd707b5ce8e3df3dc9b1bca80f8e6a1"
- ["api/v1/orders/purchase.php"]="29ff8a6d4d4c4864aaabd3390fe3c14738b7aa1b"
+ ["api/v1/orders/purchase.php"]="5e2580c2ee5eaf2088823d23176ddcefefd94c57"
 )
 # Previously reviewed PRE-PR42 blobs that may still exist on Namecheap
 # after an unsuccessful automatic cPanel deployment. No wildcards allowed.
