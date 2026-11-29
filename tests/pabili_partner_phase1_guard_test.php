@@ -13,7 +13,7 @@ ppGuard(str_contains($bridge,'ayooSoSaveBranchProduct'),'Use existing branch cat
 ppGuard(str_contains($portal,'ppLockAccount($p,$id)'),'Serialize seller mutations against import');
 ppGuard(str_contains($portal,'!ppCatalogLinkReady($p)'),'Require link migration before accepting signup');
 ppGuard(str_contains($map,"pabili_partner_id"),'Map must include partner identity');
-ppGuard(str_contains($payments,'merchant_qr_required: Ask the cashier'),'Existing personal QR rejection retained');
+ppGuard(str_contains($payments,'personal_p2p_candidate')&&str_contains($payments,'personal_gcash_not_approved:')&&str_contains($payments,'recipient_confirmation_required:'),'Personal GCash P2P requires an exact approved seller QR and rider confirmation');
 ppGuard(str_contains($bridge,'ayooSoActivateSmartBranch($p,$key,$actor)'),'Explicit admin approval uses existing activation');
 ppGuard(!str_contains($bridge,'ayoo_sp_v3_recipients'),'Import cannot approve recipients');
 $sidebar=file_get_contents($root.'/admin/_sidebar.php');
