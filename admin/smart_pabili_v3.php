@@ -67,7 +67,7 @@ if(($_GET['view']??'')==='pricing'){
    if($new==='1'&&!ayooSpCashReady($pdo))throw new RuntimeException('Install the existing cash advance ledger first.');
    $pdo->beginTransaction();
    $q=$pdo->prepare("SELECT setting_value FROM system_settings WHERE setting_key='master_personal_ewallet_enabled' FOR UPDATE");$q->execute();$old=$q->fetchColumn();
-   $pdo->prepare("INSERT INTO system_settings(setting_key,setting_value,setting_group,description,updated_by) VALUES('master_personal_ewallet_enabled',?,'smart_dispatch','Allow external personal e-wallet purchase declarations for rider-funded LIVE COD.',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by=VALUES(updated_by)")->execute([$new,$actor]);
+   $pdo->prepare("INSERT INTO system_settings(setting_key,setting_value,setting_group,description,updated_by) VALUES('master_personal_ewallet_enabled',?,'smart_dispatch','Allow external personal e-wallet declarations for eligible LIVE personal advances.',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by=VALUES(updated_by)")->execute([$new,$actor]);
    $pdo->prepare('INSERT INTO admin_audit_logs(admin_user_id,action,entity_type,details_json,ip_address) VALUES(?,?,?,?,?)')->execute([$actor,'master_store_payment_sources.saved','system_settings',json_encode(['before'=>$old,'after'=>$new],JSON_THROW_ON_ERROR),substr((string)($_SERVER['REMOTE_ADDR']??''),0,64)]);
    $pdo->commit();header('Location: smart_pabili_v3.php?view=pricing&city='.(int)($_GET['city']??0).'#store-payment-form');exit;
   }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$storeSourceError=$ex instanceof PDOException?'Payment source save failed.':$ex->getMessage();}
@@ -335,7 +335,7 @@ if(($_GET['view']??'')==='pricing'){
  <?php if($incentiveOverride):?><button name="inherit_incentive" value="1" type="submit">Inherit global incentives</button><?php elseif(!$cityId&&$incentiveActive):?><button name="disable_incentive" value="1" type="submit">Disable incentives</button><?php endif;?>
  </div></section></form></details>
  <details class="mp-accordion" id="panel-store-payment-form" data-master-section="store-payment-form" <?=$mpPanel==='store-payment-form'?'open':''?>><summary><span>Rider store payments<small>External personal advances and protected funding sources.</small></span></summary>
- <section><h2>Payment sources</h2><p>Global policy for new and existing eligible rider-funded LIVE COD purchases. Changing the switch does not move money.</p>
+ <section><h2>Payment sources</h2><p>Global policy for eligible LIVE rider-funded COD and verified prepaid personal advances. Changing the switch does not move money.</p>
  <?php if(!empty($storeSourceError)):?><p class="alert"><?=e($storeSourceError)?></p><?php endif;?>
  <form method="post" id="store-payment-form"><input type="hidden" name="csrf" value="<?=e(csrfToken())?>"><input type="hidden" name="pricing_action" value="store_payment_sources">
  <div class="mp-fields"><div class="field"><h3>Personal cash</h3><p><?=ayooSpCashReady($pdo)?'Existing cash advance ledger available.':'Cash ledger unavailable.'?></p></div>

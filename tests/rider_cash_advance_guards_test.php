@@ -56,6 +56,8 @@ foreach([['gcash',''],['unknown','AB123456789']] as [$provider,$ref]){
  $rejected=false;try{ayooSpPersonalWalletKey($provider,$ref);}catch(RuntimeException $e){$rejected=true;}
  if(!$rejected)throw new RuntimeException('Invalid e-wallet reference accepted');
 }
-if(!str_contains($route,"'rider_ewallet_paid'")||!str_contains($cash,'!ayooSpV3LiveCashCodOrder($o)||!ayooSpPersonalWalletEnabled($pdo)'))throw new RuntimeException('Personal e-wallet eligibility guard missing');
+if(!str_contains($route,"'rider_ewallet_paid'")||!str_contains($cash,'!ayooSpPersonalWalletOrderEligible($o)||!ayooSpPersonalWalletEnabled($pdo)'))throw new RuntimeException('Personal e-wallet eligibility guard missing');
 if(!str_contains($payments,'This COD order uses rider cash, not an AYOO-funded transfer.'))throw new RuntimeException('Company QR gate missing');
+if(!str_contains($orders,'ayooSpPersonalWalletOrderEligible($paymentOrder)&&ayooSpPersonalWalletEnabled($pdo)'))throw new RuntimeException('UI and declaration eligibility diverged');
+if(!str_contains($cash,"['wallet','gcash','maya','shopeepay','qrph','card','bpi','ubp']")||!str_contains($cash,"!empty(\$o['prepaid_verified_at_utc'])"))throw new RuntimeException('Verified prepaid guard missing');
 echo "PASS: external payment source and reference guards\n";
