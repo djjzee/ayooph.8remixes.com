@@ -57,13 +57,22 @@ qrContractAssert(!str_contains($branch,'ayooWalletCreditRiderSettlement('),'COD 
 echo "PayMongo QR execution offline contract and COD cash-retained earning checks passed. No funds moved.\n";
 
 require_once dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php';
-$c=['merchant_id'=>'org_fixture123','recipient_id'=>33,'source_account_sha256'=>hash('sha256','1111111111'),'recipient_account_sha256'=>hash('sha256','2222222222'),'recipient_bic'=>'TESTPHM2XXX'];
-$a=[...$attempt,'fee_cents'=>1000];
-$resource=['id'=>'tr_fixture123','livemode'=>true,'currency'=>'PHP','merchant_id'=>'org_fixture123','reference_number'=>$a['reference_number'],'amount'=>500,'fee'=>1000,'status'=>'succeeded','source_account'=>['number'=>'1111111111','bic'=>'PAEYPHM2XXX'],'destination_account'=>['number'=>'2222222222','bic'=>'TESTPHM2XXX']];
-qrContractAssert(ayooSpV3CompanyTransferNormalize(['data'=>$resource],$a,$c)['status']==='succeeded','Verified exact transfer response accepted');
-foreach([['livemode'=>false],['amount'=>501],['fee'=>1001],['reference_number'=>'wrong'],['status'=>'paid'],['destination_account'=>['number'=>'9999999999','bic'=>'TESTPHM2XXX']]] as $bad)
- qrContractReject(fn()=>ayooSpV3CompanyTransferNormalize(['data'=>array_replace($resource,$bad)],$a,$c),'Mismatched live result rejected');
+require_once dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php';
+function qrContractTag(string $tag,string $value):string{return $tag.str_pad((string)strlen($value),2,'0',STR_PAD_LEFT).$value;}
+$sub=qrContractTag('00','com.p2pqrpay').qrContractTag('01','GXCHPHM2XXX').qrContractTag('02','12345678').qrContractTag('03','123456789012345');
+$payload=qrContractTag('00','01').qrContractTag('01','11').qrContractTag('27',$sub).qrContractTag('52','6016').qrContractTag('53','608').qrContractTag('58','PH').qrContractTag('59','TEST PERSON').qrContractTag('60','MANILA').'6304';
+$qr=$payload.qrContractCrc($payload);$qrDecoded=ayooSpV3Qr($qr);
+qrContractAssert($qrDecoded['personal_p2p_candidate']===true&&$qrDecoded['institution_bic']==='GXCHPHM2XXX','GCash personal QR recognized as P2P');
+$c=['merchant_id'=>'org_fixture123','source_account_sha256'=>hash('sha256','1111111111'),'wallet_id'=>'wallet_fixture123'];
+$a=[...$attempt,'fee_cents'=>1000,'provider_id'=>'tr_fixture123'];
+$resource=['id'=>'tr_fixture123','livemode'=>true,'currency'=>'PHP','merchant_id'=>'org_fixture123','reference_number'=>$a['reference_number'],'amount'=>500,'fee'=>1000,'status'=>'succeeded','source_account'=>['number'=>'1111111111','bic'=>'PAEYPHM2XXX'],'destination_account'=>['number'=>'2222222222','bic'=>'GXCHPHM2XXX']];
+qrContractAssert(ayooSpV3CompanyTransferNormalize(['data'=>$resource],$a,$c,$qr)['status']==='succeeded','Verified P2P transfer response with matching GCash BIC accepted');
+foreach([['livemode'=>false],['amount'=>501],['fee'=>1001],['reference_number'=>'wrong'],['status'=>'paid'],['destination_account'=>['number'=>'2222222222','bic'=>'WRONGPHM2XXX']]] as $bad)
+ qrContractReject(fn()=>ayooSpV3CompanyTransferNormalize(['data'=>array_replace($resource,$bad)],$a,$c,$qr),'Mismatched live result rejected');
 $calls=[];$mock=static function($method,$path,$body,$key)use(&$calls,$resource){$calls[]=$method;if(str_contains($path,'reference_number='))return ['data'=>[$resource]];return ['data'=>$resource];};
-qrContractAssert(ayooSpV3CompanyTransferLookup($a,$c,$mock)['provider_id']==='tr_fixture123'&&$calls===['GET','GET'],'Lost acknowledgement recovery uses only GET and exact reference');
-qrContractReject(fn()=>ayooSpV3CompanyTransferLookup($a,$c,static fn()=>['data'=>[]]),'Absent result must hold and never resend');
-echo "Company LIVE QR adapter offline contract checks passed. No provider requests or money moved.\n";
+qrContractAssert(ayooSpV3CompanyTransferLookup([...$a,'provider_id'=>''],$c,$mock,$qr)['provider_id']==='tr_fixture123'&&$calls===['GET','GET'],'Lost acknowledgement recovery uses only GET and exact reference');
+qrContractReject(fn()=>ayooSpV3CompanyTransferLookup([...$a,'provider_id'=>''],$c,static fn()=>['data'=>[]],$qr),'Absent result must hold and never resend');
+$paymentFile=file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php');
+qrContractAssert(str_contains($paymentFile,"$http('POST','/v3/qr/mpm/execute'")&&str_contains($paymentFile,"$sent['data']['transfer_id']")&&str_contains($paymentFile,'provider_id=?,provider_status='),'LIVE execute persists PayMongo transfer ID before polling');
+qrContractAssert(str_contains($paymentFile,'funding_source')&&str_contains($paymentFile,'system:sp_source_reserve'),'Rider wallet funding is reserved and settled in the ledger');
+echo "Company LIVE QR adapter and Personal GCash P2P offline contract checks passed. No provider requests or money moved.\n";
