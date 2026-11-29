@@ -23,6 +23,7 @@ $cod=$read('api/v1/_smart_pabili_cod_readiness.php');
 $proof=$read('api/v1/_smart_pabili_v3_proofs.php');
 $pay=$read('api/v1/_smart_pabili_v3_payments.php');
 $order=$read('api/v1/_smart_pabili_v3_orders.php');
+$v3=$read('api/v1/_smart_pabili_v3.php');
 $admin=$read('admin/actions.php');
 $phase=$read('api/v1/_cod_allocation_policy.php');
 
@@ -54,9 +55,9 @@ foreach([[200001,0,200000],[200000,1,200000],[501,0,500],[1,0,200001],[1,-1,2000
 fundedCodAssert(substr_count($pay,'ayooSpV3CompanyAmountAllowed(')>=2,'Actual amount and fee checked at authorization and provider execution');
 fundedCodAssert(str_contains($order,'ayooSpV3CanCheckout($pdo)'), 'Live COD pilot still requires independently approved outgoing provider capabilities');
 fundedCodAssert(str_contains($pay,"'/v3/qr/mpm/execute'")&&str_contains($pay,'company_transfer_not_durably_claimed')&&str_contains($pay,'ayooSpV3CompanyRecipientMatches'), 'Company pilot sends only after durable claim and approved per-seller QR binding');
-fundedCodAssert(str_contains($pay,"'funding_source'")&&str_contains($pay,'ayooSpV3ReserveRiderSource')&&str_contains($pay,'system:sp_source_reserve'), 'AYOO Pay and Rider Earnings are reserved before a PayMongo transfer');
+fundedCodAssert(str_contains($pay,"'funding_source'")&&str_contains($v3,'ayooSpV3ReserveRiderSource')&&str_contains($pay,'system:sp_source_reserve'), 'AYOO Pay and Rider Earnings are reserved before a PayMongo transfer');
 fundedCodAssert(str_contains($pay,"'system:escrow'")&&str_contains($pay,"'system:rider-earnings'"), 'Successful rider wallet QR payments release the matching source liability');
-fundedCodAssert(str_contains($pay,'ayooSpV3ReleaseRiderSource'), 'Confirmed failed outgoing transfers restore the reserved rider wallet balance');
+fundedCodAssert(str_contains($v3,'ayooSpV3ReleaseRiderSource'), 'Confirmed failed outgoing transfers restore the reserved rider wallet balance');
 fundedCodAssert(str_contains($pay,'personal_p2p_candidate')&&str_contains($pay,"'personal_gcash'"), 'Personal GCash P2P is distinct from merchant QR at authorization and provider execution');
 fundedCodAssert(str_contains($pay,'outgoing_provider_adapter_unverified')&&str_contains($pay,'company_transfer_lookup_pending_or_ambiguous'), 'Missing contract or ambiguous provider status fails closed without resending');
 fundedCodAssert(str_contains($pay,'existing_payment_attempt'), 'Unknown prior QR attempts block resubmission');
