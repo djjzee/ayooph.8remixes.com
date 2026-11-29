@@ -9,6 +9,25 @@ try{
  if(!ayooSpV3Simulator($pdo)&&($_SERVER['HTTPS']??'')!=='on'&&(int)($_SERVER['SERVER_PORT']??0)!==443)throw new RuntimeException('Secure HTTPS connection required.');
  $pdo->beginTransaction();$q=$pdo->prepare("SELECT o.* FROM orders o JOIN riders r ON r.id=o.rider_id JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND r.user_id=? AND o.financial_livemode=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$id,$actor,ayooFinancialLivemode()]);$order=$q->fetch(PDO::FETCH_ASSOC);if(!$order)throw new RuntimeException('Order not found.');
  $action=(string)($in['action']??'status');$data=[];$device=(string)($in['device_hash']??'');
+ // Read-only scan preview for an assigned LIVE order. No authorization, reserve,
+ // ledger change, or outgoing transfer is performed by this action.
+ if($method==='POST'&&$action==='funding_qr_preview'){
+  if((int)$order['financial_livemode']!==1||$order['status']!=='rider_assigned'||ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id))throw new RuntimeException('Assigned LIVE shopping order required for funding preview.');
+  $source=(string)($in['funding_source']??'');if(!in_array($source,['ayoo_pay','rider_earnings','company_funds'],true))throw new RuntimeException('Select a funding source.');
+  $amount=$in['amount_cents']??null;if(!is_int($amount)||$amount<1||$amount>5000000)throw new RuntimeException('Enter a valid cashier amount.');
+  $raw=(string)($in['qr_string']??'');$decoded=ayooSpV3Qr($raw);
+  $q=$pdo->prepare("SELECT kind,label,status FROM ayoo_sp_v3_recipients WHERE vendor_id=? AND fingerprint=? LIMIT 1");$q->execute([(int)$order['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:null;
+  $preview=['funding_source'=>$source,'scan_only'=>true,'payment_sent'=>false,'payment_allowed'=>false,'qr_mode'=>$decoded['dynamic']?'dynamic':'static','qr_amount_cents'=>$decoded['amount_cents'],'entered_amount_cents'=>$amount,'amount_matches'=>$decoded['amount_cents']===null||$decoded['amount_cents']===$amount,'merchant_qr_detected'=>(bool)$decoded['merchant_p2m_candidate'],'recipient_label'=>(string)($recipient['label']??$decoded['untrusted_display_name']),'recipient_approved'=>($recipient['status']??'')==='approved','provider_identity_verified'=>false,'provider_decode'=>'not_checked'];
+  // Commit before network I/O. The dry-decode endpoint cannot initiate a payment.
+  $pdo->commit();
+  try{
+   require_once dirname(__DIR__).'/browser/payments/_paymongo.php';
+   $cfg=ayooPaymongoSettings(true);
+   $response=ayooPaymongoApi('POST','/v3/qr/mpm/dry/decode',['nation'=>'ph','qr_string'=>$raw],$cfg);
+   $preview['provider_decode']=!empty($response)&&empty($response['errors'])?'response_received':'unrecognized_response';
+  }catch(Throwable $ex){$code=(int)$ex->getCode();$preview['provider_decode']=$code>=400&&$code<=599?'http_'.$code:'unverified';}
+  ayooJson(['success'=>true,'data'=>$preview]);
+ }
  if($method==='GET'||in_array($action,['status','refresh'],true))$data=ayooSpV3Payload($pdo,$id,'rider');
  elseif($action==='inspect_qr')$data=ayooSpV3InspectQr($pdo,$id,$actor,$device,(string)($in['qr_string']??''));
  elseif($action==='authorize')$data=ayooSpV3Authorize($pdo,$id,$actor,$device,(string)($in['qr_string']??''),!empty($in['merchant_confirmed']));
