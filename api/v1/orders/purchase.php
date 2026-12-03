@@ -16,8 +16,28 @@ try{
   $source=(string)($in['funding_source']??'');if(!in_array($source,['ayoo_pay','rider_earnings','company_funds'],true))throw new RuntimeException('Select a funding source.');
   $amount=$in['amount_cents']??null;if(!is_int($amount)||$amount<1||$amount>5000000)throw new RuntimeException('Enter a valid cashier amount.');
   $raw=(string)($in['qr_string']??'');$decoded=ayooSpV3Qr($raw);
-  $q=$pdo->prepare("SELECT kind,label,status FROM ayoo_sp_v3_recipients WHERE vendor_id=? AND fingerprint=? LIMIT 1");$q->execute([(int)$order['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:null;
-  $preview=['funding_source'=>$source,'scan_only'=>true,'payment_sent'=>false,'payment_allowed'=>false,'qr_mode'=>$decoded['dynamic']?'dynamic':'static','qr_amount_cents'=>$decoded['amount_cents'],'entered_amount_cents'=>$amount,'amount_matches'=>$decoded['amount_cents']===null||$decoded['amount_cents']===$amount,'merchant_qr_detected'=>(bool)$decoded['merchant_p2m_candidate'],'recipient_label'=>(string)($recipient['label']??$decoded['untrusted_display_name']),'recipient_approved'=>($recipient['status']??'')==='approved','provider_identity_verified'=>false,'provider_decode'=>'not_checked'];
+  $q=$pdo->prepare("SELECT kind,label,status,approved_by FROM ayoo_sp_v3_recipients WHERE vendor_id=? AND fingerprint=? LIMIT 1");$q->execute([(int)$order['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:null;
+  $qrKind=$decoded['merchant_p2m_candidate']?'merchant_p2m':(!empty($decoded['personal_p2p_candidate'])?'personal_p2p':'unsupported');
+  $personalBound=$qrKind==='personal_p2p' && ($recipient['kind']??'')==='personal_gcash'
+      && ($recipient['status']??'')==='approved' && ayooPersonalQrApproved($pdo,(int)$order['vendor_id'],$decoded['fingerprint']);
+  $amountMatches=$decoded['amount_cents']===null||$decoded['amount_cents']===$amount;
+  $scanReason=match(true){
+   !$amountMatches=>'cashier_amount_mismatch',
+   $source!=='company_funds'=>'source_is_scan_only',
+   $qrKind==='personal_p2p'&&!$personalBound=>'personal_gcash_account_not_bound',
+   $qrKind==='personal_p2p'=>'personal_qr_recognized_outgoing_not_authorized',
+   ($recipient['status']??'')==='revoked'=>'qr_recipient_revoked',
+   $recipient===null=>'qr_recipient_not_linked',
+   default=>'company_outgoing_not_authorized_in_preview'
+  };
+  $preview=['funding_source'=>$source,'scan_only'=>true,'payment_sent'=>false,'payment_allowed'=>false,
+    'qr_mode'=>$decoded['dynamic']?'dynamic':'static','qr_kind'=>$qrKind,'scan_reason'=>$scanReason,
+    'qr_amount_cents'=>$decoded['amount_cents'],'entered_amount_cents'=>$amount,
+    'amount_matches'=>$amountMatches,'merchant_qr_detected'=>(bool)$decoded['merchant_p2m_candidate'],
+    'personal_recipient_verified'=>$personalBound,
+    'recipient_label'=>(string)($recipient['label']??$decoded['untrusted_display_name']),
+    'recipient_approved'=>($recipient['status']??'')==='approved'&&($qrKind!=='personal_p2p'||$personalBound),
+    'provider_identity_verified'=>false,'provider_decode'=>'not_checked'];
   // Commit before network I/O. The dry-decode endpoint cannot initiate a payment.
   $pdo->commit();
   try{

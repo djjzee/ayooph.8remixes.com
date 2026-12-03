@@ -39,6 +39,8 @@ $merchant=ayooSpV3Qr(fakeQr('p2m-123',false,'EXAMPLE STORE','193.00','ph.ppmi.p2
 $personal=ayooSpV3Qr(fakeQr('p2p-123',false,'EXAMPLE PERSON','193.00','ph.ppmi.p2p'));
 verifyQr($merchant['merchant_p2m_candidate']===true,'Interoperable QR Ph P2M can be scanned without enrolling each business QR');
 verifyQr($personal['merchant_p2m_candidate']===false,'QR Ph P2P is not a merchant QR even with valid CRC');
+verifyQr($personal['personal_p2p_candidate']===true&&$merchant['personal_p2p_candidate']===false,
+ 'Personal P2P scan detected separately and never classified as merchant P2M');
 verifyQr($merchant['provider_identity_verified']===false,'P2M QR format does not prove account ownership');
 $bad=fakeQr('merchant-alpha');
 $bad=substr_replace($bad,'0000',-4);
@@ -58,17 +60,18 @@ foreach(['ayooPaymongoApi(', 'ayooSpV3Reserve(', 'ayooSpV3ProviderExecute(', 'IN
 }
 verifyQr(!str_contains($inspect,'recipient_finance_review_required'),'Scan does not require per-merchant Finance registration');
 verifyQr(str_contains($inspect,'merchant_qr_ready_for_rider_confirmation'),'P2M scan moves to rider merchant confirmation');
-verifyQr(str_contains($inspect,'merchant_qr_required_personal_qr_rejected'),'Personal or non-merchant QR must be rejected in scan-only response');
+verifyQr(str_contains($inspect,'personal_gcash_account_not_bound')&&str_contains($inspect,'ayooPersonalQrApproved'),
+ 'Unapproved personal QR remains scan-only and must be independently linked to the seller');
 verifyQr(str_contains($inspect,'ayooSpV3CanCheckout'),'Outbound payment still requires account-specific live authorization');
-verifyQr(str_contains($backend,'merchant_confirmation_required:')&&str_contains($backend,'recipient_revoked:'),
+verifyQr(str_contains($backend,'recipient_confirmation_required:')&&str_contains($backend,'recipient_revoked:'),
  'Final authorize requires rider confirmation and preserves recipient revocation');
 
 $financeReview=(string)file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili_v3.php');
-verifyQr(!str_contains($financeReview,"'device','personal_first_use','receiptless'"),'Personal QR approvals are no longer offered as new payment exceptions');
+verifyQr(str_contains($financeReview,"'personal_first_use'"),'Personal first-use reviews require independent Finance approval');
 verifyQr(str_contains($financeReview,'ayooSpV3MerchantQrKindAllowed($type)'),'Recipient enrollment requires merchant/business QR kind');
 verifyQr(ayooSpV3MerchantQrKindAllowed('merchant_qr')&&ayooSpV3MerchantQrKindAllowed('business_gcash'),'Finance-verified merchant QR and GCash Business QR eligible');
 verifyQr(!ayooSpV3MerchantQrKindAllowed('personal_gcash')&&!ayooSpV3MerchantQrKindAllowed('sandbox_fixture')&&!ayooSpV3MerchantQrKindAllowed('instapay_p2p'),'Personal, sandbox and P2P QR ineligible for live merchant payments');
 
-verifyQr(str_contains($backend,'merchant_qr_required:') && str_contains($backend,"'merchant_qr',"),
- 'Final authorization rejects non-merchants and creates an order-audited merchant record only after rider confirmation');
+verifyQr(str_contains($backend,'personal_gcash_account_not_bound:') && str_contains($backend,"'merchant_qr',"),
+ 'Personal QR requires exact Finance binding and P2M merchant enrollment remains separate');
 echo "Secure scan-only QR Ph inspection regression checks passed.\n";

@@ -64,6 +64,10 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
  if(!$store||!$store['enabled']||$store['frozen']||!in_array($store['pilot_area'],$areas,true))throw new RuntimeException('store_review_required: Branch is frozen, unverified or outside the configured pilot.');
  if($recipient['status']!=='approved'||(int)$recipient['vendor_id']!==(int)$o['vendor_id'])throw new RuntimeException('recipient_mismatch: Independently approved branch account required.');
  if($recipient['kind']==='personal_gcash'){
+  if(!ayooPersonalQrApproved($pdo,(int)$o['vendor_id'],(string)$recipient['fingerprint']))
+   throw new RuntimeException('personal_gcash_qr_binding_revoked_or_unverified');
+  if(!ayooSpV3CompanyAmountAllowed($amount,$fee,5000))
+   throw new RuntimeException('personal_gcash_pilot_max_50_php_including_fee');
   if(!$s['personal_enabled']||$store['classification']!=='verified_pabili_partner')throw new RuntimeException('personal_qr_disabled: Unknown personal accounts cannot be paid.');
   $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='personal_first_use' AND status='approved' AND livemode=? AND approved_at_utc>UTC_TIMESTAMP()-INTERVAL 1 DAY");$q->execute([ayooFinancialLivemode()]);$reviewed=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $json){$p=json_decode($json,true);if((int)($p['recipient_id']??0)===(int)$recipient['id']&&(int)($p['order_id']??0)===(int)$o['id'])$reviewed=true;}if(!$reviewed)throw new RuntimeException('personal_enhanced_review_required: Order-specific independent first-use review required.');
  }
@@ -88,6 +92,7 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   $o=ayooSpV3Context($pdo,$id,$actor,$device);
   $decoded=ayooSpV3Qr($qr); // Strict QR Ph TLV, CRC, currency and country.
   $merchantQr=(bool)$decoded['merchant_p2m_candidate'];
+  $personalQr=!empty($decoded['personal_p2p_candidate']);
   $q=$pdo->prepare("SELECT r.id,r.kind,r.label,r.status,r.vendor_id,r.fingerprint,r.approved_by
        FROM ayoo_sp_v3_recipients r
        WHERE r.vendor_id=? AND r.fingerprint=? LIMIT 1");
@@ -113,25 +118,32 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
   $recipientRevoked=$recipient!==null && $recipient['status']!=='approved';
   $merchantRecipient=$merchantQr&&!$recipientRevoked &&
       ($recipient===null || ayooSpV3MerchantQrKindAllowed((string)$recipient['kind']));
-  // Fail closed: PayMongo wallet outgoing QR contract remains independently
-  // gated, even when the QR and merchant association have been inspected.
+  $personalRecipient=$personalQr&&!$recipientRevoked&&$recipient!==null
+      &&($recipient['kind']??'')==='personal_gcash'
+      &&ayooPersonalQrApproved($pdo,(int)$o['vendor_id'],$decoded['fingerprint']);
+  $recognizedRecipient=$merchantRecipient||$personalRecipient;
+  // Even an APPROVED personal QR cannot authorize any outgoing money while
+  // wallet entitlement, provider status contract or company pilot is off.
   $providerReady=ayooSpV3CanCheckout($pdo);
   if(ayooFinancialLivemode()===1){
    $providerReady=$providerReady&&ayooSpV3LiveCodPilot($pdo,$o);
-   $merchantRecipient=$merchantRecipient&&$recipient!==null&&$providerReady&&ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo));
+   $recognizedRecipient=$recognizedRecipient&&$recipient!==null&&$providerReady
+       &&ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo));
   }
   $sandboxTest=ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id);
-  $ready=$merchantRecipient&&$storeReady&&$amountMatches&&!$paymentLocked
+  $ready=$recognizedRecipient&&$storeReady&&$amountMatches&&!$paymentLocked
       &&$providerReady&&!ayooSpV3LiveCashCodOrder($o);
   $reason=match(true){
     $recipientRevoked=>'recipient_revoked',
-    !$merchantQr||!$merchantRecipient=>'merchant_qr_required_personal_qr_rejected',
+    $personalQr&&!$personalRecipient=>'personal_gcash_account_not_bound',
+    !$merchantQr&&!$personalQr=>'qrph_merchant_or_verified_personal_required',
+    !$recognizedRecipient&&$providerReady=>'verified_recipient_not_eligible_for_pilot',
     !$storeReady=>'store_approval_required',
     !$amountMatches=>'cashier_or_dynamic_amount_mismatch',
     $paymentLocked=>'payment_already_attempted_hold',
     ayooSpV3LiveCashCodOrder($o)=>'rider_cash_purchase_required',
     !$providerReady=>'outgoing_provider_not_authorized',
-    default=>'merchant_qr_ready_for_rider_confirmation'
+    default=>$personalQr?'verified_personal_qr_ready_for_rider_confirmation':'merchant_qr_ready_for_rider_confirmation'
   };
   return [
     'recognized_format'=>'QR Ph',
@@ -140,6 +152,8 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
     'cashier_amount_cents'=>$amount,
     'recipient_approved'=>$recipient!==null&&!$recipientRevoked,
     'merchant_recipient_verified'=>$recipient!==null && $merchantRecipient&&!$recipientRevoked,
+    'personal_qr_detected'=>$personalQr,
+    'personal_recipient_verified'=>$personalRecipient,
     'merchant_qr_detected'=>$merchantQr,
     'merchant_label_unverified'=>$recipient===null,
     // QR labels are untrusted until the assigned rider checks the shop
@@ -160,8 +174,12 @@ function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr
  $o=ayooSpV3Context($pdo,$id,$actor,$device);if(ayooSpSandboxOrder($pdo,$id))ayooSpSandboxFixture($qr);$decoded=ayooSpV3Qr($qr);
  $catalogTest=ayooSpCatalogTestOrder($pdo,$id);
  if(!$catalogTest && !ayooSpSandboxOrder($pdo,$id)) {
-  if(!$decoded['merchant_p2m_candidate'])throw new RuntimeException('merchant_qr_required: Ask the cashier for their QR Ph Merchant code, not personal GCash or an ordinary QR.');
-  if(!$merchantConfirmed)throw new RuntimeException('merchant_confirmation_required: Confirm the merchant name displayed at the store before paying.');
+  $merchant=(bool)$decoded['merchant_p2m_candidate'];
+  $personal=!empty($decoded['personal_p2p_candidate']);
+  if(!$merchant&&!$personal)throw new RuntimeException('qr_ph_required: Use verified merchant QR or an independently approved personal GCash QR Ph.');
+  if($personal&&!ayooPersonalQrApproved($pdo,(int)$o['vendor_id'],$decoded['fingerprint']))
+   throw new RuntimeException('personal_gcash_account_not_bound: Finance must independently verify the seller and exact QR before payment.');
+  if(!$merchantConfirmed)throw new RuntimeException('recipient_confirmation_required: Confirm the verified beneficiary and exact store amount before paying.');
  }
  if($catalogTest){
   // Catalog simulation still encrypts the scanned fixture and camera evidence.
@@ -176,7 +194,7 @@ function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr
  if($recipient && $recipient['status']!=='approved')
     throw new RuntimeException('recipient_revoked: This previously blocked recipient cannot be paid. Contact AYOO support.');
  if(ayooFinancialLivemode()===1&&(!$recipient||!ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo))))throw new RuntimeException('company_recipient_not_approved: the exact merchant QR must be independently approved for this pilot.');
- if(!$recipient&&!$catalogTest&&!ayooSpSandboxOrder($pdo,$id)){
+ if(!$recipient&&!$catalogTest&&!ayooSpSandboxOrder($pdo,$id)&&!empty($decoded['merchant_p2m_candidate'])){
   // Audit the FIRST P2M QR scanned at the real counter; do not demand a
   // Finance-admin registration for every chain branch. Rider must attest
   // to the cashier's presented merchant name and approved locked amount.
@@ -192,9 +210,14 @@ function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr
      $actor]);
   $q->execute([(int)$o['vendor_id'],$decoded['fingerprint']]);$recipient=$q->fetch(PDO::FETCH_ASSOC);
  }
- if(!$recipient)throw new RuntimeException('merchant_qr_required: Merchant QR could not be safely recognized.');
- if(!$catalogTest&&!ayooSpSandboxOrder($pdo,$id)&&!ayooSpV3MerchantQrKindAllowed((string)$recipient['kind']))
-  throw new RuntimeException('merchant_qr_required: Personal GCash or bank transfer QR is not accepted.');
+ if(!$recipient)throw new RuntimeException('verified_qr_recipient_required: Exact registered recipient not found.');
+ if(!$catalogTest&&!ayooSpSandboxOrder($pdo,$id)){
+  $personalOk=!empty($decoded['personal_p2p_candidate'])
+      &&($recipient['kind']??'')==='personal_gcash'
+      &&ayooPersonalQrApproved($pdo,(int)$o['vendor_id'],$decoded['fingerprint']);
+  if(!ayooSpV3MerchantQrKindAllowed((string)$recipient['kind'])&&!$personalOk)
+    throw new RuntimeException('verified_qr_recipient_required: Unknown or revoked personal QR cannot be paid.');
+ }
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_items WHERE order_id=?');$q->execute([$id]);$items=$q->fetchAll(PDO::FETCH_ASSOC);$amount=function_exists('ayooSpV2Actual')?ayooSpV2Actual($pdo,$id,$items):ayooSpAssertResolved($items);
  $final=$amount+ayooSpV2CheckoutHandling($o,$o)+ayooSpCents($o['delivery_fee'])+ayooSpCents($o['tip_amount']);if($o['purchase_authorized_total_cents']===null||$final>(int)$o['purchase_authorized_total_cents'])throw new RuntimeException('customer_approval_required: Review the final cashier total before requesting store payment.');
  if(!$catalogTest&&$decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)throw new RuntimeException('dynamic_amount_mismatch: QR amount does not match the approved retail amount.');
@@ -257,10 +280,11 @@ function ayooSpV3CompanyContract(PDO $pdo):array {
  return $c;
 }
 function ayooSpV3CompanyRecipientMatches(array $r,array $c):bool {
+ $kind=(string)($r['kind']??'');
  return ($r['status']??'')==='approved'&&(int)($r['approved_by']??0)>0
     &&(int)($r['id']??0)===(int)$c['recipient_id']
     &&hash_equals((string)$c['recipient_fingerprint'],(string)($r['fingerprint']??''))
-    &&ayooSpV3MerchantQrKindAllowed((string)($r['kind']??''));
+    &&(ayooSpV3MerchantQrKindAllowed($kind)||$kind==='personal_gcash');
 }
 function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $c):array {
  $r=$resource['data']??$resource;
@@ -335,7 +359,12 @@ function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
  if($q->fetchColumn()!=='submitting'||(int)$attempt['livemode']!==1||!empty($attempt['simulated'])||!empty($attempt['sandbox']))throw new RuntimeException('company_transfer_not_durably_claimed');
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_recipients WHERE id=?');$q->execute([(int)$attempt['recipient_id']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:[];
  $decoded=ayooSpV3Qr($qr);$amount=(int)$attempt['amount_cents'];$reference=(string)$attempt['reference_number'];
- if(!ayooSpV3CompanyRecipientMatches($recipient,$c)||!$decoded['merchant_p2m_candidate']
+ $personalQr=!empty($decoded['personal_p2p_candidate']);
+ $accountAllowed=(bool)$decoded['merchant_p2m_candidate']
+     ||($personalQr&&($recipient['kind']??'')==='personal_gcash'
+         &&ayooPersonalQrApproved($pdo,(int)$recipient['vendor_id'],$decoded['fingerprint'])
+         &&ayooSpV3CompanyAmountAllowed($amount,(int)$attempt['fee_cents'],5000));
+ if(!ayooSpV3CompanyRecipientMatches($recipient,$c)||!$accountAllowed
     ||!hash_equals($c['recipient_fingerprint'],$decoded['fingerprint'])
     ||!ayooSpV3CompanyAmountAllowed($amount,(int)$attempt['fee_cents'],ayooSpV3CompanyConfiguredCap())||($decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)
     ||!preg_match('/^AYM2[A-F0-9]{20}$/D',$reference))throw new RuntimeException('company_transfer_recipient_or_pilot_amount_invalid');

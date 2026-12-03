@@ -5,6 +5,7 @@ require_once __DIR__.'/_smart_pabili_sandbox.php';
 require_once __DIR__.'/_smart_pabili_test_fund.php';
 require_once __DIR__.'/_smart_pabili_v2.php';
 require_once __DIR__.'/_smart_pabili_qrph.php';
+require_once __DIR__.'/_smart_pabili_personal_qr.php';
 require_once __DIR__.'/_smart_pabili_v3_payments.php';
 require_once __DIR__.'/_smart_pabili_v3_proofs.php';
 require_once __DIR__.'/_smart_pabili_v3_orders.php';
@@ -37,7 +38,7 @@ function ayooSpV3Finance(PDO $pdo,int $actor):bool {
  $q=$pdo->prepare("SELECT 1 FROM admin_role_permissions WHERE role_id=? AND permission_key='finance.manage'");$q->execute([$r['role_id']]);return (bool)$q->fetchColumn();
 }
 function ayooSpV3Change(PDO $pdo,int $actor,string $kind,array $payload,string $reason):int {
- if(!ayooSpV3Finance($pdo,$actor)||!in_array($kind,['settings','store','recipient','fund','device','receiptless','incident'],true)||mb_strlen(trim($reason))<10||mb_strlen($reason)>1000)throw new RuntimeException('finance_review_required: Authorized Finance and a meaningful reason are required.');
+ if(!ayooSpV3Finance($pdo,$actor)||!in_array($kind,['settings','store','recipient','fund','device','receiptless','incident','personal_first_use'],true)||mb_strlen(trim($reason))<10||mb_strlen($reason)>1000)throw new RuntimeException('finance_review_required: Authorized Finance and a meaningful reason are required.');
  if($kind==='recipient'){ $decoded=ayooSpV3Qr((string)($payload['qr_string']??''));$payload['fingerprint']=$decoded['fingerprint'];$payload['qr_encrypted']=ayooSpV3Encrypt($pdo,(string)$payload['qr_string']);unset($payload['qr_string']);}
  $pdo->prepare('INSERT INTO ayoo_sp_v3_changes(livemode,kind,payload_json,reason,proposed_by) VALUES(?,?,?,?,?)')->execute([ayooFinancialLivemode(),$kind,json_encode($payload,JSON_THROW_ON_ERROR),$reason,$actor]);return (int)$pdo->lastInsertId();
 }
@@ -53,13 +54,23 @@ function ayooSpV3Approve(PDO $pdo,int $id,int $actor):void {
   foreach(['source_account_sha256','recipient_account_sha256'] as $k)if(!preg_match('/^[a-f0-9]{64}$/D',(string)($c[$k]??'')))throw new RuntimeException('Account bindings are missing.');
   if(!preg_match('/^wallet_[A-Za-z0-9_-]{6,120}$/D',(string)($c['wallet_id']??''))||!preg_match('/^(?:org|merch|merchant)_[A-Za-z0-9_-]{6,120}$/D',(string)($c['merchant_id']??''))||!preg_match('/^[A-Z0-9]{8}(?:[A-Z0-9]{3})?$/D',(string)($c['recipient_bic']??'')))throw new RuntimeException('Invalid wallet, merchant or beneficiary bank code.');
   $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_recipients WHERE id=? FOR UPDATE");$q->execute([(int)($c['recipient_id']??0)]);$r=$q->fetch(PDO::FETCH_ASSOC);
-  if(!$r||$r['status']!=='approved'||(int)$r['approved_by']<1||!ayooSpV3MerchantQrKindAllowed((string)$r['kind']))throw new RuntimeException('An independently approved business QR record is required.');
+  $personalContract=($r['kind']??'')==='personal_gcash';
+  $kindEligible=$r && (ayooSpV3MerchantQrKindAllowed((string)($r['kind']??''))
+        ||($personalContract&&ayooPersonalQrApproved($pdo,(int)$r['vendor_id'],(string)$r['fingerprint'])));
+  if(!$r||$r['status']!=='approved'||(int)$r['approved_by']<1||!$kindEligible)throw new RuntimeException('Independently approved merchant or verified personal QR record required.');
+  if($personalContract){
+   // Personal P2P is a distinct entitlement and provider response contract.
+   // A generic QR/P2M contract must NEVER unlock a new personal recipient.
+   foreach(['personal_p2p_entitlement_evidence','personal_p2p_status_contract_evidence','personal_p2p_recipient_binding_evidence'] as $key)
+    if(mb_strlen(trim((string)($c[$key]??'')))<20)
+     throw new RuntimeException('personal_p2p_provider_contract_not_verified');
+  }
   $q=$pdo->query("SELECT 1 FROM ayoo_sp_v3_attempts WHERE livemode=1 AND status IN('queued','submitting','pending','unknown_status') LIMIT 1");
   if($q->fetchColumn())throw new RuntimeException('Reconcile unresolved live outgoing payments before changing the provider contract.');
   $c['recipient_id']=(int)$r['id'];$c['recipient_fingerprint']=(string)$r['fingerprint'];$c['reviewed_response_schema_sha256']=ayooSpV3CompanyAdapterVersion();$c['approved_change_id']=$id;
   $pdo->prepare("UPDATE ayoo_sp_v3_settings SET provider_contract_json=?,qr_live_enabled=1,revision=revision+1,updated_at_utc=UTC_TIMESTAMP(6) WHERE livemode=1")->execute([json_encode($c,JSON_THROW_ON_ERROR)]);
  }elseif($kind==='settings'){
-  $allowed=['model2_enabled','cod_enabled','merchant_cap','rider_day_cap','recipient_day_cap','global_day_cap','fee_reserve','fee_verified','safety_buffer','pilot_areas'];$fields=[];$values=[];
+  $allowed=['model2_enabled','cod_enabled','personal_enabled','merchant_cap','rider_day_cap','recipient_day_cap','global_day_cap','fee_reserve','fee_verified','safety_buffer','pilot_areas'];$fields=[];$values=[];
   foreach($p as $key=>$value){if(!in_array($key,$allowed,true))throw new RuntimeException('unsupported_setting: Live outgoing and cash fallback cannot be enabled by an ordinary settings change.');if($key==='pilot_areas'){if(!is_string($value)||strlen($value)>1000)throw new RuntimeException('Invalid pilot areas.');}elseif(!is_int($value)||$value<0||$value>100000000||((str_ends_with($key,'enabled')||$key==='fee_verified')&&$value>1))throw new RuntimeException('Invalid setting value.');$fields[]='`'.$key.'`=?';$values[]=$value;}
   if(!$fields)throw new RuntimeException('No settings provided.');$values[]=ayooFinancialLivemode();$pdo->prepare('UPDATE ayoo_sp_v3_settings SET '.implode(',',$fields).',revision=revision+1,updated_at_utc=UTC_TIMESTAMP(6) WHERE livemode=?')->execute($values);
  }elseif($kind==='store'){

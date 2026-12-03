@@ -45,16 +45,17 @@ policy($inspectStart!==false&&$authorizeStart!==false&&$authorizeStart>$inspectS
        'Secure server-side QR inspection and payment authorization functions remain');
 $inspect=substr($qr,$inspectStart,$authorizeStart-$inspectStart);
 policy(str_contains($inspect,'ayooSpV3MerchantQrKindAllowed') &&
-       str_contains($inspect,'merchant_qr_required_personal_qr_rejected') &&
+       str_contains($inspect,'personal_gcash_account_not_bound') &&
+       str_contains($inspect,'ayooPersonalQrApproved') &&
        str_contains($inspect,"'scan_only'=>true") &&
        str_contains($inspect,"'payment_sent'=>false"),
-       'Scan-only personal QR rejected without money movement');
+       'Unverified personal QR is held for binding without money movement');
 $authorize=substr($qr,$authorizeStart);
-policy(str_contains($authorize,'merchant_qr_required:') &&
-       str_contains($authorize,'merchant_confirmation_required:') &&
+policy(str_contains($authorize,'personal_gcash_account_not_bound:') &&
+       str_contains($authorize,'recipient_confirmation_required:') &&
        str_contains($authorize,'ayooSpV3MerchantQrKindAllowed') &&
        str_contains($authorize,'ayooSpV3Risk('),
-       'Authorization confirms a real merchant P2M at checkout and preserves risk/cap checks');
+       'Authorization confirms approved merchant or registered personal P2P and preserves risk/cap checks');
 policy(!str_contains($admin,'<option value="personal_gcash">') &&
        !str_contains($admin,"v3Start('personal_first_use')"),
        'Personal QR enrollment and first-use action removed from Admin UI');
