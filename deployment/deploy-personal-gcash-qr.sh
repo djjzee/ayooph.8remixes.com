@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# AYOO 15b88a3: install vetted personal GCash QR dependency before V3 rollout.
+# Code-only, NO SQL, NO wallet outgoing calls and NO configuration toggles.
+set -Eeuo pipefail
+umask 077
+ROOT="$(pwd -P)"
+EXPECTED_ROOT="/home/vremetxe/repositories/ayooph.8remixes.com"
+LIVE="/home/vremetxe/ayooph.8remixes.com"
+BACKUPS="/home/vremetxe/ayoo-deploy-backups"
+[[ "$ROOT" == "$EXPECTED_ROOT" && "$ROOT" != "$LIVE" ]] || { echo "ERROR: Unexpected source root"; exit 1; }
+[[ -d "$LIVE/api/v1" && -d "$LIVE/admin" && ! -L "$LIVE/api/v1" && ! -L "$LIVE/admin" ]] || { echo "ERROR: Unexpected live site layout"; exit 1; }
+command -v git >/dev/null
+command -v php >/dev/null
+# These Git blob hashes bind the script to the reviewed, exact QR implementation.
+declare -A EXPECTED=(
+ ["api/v1/_smart_pabili_personal_qr.php"]="ac68533e20c089f19dc647dfd7f85eaee7e4f1f4"
+ ["admin/ayoo_personal_gcash_qr.php"]="0abc80c64a5d178de2e9a8441ab3e9836b984b7c"
+ ["api/v1/_smart_pabili_qrph.php"]="82774a3c9f9107154d9ae3509aa633d2a957c266"
+ ["api/v1/_smart_pabili_v3.php"]="3648f1899159b05e4f62669e2866a9f07d0d94d1"
+ ["api/v1/_smart_pabili_v3_payments.php"]="a7656b0550fbccde991a2da8a4b5867169853392"
+ ["api/v1/orders/purchase.php"]="507cbf9b2f03f2bc82edaf56e0761302d8e7cf69"
+)
+FILES=("api/v1/_smart_pabili_personal_qr.php" "admin/ayoo_personal_gcash_qr.php")
+for rel in "${!EXPECTED[@]}"; do
+ src="$ROOT/$rel"
+ [[ -f "$src" && ! -L "$src" ]] || { echo "ERROR: source missing: $rel"; exit 1; }
+ [[ "$(git hash-object "$src")" == "${EXPECTED[$rel]}" ]] || { echo "ERROR: source changed without approval: $rel"; exit 1; }
+ php -l "$src" >/dev/null || { echo "ERROR: PHP syntax failure: $rel"; exit 1; }
+done
+php "$ROOT/tests/ayoo_personal_gcash_approved_qr_test.php" >/dev/null || { echo "ERROR: personal QR offline test failed"; exit 1; }
+# Fail closed on any pre-existing unknown file BEFORE writing to webroot.
+all_current=true
+for rel in "${FILES[@]}"; do
+ dest="$LIVE/$rel"
+ [[ ! -L "$dest" ]] || { echo "ERROR: unsafe symlink: $rel"; exit 1; }
+ if [[ -e "$dest" ]]; then
+  [[ -f "$dest" && "$(git hash-object "$dest")" == "${EXPECTED[$rel]}" ]] || { echo "ERROR: unknown live file: $rel"; exit 1; }
+ else
+  all_current=false
+ fi
+done
+if [[ "$all_current" == true ]]; then echo "SUCCESS: AYOO personal QR helper and Admin page already installed"; exit 0; fi
+[[ ! -e "$BACKUPS" || ( -d "$BACKUPS" && ! -L "$BACKUPS" ) ]] || { echo "ERROR: unsafe backup location"; exit 1; }
+mkdir -p "$BACKUPS"
+chmod 0700 "$BACKUPS"
+created=()
+rollback() {
+ echo "ERROR: Personal QR helper staging failed; removing only newly created files"
+ for rel in "${created[@]}"; do rm -f -- "$LIVE/$rel" || true; done
+}
+trap rollback ERR
+for rel in "${FILES[@]}"; do
+ dest="$LIVE/$rel"
+ if [[ -f "$dest" ]]; then continue; fi
+ temp="$(mktemp "$dest.deploy.XXXXXXXX")"
+ cp -- "$ROOT/$rel" "$temp"
+ chmod 0644 "$temp"
+ php -l "$temp" >/dev/null
+ [[ "$(git hash-object "$temp")" == "${EXPECTED[$rel]}" ]]
+ mv -f -- "$temp" "$dest"
+ created+=("$rel")
+ [[ "$(git hash-object "$dest")" == "${EXPECTED[$rel]}" ]]
+done
+trap - ERR
+echo "SUCCESS: personal GCash QR support files installed; outgoing payment NOT activated."
+echo "SQL migration remains separate. No PayMongo funds were touched."
