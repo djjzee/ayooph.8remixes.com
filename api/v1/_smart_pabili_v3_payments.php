@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/_smart_pabili_prepaid_adjustment.php';
+require_once __DIR__.'/_smart_pabili_paymongo_live_adapter.php';
 /**
  * A verified prepaid payment remains verified when a FINAL store-receipt
  * adjustment creates an outstanding delivery balance. Do not mistake the
@@ -265,7 +266,7 @@ function ayooSpV3Confirm(PDO $pdo,int $id,int $actor,string $device,string $auth
  * Only the separately reviewed, bound merchant/recipient may be used.
  */
 function ayooSpV3CompanyAdapterVersion():string {
- return hash('sha256','ayoo-company-qr-v1:live-reference-source-destination-amount-fee-status');
+ return hash('sha256','ayoo-company-qr-v2:live-reference-source-destination-amount-fee-status');
 }
 function ayooSpV3CompanyContract(PDO $pdo):array {
  $s=ayooSpV3Settings($pdo);$c=json_decode($s['provider_contract_json']??'null',true);
@@ -287,51 +288,10 @@ function ayooSpV3CompanyRecipientMatches(array $r,array $c):bool {
     &&(ayooSpV3MerchantQrKindAllowed($kind)||$kind==='personal_gcash');
 }
 function ayooSpV3CompanyTransferNormalize(array $resource,array $attempt,array $c):array {
- $r=$resource['data']??$resource;
- if(!is_array($r))throw new RuntimeException('company_transfer_shape_unknown');
- $a=$r['attributes']??$r;
- if(!is_array($a))throw new RuntimeException('company_transfer_shape_unknown');
- $id=(string)($r['id']??$a['id']??'');
- $src=$a['source_account']??null;$dst=$a['destination_account']??null;
- if(!is_array($src)||!is_array($dst)
-    ||!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$id)
-    ||($a['livemode']??null)!==true||($a['currency']??null)!=='PHP'
-    ||($a['merchant_id']??null)!==$c['merchant_id']
-    ||($a['reference_number']??null)!==$attempt['reference_number']
-    ||!is_int($a['amount']??null)||$a['amount']!==(int)$attempt['amount_cents']
-    ||(int)$attempt['recipient_id']!==(int)$c['recipient_id']
-    ||($src['bic']??null)!=='PAEYPHM2XXX'
-    ||!is_string($src['number']??null)||!hash_equals($c['source_account_sha256'],hash('sha256',$src['number']))
-    ||($dst['bic']??null)!==$c['recipient_bic']
-    ||!is_string($dst['number']??null)||!hash_equals($c['recipient_account_sha256'],hash('sha256',$dst['number'])))
-  throw new RuntimeException('company_transfer_binding_mismatch: do not retry or mark paid.');
- $fee=$a['fee']??null;
- if(!is_int($fee)||$fee<0||$fee>(int)$attempt['fee_cents']
-    ||!in_array($a['status']??null,['pending','succeeded','failed'],true))throw new RuntimeException('company_transfer_status_or_fee_unknown');
- return ['provider_id'=>$id,'reference_number'=>$attempt['reference_number'],'amount_cents'=>$a['amount'],'fee_cents'=>$fee,
-    'status'=>$a['status'],'recipient_id'=>(int)$attempt['recipient_id'],'livemode'=>1,'outgoing'=>true,'simulated'=>false,'sandbox'=>false];
+ return ayooQrLiveNormalize($resource,$attempt,$c);
 }
 function ayooSpV3CompanyTransferLookup(array $attempt,array $c,callable $http):array {
- // Recover even if the original POST response was lost. Never repeat POST.
- $reference=(string)$attempt['reference_number'];
- if(!preg_match('/^AYM2[A-F0-9]{20}$/D',$reference))throw new RuntimeException('company_transfer_reference_invalid');
- $known=(string)($attempt['provider_id']??'');
- if(preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$known)){
-  $result=ayooSpV3CompanyTransferNormalize($http('GET','/v2/transfers/'.rawurlencode($known),null,null),$attempt,$c);
-  if($result['provider_id']!==$known)throw new RuntimeException('company_transfer_id_mismatch');
-  return $result;
- }
- $list=$http('GET','/v2/transfers?limit=10&reference_number='.rawurlencode($reference),null,null);
- $rows=$list['data']['transfers']??$list['data']??null;
- if(!is_array($rows)||!array_is_list($rows))throw new RuntimeException('company_transfer_list_shape_unknown');
- $matches=[];
- foreach($rows as $row){if(!is_array($row))continue;$a=$row['attributes']??$row;if(($a['reference_number']??null)===$reference)$matches[]=$row;}
- if(count($matches)!==1)throw new RuntimeException('company_transfer_lookup_pending_or_ambiguous: do not resend.');
- $id=(string)($matches[0]['id']??'');
- if(!preg_match('/^tr_[A-Za-z0-9_-]{6,120}$/D',$id))throw new RuntimeException('company_transfer_id_unknown');
- $result=ayooSpV3CompanyTransferNormalize($http('GET','/v2/transfers/'.rawurlencode($id),null,null),$attempt,$c);
- if($result['provider_id']!==$id)throw new RuntimeException('company_transfer_id_mismatch');
- return $result;
+ return ayooQrLiveLookup($attempt,$c,$http);
 }
 function ayooSpV3CompanyHttp():callable {
  require_once __DIR__.'/browser/payments/_paymongo.php';
@@ -369,18 +329,16 @@ function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
     ||!ayooSpV3CompanyAmountAllowed($amount,(int)$attempt['fee_cents'],ayooSpV3CompanyConfiguredCap())||($decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)
     ||!preg_match('/^AYM2[A-F0-9]{20}$/D',$reference))throw new RuntimeException('company_transfer_recipient_or_pilot_amount_invalid');
  $http=ayooSpV3CompanyHttp();
- $wallets=$http('GET','/v2/wallets/?fields=balance',null,null);$rows=$wallets['data']??null;$available=null;
- if(is_array($rows)&&array_is_list($rows))foreach($rows as $row){
-  $w=$row['attributes']??$row;
-  if(($row['id']??$w['id']??null)===$c['wallet_id']&&($w['merchant_id']??null)===$c['merchant_id']
-     &&($w['livemode']??null)===true&&($w['status']??null)==='activated'&&($w['is_default']??null)===true)
-    $available=$w['balance']['available']??null;
- }
- if(!is_int($available)||$available<$amount+(int)$attempt['fee_cents'])throw new RuntimeException('company_transfer_wallet_balance_unverified');
+  // Keep the working canonical LIVE wallet path used by AYOO's Admin preflight.
+  $wallets=$http('GET','/v2/wallets/?fields=balance',null,null);
+  $available=ayooQrLiveAvailableBalance($wallets,$c);
+  if(!is_int($available)||$available<$amount+(int)$attempt['fee_cents'])throw new RuntimeException('company_transfer_wallet_balance_unverified');
  // A committed attempt and a stable idempotency key precede the only POST.
  // The acknowledgement is NOT proof of success; reconcile by exact reference.
- $http('POST','/v3/qr/mpm/execute',['qr_string'=>$qr,'amount'=>$amount,'reference_number'=>$reference],'ayoo-model2-qr-'.$reference);
- return ayooSpV3CompanyTransferLookup($attempt,$c,$http);
+ $created=$http('POST','/v3/qr/mpm/execute',['qr_string'=>$qr,'amount'=>$amount,'reference_number'=>$reference],'ayoo-model2-qr-'.$reference);
+ // Never use the POST/QR label as proof of payment. A separate canonical
+ // GET must confirm identity, amount, fees and a terminal success status.
+ return ayooQrLiveReconcileCreate($created,$attempt,$c,$http);
 }
 function ayooSpV3ProviderPoll(PDO $pdo,array $attempt):array {
  if(!empty($attempt['sandbox']))return ayooSpSandboxPoll($pdo,$attempt);

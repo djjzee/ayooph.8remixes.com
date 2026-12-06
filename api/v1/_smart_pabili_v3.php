@@ -70,7 +70,7 @@ function ayooSpV3Approve(PDO $pdo,int $id,int $actor):void {
   $c['recipient_id']=(int)$r['id'];$c['recipient_fingerprint']=(string)$r['fingerprint'];$c['reviewed_response_schema_sha256']=ayooSpV3CompanyAdapterVersion();$c['approved_change_id']=$id;
   $pdo->prepare("UPDATE ayoo_sp_v3_settings SET provider_contract_json=?,qr_live_enabled=1,revision=revision+1,updated_at_utc=UTC_TIMESTAMP(6) WHERE livemode=1")->execute([json_encode($c,JSON_THROW_ON_ERROR)]);
  }elseif($kind==='settings'){
-  $allowed=['model2_enabled','cod_enabled','personal_enabled','merchant_cap','rider_day_cap','recipient_day_cap','global_day_cap','fee_reserve','fee_verified','safety_buffer','pilot_areas'];$fields=[];$values=[];
+  $allowed=['model2_enabled','cod_enabled','personal_enabled','merchant_cap','personal_cap','rider_day_cap','recipient_day_cap','global_day_cap','fee_reserve','fee_verified','safety_buffer','pilot_areas'];$fields=[];$values=[];
   foreach($p as $key=>$value){if(!in_array($key,$allowed,true))throw new RuntimeException('unsupported_setting: Live outgoing and cash fallback cannot be enabled by an ordinary settings change.');if($key==='pilot_areas'){if(!is_string($value)||strlen($value)>1000)throw new RuntimeException('Invalid pilot areas.');}elseif(!is_int($value)||$value<0||$value>100000000||((str_ends_with($key,'enabled')||$key==='fee_verified')&&$value>1))throw new RuntimeException('Invalid setting value.');$fields[]='`'.$key.'`=?';$values[]=$value;}
   if(!$fields)throw new RuntimeException('No settings provided.');$values[]=ayooFinancialLivemode();$pdo->prepare('UPDATE ayoo_sp_v3_settings SET '.implode(',',$fields).',revision=revision+1,updated_at_utc=UTC_TIMESTAMP(6) WHERE livemode=?')->execute($values);
  }elseif($kind==='store'){
