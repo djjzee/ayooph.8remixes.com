@@ -88,7 +88,7 @@ function ayooPersonalQrApproved(PDO $pdo,int $vendorId,string $fingerprint):bool
  try{
   $q=$pdo->prepare("SELECT b.* FROM ayoo_pp_personal_qr_bindings b
    JOIN ayoo_sp_v3_recipients r ON r.vendor_id=b.vendor_id
-       AND r.fingerprint=b.qr_fingerprint AND r.kind='personal_gcash'
+       AND r.fingerprint COLLATE utf8mb4_bin = b.qr_fingerprint COLLATE utf8mb4_bin AND r.kind='personal_gcash'
        AND r.status='approved' AND r.approved_by IS NOT NULL
    WHERE b.vendor_id=? AND b.qr_fingerprint=? AND b.status='approved'
        AND b.approved_by IS NOT NULL AND b.approved_by<>b.proposed_by LIMIT 1");

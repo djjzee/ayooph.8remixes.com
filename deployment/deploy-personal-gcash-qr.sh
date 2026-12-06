@@ -13,7 +13,7 @@ command -v git >/dev/null
 command -v php >/dev/null
 # These Git blob hashes bind the script to the reviewed, exact QR implementation.
 declare -A EXPECTED=(
- ["api/v1/_smart_pabili_personal_qr.php"]="ac68533e20c089f19dc647dfd7f85eaee7e4f1f4"
+ ["api/v1/_smart_pabili_personal_qr.php"]="5c042bc280d3be6e6c511f7d3240addcb04832ab"
  ["admin/ayoo_personal_gcash_qr.php"]="0abc80c64a5d178de2e9a8441ab3e9836b984b7c"
  ["api/v1/_smart_pabili_qrph.php"]="82774a3c9f9107154d9ae3509aa633d2a957c266"
  ["api/v1/_smart_pabili_v3.php"]="3648f1899159b05e4f62669e2866a9f07d0d94d1"
@@ -34,7 +34,14 @@ for rel in "${FILES[@]}"; do
  dest="$LIVE/$rel"
  [[ ! -L "$dest" ]] || { echo "ERROR: unsafe symlink: $rel"; exit 1; }
  if [[ -e "$dest" ]]; then
-  [[ -f "$dest" && "$(git hash-object "$dest")" == "${EXPECTED[$rel]}" ]] || { echo "ERROR: unknown live file: $rel"; exit 1; }
+  [[ -f "$dest" ]] || { echo "ERROR: unsafe live file: $rel"; exit 1; }
+  current_sha="$(git hash-object "$dest")"
+  if [[ "$rel" == "api/v1/_smart_pabili_personal_qr.php" ]]; then
+   [[ "$current_sha" == "${EXPECTED[$rel]}" || "$current_sha" == "ac68533e20c089f19dc647dfd7f85eaee7e4f1f4" ]] || { echo "ERROR: unknown live QR helper: $rel ($current_sha)"; exit 1; }
+  else
+   [[ "$current_sha" == "${EXPECTED[$rel]}" ]] || { echo "ERROR: unknown live file: $rel"; exit 1; }
+  fi
+  [[ "$current_sha" == "${EXPECTED[$rel]}" ]] || all_current=false
  else
   all_current=false
  fi
@@ -44,21 +51,34 @@ if [[ "$all_current" == true ]]; then echo "SUCCESS: AYOO personal QR helper and
 mkdir -p "$BACKUPS"
 chmod 0700 "$BACKUPS"
 created=()
+upgraded=()
+backup_session="$BACKUPS/personal-qr-collation-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+mkdir -p -- "$backup_session"
+chmod 0700 "$backup_session"
 rollback() {
- echo "ERROR: Personal QR helper staging failed; removing only newly created files"
+ echo "ERROR: Personal QR patch failed; restoring backed-up live files"
  for rel in "${created[@]}"; do rm -f -- "$LIVE/$rel" || true; done
+ for rel in "${upgraded[@]}"; do
+  if [[ -f "$backup_session/$rel" ]]; then cp -p -- "$backup_session/$rel" "$LIVE/$rel" || true; fi
+ done
 }
 trap rollback ERR
 for rel in "${FILES[@]}"; do
  dest="$LIVE/$rel"
- if [[ -f "$dest" ]]; then continue; fi
+ if [[ -f "$dest" && "$(git hash-object "$dest")" == "${EXPECTED[$rel]}" ]]; then continue; fi
  temp="$(mktemp "$dest.deploy.XXXXXXXX")"
  cp -- "$ROOT/$rel" "$temp"
  chmod 0644 "$temp"
  php -l "$temp" >/dev/null
  [[ "$(git hash-object "$temp")" == "${EXPECTED[$rel]}" ]]
+ if [[ -f "$dest" ]]; then
+  mkdir -p -- "$backup_session/$(dirname "$rel")"
+  cp -p -- "$dest" "$backup_session/$rel"
+  upgraded+=("$rel")
+ else
+  created+=("$rel")
+ fi
  mv -f -- "$temp" "$dest"
- created+=("$rel")
  [[ "$(git hash-object "$dest")" == "${EXPECTED[$rel]}" ]]
 done
 trap - ERR
