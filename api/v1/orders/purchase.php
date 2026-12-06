@@ -23,10 +23,10 @@ try{
   $amountMatches=$decoded['amount_cents']===null||$decoded['amount_cents']===$amount;
   $scanReason=match(true){
    !$amountMatches=>'cashier_amount_mismatch',
+   ($recipient['status']??'')==='revoked'=>'qr_recipient_revoked',
    $source!=='company_funds'=>'source_is_scan_only',
    $qrKind==='personal_p2p'&&!$personalBound=>'personal_gcash_account_not_bound',
    $qrKind==='personal_p2p'=>'personal_qr_recognized_outgoing_not_authorized',
-   ($recipient['status']??'')==='revoked'=>'qr_recipient_revoked',
    $recipient===null=>'qr_recipient_not_linked',
    default=>'company_outgoing_not_authorized_in_preview'
   };
@@ -38,14 +38,11 @@ try{
     'recipient_label'=>(string)($recipient['label']??$decoded['untrusted_display_name']),
     'recipient_approved'=>($recipient['status']??'')==='approved'&&($qrKind!=='personal_p2p'||$personalBound),
     'provider_identity_verified'=>false,'provider_decode'=>'not_checked'];
-  // Commit before network I/O. The dry-decode endpoint cannot initiate a payment.
+  // The QR is already parsed by strict local ayooSpV3Qr(); preview is never
+  // a provider identity check, QR-execution attempt or outgoing payment.
+  // Do NOT call an unverified live PayMongo dry/decode endpoint on every scan.
+  $preview['provider_decode']='not_requested';
   $pdo->commit();
-  try{
-   require_once dirname(__DIR__).'/browser/payments/_paymongo.php';
-   $cfg=ayooPaymongoSettings(true);
-   $response=ayooPaymongoApi('POST','/v3/qr/mpm/dry/decode',['nation'=>'ph','qr_string'=>$raw],$cfg);
-   $preview['provider_decode']=!empty($response)&&empty($response['errors'])?'response_received':'unrecognized_response';
-  }catch(Throwable $ex){$code=(int)$ex->getCode();$preview['provider_decode']=$code>=400&&$code<=599?'http_'.$code:'unverified';}
   ayooJson(['success'=>true,'data'=>$preview]);
  }
  if($method==='GET'||in_array($action,['status','refresh'],true))$data=ayooSpV3Payload($pdo,$id,'rider');
