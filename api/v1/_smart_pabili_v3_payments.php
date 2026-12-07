@@ -67,10 +67,14 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
  if($recipient['kind']==='personal_gcash'){
   if(!ayooPersonalQrApproved($pdo,(int)$o['vendor_id'],(string)$recipient['fingerprint']))
    throw new RuntimeException('personal_gcash_qr_binding_revoked_or_unverified');
-  if(!ayooSpV3CompanyAmountAllowed($amount,$fee,5000))
-   throw new RuntimeException('personal_gcash_pilot_max_50_php_including_fee');
+  // Rider-entered amount is dynamic. Finance-reviewed personal, company and
+  // rolling-day limits still apply; fee is reserved separately by AYOO Funds.
+  if(!ayooSpV3CompanyAmountAllowed($amount,$fee,(int)$s['personal_cap']))
+   throw new RuntimeException('personal_gcash_configured_cap_exceeded');
   if(!$s['personal_enabled']||$store['classification']!=='verified_pabili_partner')throw new RuntimeException('personal_qr_disabled: Unknown personal accounts cannot be paid.');
-  $q=$pdo->prepare("SELECT payload_json FROM ayoo_sp_v3_changes WHERE kind='personal_first_use' AND status='approved' AND livemode=? AND approved_at_utc>UTC_TIMESTAMP()-INTERVAL 1 DAY");$q->execute([ayooFinancialLivemode()]);$reviewed=false;foreach($q->fetchAll(PDO::FETCH_COLUMN) as $json){$p=json_decode($json,true);if((int)($p['recipient_id']??0)===(int)$recipient['id']&&(int)($p['order_id']??0)===(int)$o['id'])$reviewed=true;}if(!$reviewed)throw new RuntimeException('personal_enhanced_review_required: Order-specific independent first-use review required.');
+  // A second Finance admin already verified this seller's exact personal QR during
+  // onboarding. No additional per-order Finance form is required. Revoked seller
+  // QR, contract, rider, device, amount and provider verification still block.
  }
  if(ayooFinancialLivemode()===1&&!ayooSpV3CompanyAmountAllowed($amount,$fee,ayooSpV3CompanyConfiguredCap()))throw new RuntimeException('company_order_cap_exceeded: Store total plus reserved fee exceeds the configured company QR limit (maximum PHP 2,000).');
  $cap=$recipient['kind']==='personal_gcash'?(int)$s['personal_cap']:(int)$s['merchant_cap'];if($amount<1||$amount+$fee>$cap)throw new RuntimeException('order_cap_exceeded: Purchase and fees exceed the configured pilot limit.');
@@ -323,7 +327,7 @@ function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
  $accountAllowed=(bool)$decoded['merchant_p2m_candidate']
      ||($personalQr&&($recipient['kind']??'')==='personal_gcash'
          &&ayooPersonalQrApproved($pdo,(int)$recipient['vendor_id'],$decoded['fingerprint'])
-         &&ayooSpV3CompanyAmountAllowed($amount,(int)$attempt['fee_cents'],5000));
+         &&ayooSpV3CompanyAmountAllowed($amount,(int)$attempt['fee_cents'],(int)(ayooSpV3Settings($pdo)['personal_cap']??0)));
  if(!ayooSpV3CompanyRecipientMatches($recipient,$c)||!$accountAllowed
     ||!hash_equals($c['recipient_fingerprint'],$decoded['fingerprint'])
     ||!ayooSpV3CompanyAmountAllowed($amount,(int)$attempt['fee_cents'],ayooSpV3CompanyConfiguredCap())||($decoded['amount_cents']!==null&&$decoded['amount_cents']!==$amount)

@@ -14,10 +14,10 @@ command -v php >/dev/null
 # These Git blob hashes bind the script to the reviewed, exact QR implementation.
 declare -A EXPECTED=(
  ["api/v1/_smart_pabili_personal_qr.php"]="5c042bc280d3be6e6c511f7d3240addcb04832ab"
- ["admin/ayoo_personal_gcash_qr.php"]="0abc80c64a5d178de2e9a8441ab3e9836b984b7c"
+ ["admin/ayoo_personal_gcash_qr.php"]="777c8423eaffae8137189d0605d9ff0a429af9f2"
  ["api/v1/_smart_pabili_qrph.php"]="82774a3c9f9107154d9ae3509aa633d2a957c266"
  ["api/v1/_smart_pabili_v3.php"]="8e8fa6273ea316ac21c509140ecd12b396718236"
- ["api/v1/_smart_pabili_v3_payments.php"]="14460a9db608544725739d589531e8b8dad3e739"
+ ["api/v1/_smart_pabili_v3_payments.php"]="30bf2c73645a8f1493046e8c7ce8f3f92124aeb5"
  ["api/v1/orders/purchase.php"]="0a989e47fa05f26f2e350c8a19e2f33fa7290ea7"
 )
 FILES=("api/v1/_smart_pabili_personal_qr.php" "admin/ayoo_personal_gcash_qr.php")
@@ -38,6 +38,8 @@ for rel in "${FILES[@]}"; do
   current_sha="$(git hash-object "$dest")"
   if [[ "$rel" == "api/v1/_smart_pabili_personal_qr.php" ]]; then
    [[ "$current_sha" == "${EXPECTED[$rel]}" || "$current_sha" == "ac68533e20c089f19dc647dfd7f85eaee7e4f1f4" ]] || { echo "ERROR: unknown live QR helper: $rel ($current_sha)"; exit 1; }
+  elif [[ "$rel" == "admin/ayoo_personal_gcash_qr.php" ]]; then
+   [[ "$current_sha" == "${EXPECTED[$rel]}" || "$current_sha" == "0abc80c64a5d178de2e9a8441ab3e9836b984b7c" ]] || { echo "ERROR: unknown LIVE seller QR Finance module: $rel"; exit 1; }
   else
    [[ "$current_sha" == "${EXPECTED[$rel]}" ]] || { echo "ERROR: unknown live file: $rel"; exit 1; }
   fi

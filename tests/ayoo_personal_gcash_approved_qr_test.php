@@ -36,8 +36,8 @@ foreach(['function ayooPersonalQrPartner(', 'function ayooPersonalQrAccount(',
  'original_review_id', 'qr_fingerprint','approved_by<>b.proposed_by'] as $s){
  qrCheck(str_contains($policy,$s),'Missing verified-seller QR binding guard: '.$s);
 }
-qrCheck(str_contains($payment,'personal_gcash_account_not_bound:')&&str_contains($payment,'personal_first_use')
-   &&str_contains($payment,'ayooSpV3CompanyContract'), 'Missing company money controls');
+qrCheck(str_contains($payment,'personal_gcash_account_not_bound:')&&str_contains($payment,'ayooPersonalQrApproved')
+   &&str_contains($payment,'ayooSpV3CompanyContract'), 'Missing company money controls and independent seller QR binding');
 qrCheck(str_contains($gate,'AYOO_MODEL2_OUTBOUND_KILL_SWITCH')&&str_contains($gate,'AYOO_MODEL2_OWNER_LIVE_AUTHORIZED'),
  'Live owner kill switch must remain mandatory');
 qrCheck(str_contains($preview,"'payment_allowed'=>false")&&str_contains($preview,"'payment_sent'=>false"),

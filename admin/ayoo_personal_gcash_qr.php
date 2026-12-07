@@ -28,13 +28,7 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
   }elseif($action==='revoke'){
    ayooPersonalQrRevoke($pdo,$actor,(int)($_POST['binding_id']??0));
    $ok='QR binding revoked immediately.';
-  }elseif($action==='review_first_use'){
-   $orderId=(int)($_POST['order_id']??0);$recipientId=(int)($_POST['recipient_id']??0);
-   if($orderId<1||$recipientId<1)throw new RuntimeException('Assigned order and approved recipient IDs required.');
-   $changeId=ayooSpV3Change($pdo,$actor,'personal_first_use',
-     ['order_id'=>$orderId,'recipient_id'=>$recipientId],
-     (string)($_POST['review_reason']??''));
-   $ok='Order-specific personal review change #'.$changeId.' proposed; a different Finance admin must approve it in the existing Smart Pabili V3 approvals.';
+  // Independently approved seller QR stays valid for future eligible orders.
   }else throw new RuntimeException('Unknown admin action.');
   $pdo->commit();
  }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();$err=$e instanceof RuntimeException?$e->getMessage():'Unable to save the review.';}
@@ -73,9 +67,7 @@ $h=static fn(mixed $s)=>htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTITUTE,'U
 <?php if(!$bindings):?><p>No binding proposals yet.</p><?php endif;?>
 <?php foreach($bindings as $b):?><div class="item"><strong>Binding #<?=(int)$b['id']?></strong> · <?=$h($b['status'])?> · Vendor #<?=(int)$b['vendor_id']?> <small>QR fingerprint <?=$h(substr($b['qr_fingerprint'],0,12))?>…</small><p>Proposed by Admin #<?=(int)$b['proposed_by']?>; Approved by <?=$b['approved_by']?'Admin #'.(int)$b['approved_by']:'none'?></p>
 <?php if($b['status']==='pending'||$b['status']==='approved'):?><form method="post"><input type="hidden" name="csrf" value="<?=$h(csrfToken())?>"><input type="hidden" name="partner_id" value="<?=$partnerId?>"><input type="hidden" name="binding_id" value="<?=(int)$b['id']?>"><button name="action" value="<?=$b['status']==='pending'?'approve':'revoke'?>"><?=$b['status']==='pending'?'Approve with DIFFERENT Finance admin':'Revoke QR binding'?></button></form><?php endif;?></div><?php endforeach;?></section>
-<section><h2>Order-specific personal QR review</h2><p class="hint">Separately required by the existing financial risk rules. A second Finance admin must approve the proposed change in Smart Pabili V3 before payment eligibility.</p><form method="post"><input type="hidden" name="csrf" value="<?=$h(csrfToken())?>"><input type="hidden" name="partner_id" value="<?=$partnerId?>"><input type="hidden" name="action" value="review_first_use">
-<div class="row"><div><label>Assigned order ID <input type="number" min="1" name="order_id"></label></div><div><label>Approved V3 recipient ID <input type="number" min="1" name="recipient_id"></label></div></div>
-<label>Review reason <textarea name="review_reason" minlength="10" maxlength="1000"></textarea></label><button>Propose one-order review</button></form></section>
+<p class="hint">Once a seller QR is independently approved, the rider can scan that exact QR for eligible future orders. There is no separate per-order Finance review. Live payout still requires the authorized PayMongo route.</p>
 <?php endif;?>
 <script>
 (() => {const chooser=document.getElementById('acct-choice');if(chooser)chooser.addEventListener('change',()=>{let pieces=chooser.value.split(':');document.getElementById('acct-source').value=pieces[0]||'';document.getElementById('acct-id').value=pieces[1]||''});

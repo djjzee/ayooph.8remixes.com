@@ -14,6 +14,7 @@ deployment:
     - /bin/bash deployment/deploy-pabili-stores-include-fix.sh
     - /bin/bash deployment/deploy-personal-gcash-qr.sh
     - /bin/bash deployment/deploy-pabili-cart-merchant-qr.sh
+    - /bin/bash deployment/deploy-ayoo-funds-simple-qr.sh
     - /bin/bash deployment/deploy-bicycle-riders.sh
     - /bin/bash deployment/deploy-pabili-partner-portal.sh
     - /bin/bash deployment/deploy-privacy-layout.sh
