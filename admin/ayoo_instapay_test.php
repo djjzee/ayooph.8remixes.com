@@ -10,6 +10,10 @@ require_once __DIR__.'/_stage2.php';
 require_once dirname(__DIR__).'/api/v1/_smart_pabili_instapay.php';
 require_once dirname(__DIR__).'/api/v1/browser/payments/_paymongo.php';
 $admin=requireAdminPermission('finance.manage');
+// Shared API bootstrap sets application/json and a JSON-only CSP. This
+// authenticated TEST page returns HTML/forms, so replace both headers.
+header('Content-Type: text/html; charset=utf-8', true);
+header("Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", true);
 header('Cache-Control: no-store, private');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -25,13 +29,26 @@ try {
     if (($cfg['livemode']??null)!==false || !str_starts_with((string)($cfg['secret_key']??''),'sk_test_'))
         throw new RuntimeException('PayMongo TEST secret key not configured on this server.');
     // Read-only TEST wallet discovery, with no live API key.
-    $response=ayooPaymongoApi('GET','/v2/wallets?fields=account&fields=balance',null,$cfg);
+    $response=ayooPaymongoApi('GET','/v2/wallets/?fields=account&fields=balance',null,$cfg);
     $which=trim((string)ayooEnv('AYOO_INSTAPAY_TEST_WALLET_ID',''));
     $wallet=ayooIpTestWallet($response,$which!==''?$which:null);
     $testWalletReady=true;
 } catch (Throwable $e) {
-    $failure='A TEST wallet with source account and available balance could not be verified. '
-        .'Check PayMongo TEST wallet activation, test credentials, and optional AYOO_INSTAPAY_TEST_WALLET_ID setting.';
+    // Show safe, actionable diagnostics only. Never reveal API keys, account
+    // numbers, provider raw responses, headers, or stack traces in the browser.
+    $issue=(string)$e->getMessage();
+    $http=(int)$e->getCode();
+    $hint=match(true) {
+        str_contains($issue,'TEST secret key not configured') ||
+          str_contains($issue,'API keys are not configured') => 'PayMongo TEST API keys need configuration.',
+        str_contains($issue,'instapay_multiple_test_wallets_select_one') =>
+          'Multiple activated TEST wallets. Set the approved AYOO_INSTAPAY_TEST_WALLET_ID.',
+        str_contains($issue,'instapay_activated_test_wallet_with_account_required') =>
+          'No activated TEST wallet with required source-account and balance fields was returned.',
+        $http>=400 && $http<=599 => 'PayMongo TEST wallet lookup returned HTTP '.$http.'.',
+        default => 'PayMongo TEST wallet lookup failed or returned an unsupported response.',
+    };
+    $failure='TEST wallet unavailable. '.$hint.' Offline validation is still available; no money sent.';
 }
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     verifyCsrf();

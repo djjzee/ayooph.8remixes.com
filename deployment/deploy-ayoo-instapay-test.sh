@@ -13,7 +13,7 @@ command -v php >/dev/null
 # Expected SHA placeholders filled by the Windows installer from exact file content.
 declare -A EXPECTED=(
  ["api/v1/_smart_pabili_instapay.php"]="42b0bf53daa1950880f925a4682688f43199b7bd"
- ["admin/ayoo_instapay_test.php"]="f85727c7be91bdba17cb45df23699a7292135e09"
+ ["admin/ayoo_instapay_test.php"]="df0209dcbf7779e0d1ad3a286e015c7493d1e5be"
  ["admin/_ayoo_funds_qr_card.php"]="12408c94f68594aa2a1f55b6cb8af14cbf91cd93"
 )
 FILE_LIST=("api/v1/_smart_pabili_instapay.php" "admin/ayoo_instapay_test.php" "admin/_ayoo_funds_qr_card.php")
@@ -28,6 +28,10 @@ for rel in "${FILE_LIST[@]}"; do
   old="$(git hash-object "$dst")"
   if [[ "$rel" == "admin/_ayoo_funds_qr_card.php" ]]; then
    [[ "$old" == "e83a9c2ff2ce1f90a567cac99620ed2fb91d7d33" || "$old" == "${EXPECTED[$rel]}" ]] || { echo 'STOP: unknown live Finance card'; exit 1; }
+  elif [[ "$rel" == "admin/ayoo_instapay_test.php" ]]; then
+   # Previous, already deployed HTML page had a JSON content-type. The new
+   # reviewed page fixes headers and keeps the same TEST-only payment gates.
+   [[ "$old" == "f85727c7be91bdba17cb45df23699a7292135e09" || "$old" == "${EXPECTED[$rel]}" ]] || { echo 'STOP: unknown LIVE TEST Lab version'; exit 1; }
   else
    [[ "$old" == "${EXPECTED[$rel]}" ]] || { echo "STOP: unreviewed existing module: $rel"; exit 1; }
   fi
@@ -36,6 +40,8 @@ done
 # Integration patch must already be committed to local repo (before cPanel deployment).
 [[ "$(git hash-object "$ROOT/api/v1/orders/purchase.php")" == "96dfde09dea0f1af466eb8b6f303e0f0cf93f996" ]] || { echo 'STOP: Rider scan preview source SHA mismatch'; exit 1; }
 php "$ROOT/tests/ayoo_instapay_bridge_offline_test.php"
+grep -Fq "header('Content-Type: text/html; charset=utf-8', true);" "$ROOT/admin/ayoo_instapay_test.php" || { echo 'STOP: missing HTML response header'; exit 1; }
+grep -Fq "form-action 'self'" "$ROOT/admin/ayoo_instapay_test.php" || { echo 'STOP: TEST form CSP not reviewed'; exit 1; }
 all_current=true
 for rel in "${FILE_LIST[@]}"; do
  [[ -e "$LIVE/$rel" && "$(git hash-object "$LIVE/$rel")" == "${EXPECTED[$rel]}" ]] || all_current=false
