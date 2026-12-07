@@ -4,9 +4,8 @@ declare(strict_types=1);
 require_once __DIR__.'/_stage2.php';
 require_once dirname(__DIR__).'/api/v1/_smart_pabili_instapay_live.php';
 $admin=requireAdminPermission('finance.manage');$pdo=adminDb();$actor=(int)$admin['id'];
-header('Content-Type: text/html; charset=utf-8',true);
-header("Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",true);
-header('Cache-Control: no-store, private');header('X-Content-Type-Options: nosniff');header('X-Frame-Options: DENY');
+// HTML headers are set immediately before output because PayMongo HTTP helpers
+// may lazy-load the shared JSON API bootstrap during wallet discovery.
 $h=static fn(mixed $v):string=>htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
 $s=ayooSpV3Settings($pdo);$wallet=null;$walletIssue='';$notice='';$fail='';
 $walletId=trim((string)ayooEnv('AYOO_INSTAPAY_LIVE_WALLET_ID'));
@@ -49,6 +48,10 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();$fail=$e instanceof RuntimeException?$e->getMessage():'Finance proposal failed.';}
 }
 $ready=$gateReady && $wallet!==null && $approvedSellers>0 && $pilotEnabled;
+// Must be the FINAL response headers after PayMongo wallet lookup (which can load the JSON API bootstrap).
+header('Content-Type: text/html; charset=utf-8',true);
+header("Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",true);
+header('Cache-Control: no-store, private');header('X-Content-Type-Options: nosniff');header('X-Frame-Options: DENY');
 ?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYOO Funds LIVE InstaPay</title>
 <style>body{font:15px/1.5 system-ui,Arial;background:#f6f6fa;color:#222;margin:0}main{max-width:850px;margin:28px auto;padding:0 18px}section{background:white;padding:20px;border-radius:12px;border:1px solid #ddd;margin:14px 0}.line{display:flex;justify-content:space-between;gap:15px;padding:10px 0;border-bottom:1px solid #eee}.line:last-child{border:0}.bad{color:#a12f24}.good{color:#126c39}.tag{font-size:12px;border:1px solid #aaa;padding:3px 6px;border-radius:4px}button{background:#8e239f;color:white;padding:12px 16px;border:0;border-radius:8px;cursor:pointer}a{color:#8e239f}label{display:block;margin:14px 0}h1{margin-bottom:4px}.notice{padding:12px;background:#eef9ed}.error{padding:12px;background:#fff1ed}</style></head><body><main>
 <a href="smart_pabili_v3.php?view=finance&amp;section=pilot-policy">Back to Finance</a><h1>AYOO Funds · LIVE InstaPay</h1>

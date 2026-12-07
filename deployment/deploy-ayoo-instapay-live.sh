@@ -23,7 +23,7 @@ for rel in "${REQUIRED[@]}"; do
  done
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_instapay.php")" == '38ac95fc86f843d4091657783500794086a7ce54' ]] || { echo 'STOP: Unexpected existing InstaPay bridge'; exit 1; }
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_instapay_live.php")" == '7809fd9d1b86f8fb2613fe0e5f95d8ee5cf00745' ]] || { echo 'STOP: LIVE handler SHA mismatch'; exit 1; }
-[[ "$(git hash-object "$ROOT/admin/ayoo_instapay_live.php")" == 'b84102c98044f075aee5ba64ac09d57ad6e7cbf4' ]] || { echo 'STOP: LIVE readiness UI SHA mismatch'; exit 1; }
+[[ "$(git hash-object "$ROOT/admin/ayoo_instapay_live.php")" == 'c4e488e16497222a639aff7ba63434c82e4cb4af' ]] || { echo 'STOP: LIVE readiness UI SHA mismatch'; exit 1; }
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_v3.php")" == '30639637b3d54b9e5e255a24e5ddb0e62fc2be1b' ]] || { echo 'STOP: Rider V3 gate SHA mismatch'; exit 1; }
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_v3_payments.php")" == '2a1f7610cf1f31e65a749b7be195b013d1bdbbbf' ]] || { echo 'STOP: Rider V3 payments SHA mismatch'; exit 1; }
 php "$ROOT/tests/ayoo_instapay_live_offline_test.php"
@@ -33,7 +33,15 @@ for rel in "${FILE_LIST[@]}"; do
  target="$LIVE/$rel"
  [[ ! -L "$target" ]] || { echo 'STOP: Symlink target disallowed'; exit 1; }
  if [[ -e "$target" ]]; then
-  [[ -f "$target" && "$(git hash-object "$target")" == "$(git hash-object "$ROOT/$rel")" ]] || { echo "STOP: Unrecognized existing LIVE module $rel"; exit 1; }
+  [[ -f "$target" ]] || { echo "STOP: LIVE target is not a file: $rel"; exit 1; }
+  current="$(git hash-object "$target")"
+  desired="$(git hash-object "$ROOT/$rel")"
+  if [[ "$rel" == "admin/ayoo_instapay_live.php" ]]; then
+   [[ "$current" == "$desired" || "$current" == "b84102c98044f075aee5ba64ac09d57ad6e7cbf4" ]] || { echo 'STOP: unknown existing LIVE InstaPay UI'; exit 1; }
+  else
+   [[ "$current" == "$desired" ]] || { echo "STOP: Unrecognized existing LIVE module $rel"; exit 1; }
+  fi
+  [[ "$current" == "$desired" ]] || ALL=false
  else ALL=false; fi
  done
 if [[ "$ALL" == true ]]; then echo 'SUCCESS: LIVE InstaPay handler already installed. No money sent; owner controls unchanged.';exit 0;fi
@@ -41,12 +49,21 @@ if [[ "$ALL" == true ]]; then echo 'SUCCESS: LIVE InstaPay handler already insta
 mkdir -p "$BACKUPS";chmod 0700 "$BACKUPS"
 BACKUP="$(mktemp -d "$BACKUPS/ayoo-live-instapay-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")"
 rollback(){ echo 'STOP: Deployment failed; restoring new-file state.'; for rel in "${FILE_LIST[@]}"; do if [[ -f "$BACKUP/$rel" ]];then cp -p "$BACKUP/$rel" "$LIVE/$rel";else rm -f "$LIVE/$rel";fi;done; }
+# Complete every backup BEFORE replacing any live module.
+for rel in "${FILE_LIST[@]}"; do
+ target="$LIVE/$rel"
+ if [[ -f "$target" ]]; then mkdir -p "$BACKUP/$(dirname "$rel")"; cp -p "$target" "$BACKUP/$rel"; fi
+ done
 trap rollback ERR
 for rel in "${FILE_LIST[@]}"; do
- target="$LIVE/$rel";if [[ -e "$target" ]]; then mkdir -p "$BACKUP/$(dirname "$rel")";cp -p "$target" "$BACKUP/$rel";fi
- temp="$(mktemp "$target.deploy.XXXXXXXX")";cp "$ROOT/$rel" "$temp";chmod 0644 "$temp";php -l "$temp" >/dev/null
- [[ "$(git hash-object "$temp")" == "$(git hash-object "$ROOT/$rel")" ]]
+ target="$LIVE/$rel"
+ desired="$(git hash-object "$ROOT/$rel")"
+ [[ -f "$target" && "$(git hash-object "$target")" == "$desired" ]] && continue
+ temp="$(mktemp "$target.deploy.XXXXXXXX")"
+ cp "$ROOT/$rel" "$temp"; chmod 0644 "$temp"; php -l "$temp" >/dev/null
+ [[ "$(git hash-object "$temp")" == "$desired" ]]
  mv -f "$temp" "$target"
+ [[ "$(git hash-object "$target")" == "$desired" ]]
  done
 trap - ERR
 echo 'SUCCESS: LIVE InstaPay PHP modules deployed. Rider APK unchanged.'
