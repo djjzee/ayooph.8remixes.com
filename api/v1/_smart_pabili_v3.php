@@ -30,7 +30,7 @@ function ayooSpV3LiveGate(PDO $pdo):void {
 function ayooSpV3CanCheckout(PDO $pdo):bool {
  $s=ayooSpV3Settings($pdo);if(empty($s['model2_enabled']))return false;
  if(ayooSpV3Simulator($pdo)||ayooSpSandboxEnabled($pdo))return true;
- try{ayooSpV3LiveGate($pdo);return true;}catch(RuntimeException $e){return false;}
+ try{ayooSpV3OutgoingGate($pdo);return true;}catch(RuntimeException $e){return false;}
 }
 function ayooSpV3Finance(PDO $pdo,int $actor):bool {
  $q=$pdo->prepare("SELECT u.status,p.admin_level,p.role_id FROM users u JOIN admin_profiles p ON p.user_id=u.id WHERE u.id=? AND u.role='admin'");$q->execute([$actor]);$r=$q->fetch(PDO::FETCH_ASSOC);
@@ -142,6 +142,7 @@ function ayooSpV3Fund(PDO $pdo):array {
    'spent_cents'=>$f['spent_cents'],'snapshot_id'=>0,
    'fund_source_label'=>'AYOO VIRTUAL SANDBOX PURCHASE FUND — NO REAL PAYMONGO MONEY'];
  }
+ if(ayooIpLiveSelected() && ayooFinancialLivemode()===1)return ayooIpLiveFund($pdo);
  $s=ayooSpV3Settings($pdo,true);$q=$pdo->prepare('SELECT *,TIMESTAMPDIFF(SECOND,observed_at_utc,UTC_TIMESTAMP(6)) age FROM ayoo_sp_v3_fund_snapshots WHERE livemode=? ORDER BY id DESC LIMIT 1');$q->execute([ayooFinancialLivemode()]);$f=$q->fetch(PDO::FETCH_ASSOC);
  if(!$f||(int)$f['age']>300||(int)$f['age']<0)throw new RuntimeException('fund_snapshot_stale: A fresh independently verified available-cash snapshot is required.');
  $q=$pdo->prepare("SELECT COALESCE(SUM(amount_cents+fee_cents),0) FROM ayoo_sp_v3_reservations WHERE livemode=? AND state IN('held','submitted')");$q->execute([ayooFinancialLivemode()]);$reserved=(int)$q->fetchColumn();

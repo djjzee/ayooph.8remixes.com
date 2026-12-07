@@ -16,8 +16,8 @@ declare -A EXPECTED=(
  ["api/v1/_smart_pabili_personal_qr.php"]="5c042bc280d3be6e6c511f7d3240addcb04832ab"
  ["admin/ayoo_personal_gcash_qr.php"]="777c8423eaffae8137189d0605d9ff0a429af9f2"
  ["api/v1/_smart_pabili_qrph.php"]="82774a3c9f9107154d9ae3509aa633d2a957c266"
- ["api/v1/_smart_pabili_v3.php"]="8e8fa6273ea316ac21c509140ecd12b396718236"
- ["api/v1/_smart_pabili_v3_payments.php"]="30bf2c73645a8f1493046e8c7ce8f3f92124aeb5"
+ ["api/v1/_smart_pabili_v3.php"]="30639637b3d54b9e5e255a24e5ddb0e62fc2be1b"
+ ["api/v1/_smart_pabili_v3_payments.php"]="2a1f7610cf1f31e65a749b7be195b013d1bdbbbf"
  ["api/v1/orders/purchase.php"]="96dfde09dea0f1af466eb8b6f303e0f0cf93f996"
 )
 FILES=("api/v1/_smart_pabili_personal_qr.php" "admin/ayoo_personal_gcash_qr.php")
