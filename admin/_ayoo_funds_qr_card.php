@@ -95,6 +95,8 @@ $ayooQrFeeReserve = (int) ($settings['fee_reserve'] ?? 0);
       <button class="btn primary" type="submit">Request one-time AYOO Funds activation</button>
     </form>
   <?php endif; ?>
+  <p><a href="ayoo_instapay_test.php"><strong>Open InstaPay TEST Lab (no real money)</strong></a></p>
+  <p><small>InstaPay TEST mode uses synthetic destination accounts. Your Rider App scanner remains the same; its approved seller QR maps to independently verified GCash account records. This TEST patch never authorizes real-money payouts.</small></p>
   <p><a href="smart_pabili_v3.php?view=finance&amp;section=approvals">Finance Approvals</a> · <a href="pabili_partners.php">Seller onboarding and QR verification</a> · <a href="smart_pabili_v3.php?view=finance&amp;section=rider-devices">Rider devices</a></p>
   <p><small>Important: The current provider contract is explicitly bound to one approved beneficiary. Other approved seller QRs can be recognized, but automatic live payout for additional sellers needs their own independently verified provider beneficiary binding. Unknown or unverified payments remain on HOLD; only PayMongo-confirmed success becomes STORE_PAID.</small></p>
 </section>

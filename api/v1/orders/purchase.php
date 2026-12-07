@@ -20,6 +20,17 @@ try{
   $qrKind=$decoded['merchant_p2m_candidate']?'merchant_p2m':(!empty($decoded['personal_p2p_candidate'])?'personal_p2p':'unsupported');
   $personalBound=$qrKind==='personal_p2p' && ($recipient['kind']??'')==='personal_gcash'
       && ($recipient['status']??'')==='approved' && ayooPersonalQrApproved($pdo,(int)$order['vendor_id'],$decoded['fingerprint']);
+  // The SAME AYOO Rider App scanner supplies the QR, as before.
+  // Only the independently approved account in the seller database can be used
+  // as an eventual InstaPay beneficiary. Never trust QR display names/phone.
+  $instapayBeneficiaryReady=false;
+  if($source==='company_funds'&&$personalBound){
+   require_once dirname(__DIR__).'/_smart_pabili_instapay.php';
+   try{
+    ayooIpVerifiedSeller($pdo,(int)$order['vendor_id'],(string)$decoded['fingerprint']);
+    $instapayBeneficiaryReady=true;
+   }catch(Throwable $ignored){$instapayBeneficiaryReady=false;}
+  }
   $amountMatches=$decoded['amount_cents']===null||$decoded['amount_cents']===$amount;
   $scanReason=match(true){
    !$amountMatches=>'cashier_amount_mismatch',
@@ -37,6 +48,10 @@ try{
     'personal_recipient_verified'=>$personalBound,
     'recipient_label'=>(string)($recipient['label']??$decoded['untrusted_display_name']),
     'recipient_approved'=>($recipient['status']??'')==='approved'&&($qrKind!=='personal_p2p'||$personalBound),
+    // Read-only hint to the same Rider APK; never expose account number.
+    'provider_route'=>($source==='company_funds'&&$qrKind==='personal_p2p')?'instapay':'none',
+    'instapay_beneficiary_verified'=>$instapayBeneficiaryReady,
+    'instapay_test_only'=>true,
     'provider_identity_verified'=>false,'provider_decode'=>'not_checked'];
   // The QR is already parsed by strict local ayooSpV3Qr(); preview is never
   // a provider identity check, QR-execution attempt or outgoing payment.

@@ -18,7 +18,7 @@ declare -A EXPECTED=(
  ["api/v1/_smart_pabili_qrph.php"]="82774a3c9f9107154d9ae3509aa633d2a957c266"
  ["api/v1/_smart_pabili_v3.php"]="8e8fa6273ea316ac21c509140ecd12b396718236"
  ["api/v1/_smart_pabili_v3_payments.php"]="30bf2c73645a8f1493046e8c7ce8f3f92124aeb5"
- ["api/v1/orders/purchase.php"]="0a989e47fa05f26f2e350c8a19e2f33fa7290ea7"
+ ["api/v1/orders/purchase.php"]="96dfde09dea0f1af466eb8b6f303e0f0cf93f996"
 )
 FILES=("api/v1/_smart_pabili_personal_qr.php" "admin/ayoo_personal_gcash_qr.php")
 for rel in "${!EXPECTED[@]}"; do
