@@ -12,8 +12,8 @@ command -v php >/dev/null
 
 # Expected SHA placeholders filled by the Windows installer from exact file content.
 declare -A EXPECTED=(
- ["api/v1/_smart_pabili_instapay.php"]="42b0bf53daa1950880f925a4682688f43199b7bd"
- ["admin/ayoo_instapay_test.php"]="df0209dcbf7779e0d1ad3a286e015c7493d1e5be"
+ ["api/v1/_smart_pabili_instapay.php"]="38ac95fc86f843d4091657783500794086a7ce54"
+ ["admin/ayoo_instapay_test.php"]="c4b3221d6a88483a90a6edc0975e385ddcbb2698"
  ["admin/_ayoo_funds_qr_card.php"]="12408c94f68594aa2a1f55b6cb8af14cbf91cd93"
 )
 FILE_LIST=("api/v1/_smart_pabili_instapay.php" "admin/ayoo_instapay_test.php" "admin/_ayoo_funds_qr_card.php")
@@ -28,10 +28,12 @@ for rel in "${FILE_LIST[@]}"; do
   old="$(git hash-object "$dst")"
   if [[ "$rel" == "admin/_ayoo_funds_qr_card.php" ]]; then
    [[ "$old" == "e83a9c2ff2ce1f90a567cac99620ed2fb91d7d33" || "$old" == "${EXPECTED[$rel]}" ]] || { echo 'STOP: unknown live Finance card'; exit 1; }
+  elif [[ "$rel" == "api/v1/_smart_pabili_instapay.php" ]]; then
+   [[ "$old" == "42b0bf53daa1950880f925a4682688f43199b7bd" || "$old" == "${EXPECTED[$rel]}" ]] || { echo 'STOP: unknown live InstaPay TEST module'; exit 1; }
   elif [[ "$rel" == "admin/ayoo_instapay_test.php" ]]; then
    # Previous, already deployed HTML page had a JSON content-type. The new
    # reviewed page fixes headers and keeps the same TEST-only payment gates.
-   [[ "$old" == "f85727c7be91bdba17cb45df23699a7292135e09" || "$old" == "${EXPECTED[$rel]}" ]] || { echo 'STOP: unknown LIVE TEST Lab version'; exit 1; }
+   [[ "$old" == "f85727c7be91bdba17cb45df23699a7292135e09" || "$old" == "df0209dcbf7779e0d1ad3a286e015c7493d1e5be" || "$old" == "${EXPECTED[$rel]}" ]] || { echo 'STOP: unknown LIVE TEST Lab version'; exit 1; }
   else
    [[ "$old" == "${EXPECTED[$rel]}" ]] || { echo "STOP: unreviewed existing module: $rel"; exit 1; }
   fi

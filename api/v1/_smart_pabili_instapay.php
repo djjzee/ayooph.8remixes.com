@@ -52,29 +52,48 @@ function ayooIpTestWallet(array $response, ?string $requiredId = null): array {
     if (!is_array($raw)) throw new RuntimeException('instapay_wallet_response_unknown');
     if (!array_is_list($raw)) $raw = [$raw];
     $matched = [];
+    $seenTest = 0;
+    $deactivated = 0;
+    $incomplete = 0;
     foreach ($raw as $wallet) {
         if (!is_array($wallet)) continue;
         $a = is_array($wallet['attributes'] ?? null) ? $wallet['attributes'] : $wallet;
         $id = (string)($wallet['id'] ?? $a['id'] ?? '');
         $mode = $a['livemode'] ?? $wallet['livemode'] ?? null;
         $status = $a['status'] ?? $wallet['status'] ?? null;
-        if (!preg_match('/^wallet_[A-Za-z0-9_-]{6,120}$/D', $id)
-            || $mode !== false || $status !== 'activated') continue;
+        if (!preg_match('/^wallet_[A-Za-z0-9_-]{6,120}$/D', $id) || $mode !== false) continue;
         if ($requiredId !== null && $requiredId !== $id) continue;
-        $account = $wallet['account'] ?? $a['account'] ?? [];
-        if (!is_array($account)) continue;
-        $number = (string)($account['account_number'] ?? $account['number'] ?? '');
-        $name = trim((string)($account['account_name'] ?? $account['name'] ?? ''));
-        $balance = $wallet['balance']['available'] ?? $a['balance']['available'] ?? $a['available_balance'] ?? null;
+        ++$seenTest;
+        if ($status !== 'activated') { ++$deactivated; continue; }
+        // PayMongo's documented wallet resource uses flat attributes.account_number
+        // and attributes.available_balance; some expanded responses also carry
+        // nested account/source_account and balance objects. Accept both, but
+        // NEVER guess an account holder name or fabricate a wallet balance.
+        $account = $wallet['account'] ?? $a['account'] ?? $a['source_account'] ?? [];
+        if (!is_array($account)) $account = [];
+        $number = (string)($account['account_number'] ?? $account['number']
+            ?? $a['account_number'] ?? $wallet['account_number'] ?? '');
+        $name = trim((string)($account['account_name'] ?? $account['name']
+            ?? $a['account_name'] ?? $wallet['account_name'] ?? ''));
+        $balance = $wallet['balance']['available'] ?? $a['balance']['available']
+            ?? $a['available_balance'] ?? $wallet['available_balance'] ?? null;
         if (!preg_match('/^[0-9A-Za-z]{4,64}$/D', $number)
-            || $name === '' || !is_int($balance) || $balance < 0) continue;
+            || $name === '' || !is_int($balance) || $balance < 0) {
+            ++$incomplete;
+            continue;
+        }
         $matched[] = [
             'id' => $id, 'number' => $number, 'name' => $name,
             'bic' => 'PAEYPHM2XXX', 'available_cents' => $balance,
         ];
     }
-    if (count($matched) !== 1) throw new RuntimeException(
-        count($matched) ? 'instapay_multiple_test_wallets_select_one' : 'instapay_activated_test_wallet_with_account_required');
+    if (count($matched) > 1) throw new RuntimeException('instapay_multiple_test_wallets_select_one');
+    if (count($matched) === 0) {
+        if ($incomplete > 0) throw new RuntimeException('instapay_test_wallet_fields_incomplete');
+        if ($deactivated > 0) throw new RuntimeException('instapay_test_wallet_inactive');
+        if ($requiredId !== null) throw new RuntimeException('instapay_requested_test_wallet_not_found');
+        throw new RuntimeException('instapay_test_wallet_missing');
+    }
     return $matched[0];
 }
 

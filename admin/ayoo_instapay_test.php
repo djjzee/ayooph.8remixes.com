@@ -43,8 +43,14 @@ try {
           str_contains($issue,'API keys are not configured') => 'PayMongo TEST API keys need configuration.',
         str_contains($issue,'instapay_multiple_test_wallets_select_one') =>
           'Multiple activated TEST wallets. Set the approved AYOO_INSTAPAY_TEST_WALLET_ID.',
-        str_contains($issue,'instapay_activated_test_wallet_with_account_required') =>
-          'No activated TEST wallet with required source-account and balance fields was returned.',
+        str_contains($issue,'instapay_test_wallet_missing') =>
+          'No TEST wallet returned for the current TEST key. Check PayMongo Dashboard in TEST mode, Money Movement > Wallets.',
+        str_contains($issue,'instapay_test_wallet_inactive') =>
+          'A TEST wallet was found but is not activated. Check PayMongo Dashboard TEST wallet status.',
+        str_contains($issue,'instapay_requested_test_wallet_not_found') =>
+          'Configured TEST wallet ID was not returned by the current TEST key.',
+        str_contains($issue,'instapay_test_wallet_fields_incomplete') =>
+          'An activated TEST wallet was found, but the source account name/number or balance fields are missing. No transfer sent.',
         $http>=400 && $http<=599 => 'PayMongo TEST wallet lookup returned HTTP '.$http.'.',
         default => 'PayMongo TEST wallet lookup failed or returned an unsupported response.',
     };

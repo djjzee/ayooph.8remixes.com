@@ -13,6 +13,22 @@ $wallets=['data'=>[[
     'balance'=>['available'=>500000],
 ]]];
 $wallet=ayooIpTestWallet($wallets);
+$flatWallets=['data'=>[[
+    'id'=>'wallet_FLATTEST123456', 'attributes'=>[
+        'livemode'=>false,'status'=>'activated',
+        'account_number'=>'0000000002','account_name'=>'AYOO TEST SENDER',
+        'available_balance'=>500000,
+    ],
+]]];
+$flatParsed=ayooIpTestWallet($flatWallets);
+ipOk($flatParsed['number']==='0000000002' && $flatParsed['available_cents']===500000,
+    'documented flat PayMongo wallet fields parsed');
+ipHold(static fn()=>ayooIpTestWallet(['data'=>[[
+    'id'=>'wallet_NOHOLDER123456', 'attributes'=>[
+        'livemode'=>false,'status'=>'activated',
+        'account_number'=>'0000000002','available_balance'=>500000,
+    ],
+]]]),'missing verified wallet account holder name');
 ipOk($wallet['bic']==='PAEYPHM2XXX','PayMongo wallet source is correct');
 ipHold(static fn()=>ayooIpTestWallet(['data'=>[[
     'id'=>'wallet_TESTACTIVATED123456', 'livemode'=>true, 'status'=>'activated',
