@@ -116,7 +116,7 @@ declare -A EXPECTED_NEW=(
  ["index.php"]="ef731a9977edde6b4871ecfd1654345abf964428"
  ["api/v1/_pabili_catalog.php"]="5822707cf68c12f9241f67e2709d66f755566ca1"
  ["api/v1/_store_organizer_storefront.php"]="6cec86f42489beb7bc2af2bc482e6191a7ab51a5"
- ["api/v1/_smart_pabili_qrph.php"]="82774a3c9f9107154d9ae3509aa633d2a957c266"
+ ["api/v1/_smart_pabili_qrph.php"]="b732d9ea18b8abd923136b95fe97bb0416862495"
  ["api/v1/_smart_pabili_v3_payments.php"]="2a1f7610cf1f31e65a749b7be195b013d1bdbbbf"
  ["api/v1/_smart_pabili_v3.php"]="30639637b3d54b9e5e255a24e5ddb0e62fc2be1b"
  ["admin/smart_pabili_v3.php"]="551da3fcc3d0a1576bf90da63acb31d726034e70"
@@ -134,6 +134,8 @@ declare -A APPROVED_PREVIOUS=(
 )
 # Exact previously deployed checkout release (PR47/49).
 declare -A APPROVED_CHECKOUT_RELEASE=(
+ # QR parser shipped before mixed merchant/personal payloads were blocked.
+ ["api/v1/_smart_pabili_qrph.php"]="82774a3c9f9107154d9ae3509aa633d2a957c266"
  ["api/v1/_smart_pabili_v3_orders.php"]="b9252354fdf3cc9e4961adb894fb44d99c611472"
  ["api/v1/_smart_pabili.php"]="039e31df394a3668d2e38878215b1bc87c08567f"
  ["api/v1/_pabili_catalog.php"]="bec1dfd9ec5bd6f49c04254b313a41ac1a91a6a4"

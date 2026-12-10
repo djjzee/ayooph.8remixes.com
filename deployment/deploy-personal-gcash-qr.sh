@@ -15,7 +15,7 @@ command -v php >/dev/null
 declare -A EXPECTED=(
  ["api/v1/_smart_pabili_personal_qr.php"]="5c042bc280d3be6e6c511f7d3240addcb04832ab"
  ["admin/ayoo_personal_gcash_qr.php"]="777c8423eaffae8137189d0605d9ff0a429af9f2"
- ["api/v1/_smart_pabili_qrph.php"]="82774a3c9f9107154d9ae3509aa633d2a957c266"
+ ["api/v1/_smart_pabili_qrph.php"]="b732d9ea18b8abd923136b95fe97bb0416862495"
  ["api/v1/_smart_pabili_v3.php"]="30639637b3d54b9e5e255a24e5ddb0e62fc2be1b"
  ["api/v1/_smart_pabili_v3_payments.php"]="2a1f7610cf1f31e65a749b7be195b013d1bdbbbf"
  ["api/v1/orders/purchase.php"]="96dfde09dea0f1af466eb8b6f303e0f0cf93f996"
