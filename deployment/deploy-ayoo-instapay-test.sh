@@ -40,7 +40,7 @@ for rel in "${FILE_LIST[@]}"; do
  fi
 done
 # Integration patch must already be committed to local repo (before cPanel deployment).
-[[ "$(git hash-object "$ROOT/api/v1/orders/purchase.php")" == "96dfde09dea0f1af466eb8b6f303e0f0cf93f996" ]] || { echo 'STOP: Rider scan preview source SHA mismatch'; exit 1; }
+[[ "$(git hash-object "$ROOT/api/v1/orders/purchase.php")" == "e0135f698a71517c7bf230f94b2a17b43b700736" ]] || { echo 'STOP: Rider scan preview source SHA mismatch'; exit 1; }
 php "$ROOT/tests/ayoo_instapay_bridge_offline_test.php"
 grep -Fq "header('Content-Type: text/html; charset=utf-8', true);" "$ROOT/admin/ayoo_instapay_test.php" || { echo 'STOP: missing HTML response header'; exit 1; }
 grep -Fq "form-action 'self'" "$ROOT/admin/ayoo_instapay_test.php" || { echo 'STOP: TEST form CSP not reviewed'; exit 1; }

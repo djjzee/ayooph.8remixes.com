@@ -223,8 +223,9 @@ function ayooIpLiveExecute(PDO $pdo,array $attempt,string $qr):array {
     if((int)($attempt['livemode']??-1)!==1 || !empty($attempt['simulated'])||!empty($attempt['sandbox'])
        || !preg_match('/^AYIP[A-F0-9]{20}$/D',(string)($attempt['reference_number']??'')))
         throw new RuntimeException('instapay_live_execute_mode_invalid');
-    $q=$pdo->prepare("SELECT status FROM ayoo_sp_v3_attempts WHERE id=? AND status='submitting' AND livemode=1 AND simulated=0 AND sandbox=0");
-    $q->execute([(int)$attempt['id']]);if($q->fetchColumn()!=='submitting')
+    $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_attempts WHERE id=? AND status='submitting' AND livemode=1 AND simulated=0");
+    $q->execute([(int)$attempt['id']]);$claimed=$q->fetch(PDO::FETCH_ASSOC);
+    if(!$claimed||!empty($claimed['sandbox']))
         throw new RuntimeException('instapay_live_attempt_not_durable');
     // Recheck the assigned rider against the CURRENT booking before the provider call.
     // Do not trust a Rider ID supplied by the app or an earlier authorization.

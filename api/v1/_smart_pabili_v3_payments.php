@@ -331,8 +331,8 @@ function ayooSpV3ProviderExecute(PDO $pdo,array $attempt,string $qr):array {
  }
  if(str_starts_with((string)($attempt['reference_number']??''),'AYIP'))return ayooIpLiveExecute($pdo,$attempt,$qr);
  ayooSpV3LiveGate($pdo);$c=ayooSpV3CompanyContract($pdo);
- $q=$pdo->prepare("SELECT status FROM ayoo_sp_v3_attempts WHERE id=? AND livemode=1 AND simulated=0 AND sandbox=0");$q->execute([(int)$attempt['id']]);
- if($q->fetchColumn()!=='submitting'||(int)$attempt['livemode']!==1||!empty($attempt['simulated'])||!empty($attempt['sandbox']))throw new RuntimeException('company_transfer_not_durably_claimed');
+ $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_attempts WHERE id=? AND status='submitting' AND livemode=1 AND simulated=0");$q->execute([(int)$attempt['id']]);$claimed=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$claimed||!empty($claimed['sandbox'])||(int)$attempt['livemode']!==1||!empty($attempt['simulated'])||!empty($attempt['sandbox']))throw new RuntimeException('company_transfer_not_durably_claimed');
  $q=$pdo->prepare('SELECT * FROM ayoo_sp_v3_recipients WHERE id=?');$q->execute([(int)$attempt['recipient_id']]);$recipient=$q->fetch(PDO::FETCH_ASSOC)?:[];
  $decoded=ayooSpV3Qr($qr);$amount=(int)$attempt['amount_cents'];$reference=(string)$attempt['reference_number'];
  $personalQr=!empty($decoded['personal_p2p_candidate']);

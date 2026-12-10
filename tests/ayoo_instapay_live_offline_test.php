@@ -92,6 +92,8 @@ ok(str_contains($source,"'/v2/transfers/'") && str_contains($source,"reference_n
 ok(str_contains($source,'AYOO_MODEL2_OUTBOUND_KILL_SWITCH')&&str_contains($source,'AYOO_MODEL2_OWNER_LIVE_AUTHORIZED'),'Owner killswitch mandatory');
 ok(str_contains($source,"ayooIpVerifiedSeller"),'Verified seller account source required');
 ok(str_contains($source,'status=\'submitting\''),'Durable attempt check before POST');
+ok(!str_contains($source,'AND sandbox=0')&&str_contains($source,'!empty($claimed[\'sandbox\'])'),
+    'LIVE claim works on production without sandbox columns and rejects flagged sandbox rows');
 $assignmentCheck = strpos($source, 'instapay_live_assigned_rider_mismatch_hold');
 $send = strpos($source, "'/v2/batch_transfers'");
 ok($assignmentCheck !== false && $send !== false && $assignmentCheck < $send
@@ -110,6 +112,10 @@ if(is_file($wrapperFile)) {
     $GLOBALS['ipEnv']['AYOO_INSTAPAY_LIVE_ENABLED']='1';
 
     $wrapper=(string)file_get_contents($wrapperFile);
+    $purchase=(string)file_get_contents(dirname(__DIR__).'/api/v1/orders/purchase.php');
+    ok(!str_contains($purchase,'AND sandbox=0')&&str_contains($purchase,'$a&&empty($a[\'sandbox\'])')
+        &&!str_contains($wrapper,'AND sandbox=0')&&str_contains($wrapper,'!empty($claimed[\'sandbox\'])'),
+        'Rider dispatch and merchant claim accept the LIVE-only schema while rejecting sandbox rows');
     ok(str_contains($wrapper, 'if(!$livePilot||!ayooSpV3LiveInstapayCodOrder($o))'),
         'Payment device exception requires both current pilot eligibility and the order marker');
     ok(str_contains($wrapper, 'r.id=? AND r.user_id=?') && str_contains($wrapper, "hash_equals(\$a['device_hash'],\$device)"),
