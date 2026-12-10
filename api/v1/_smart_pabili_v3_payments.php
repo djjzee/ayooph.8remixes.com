@@ -19,6 +19,10 @@ function ayooSpV3VerifiedPrepaidWithAdjustment(array $o):bool {
     && $final!==null && (int)$final>0 && $net>0 && $net<(int)$final
     && (string)($o['payment_status']??'')==='unpaid';
 }
+function ayooSpV3LiveInstapayCodOrder(array $order):bool {
+ return ayooIpLiveSelected()&&($order['prepaid_provider_reference']??'')==='live-cod-pilot:no-customer-prepayment';
+}
+
 function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo=true,bool $cashOnly=false):array {
  $q=$pdo->prepare("SELECT o.*,s.version shopping_version,s.secure_state,s.prepaid_verified_at_utc,s.purchase_authorized_total_cents,s.handling_cents,s.original_total_cents,s.estimated_cents,s.collected_cents,s.refunded_cents,s.final_total_cents,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$order]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('order_not_found: Active-mode secure shopping order required.');
@@ -26,14 +30,20 @@ function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo
  if(!$r||$r['account_status']!=='active'||!in_array($r['online_status'],['online','busy'],true))throw new RuntimeException('rider_not_eligible: Assigned active online rider required.');
  if(ayooSpSandboxOrder($pdo,$order))ayooSpSandboxScope($pdo,$o,(int)$o['rider_id']);
  $sandboxCod=ayooSpSandboxCodOrder($pdo,$order);
- if(!$sandboxCod&&!ayooSpV3LiveCodPilot($pdo,$o)&&!ayooSpV3LiveCashCodOrder($o)
+ $livePilot=ayooSpV3LiveCodPilot($pdo,$o);
+ if(!$sandboxCod&&!$livePilot&&!ayooSpV3LiveCashCodOrder($o)
     &&(!$o['prepaid_verified_at_utc']||($o['payment_status']!=='paid'&&!ayooSpV3VerifiedPrepaidWithAdjustment($o))))
     throw new RuntimeException('prepaid_required: Verified prepayment or separately authorized single-store live COD pilot is required.');
  if(ayooSpCatalogTestOrder($pdo,$order))ayooSpCatalogTestDevice($pdo,$o,$device);
  else{
-  $q=$pdo->prepare("SELECT device_hash,status FROM ayoo_sp_v3_devices WHERE rider_id=?");$q->execute([(int)$o['rider_id']]);$bound=$q->fetch(PDO::FETCH_ASSOC);
-  $ordinaryCash=$cashOnly&&ayooSpV3LiveCashCodOrder($o)&&!$bound;
-  if(!preg_match('/^[a-f0-9]{64}$/D',$device)||(!$ordinaryCash&&(!$bound||$bound['status']!=='approved'||!hash_equals((string)$bound['device_hash'],$device))))throw new RuntimeException('device_review_required: Approved rider-device binding required.');
+  // The pilot trusts the authenticated assigned rider. The hash still binds
+  // the scan's authorization and proof to the device that started the action.
+  if(!preg_match('/^[a-f0-9]{64}$/D',$device))throw new RuntimeException('device_invalid: Update or reopen the Rider app and try again.');
+  if(!$livePilot||!ayooSpV3LiveInstapayCodOrder($o)){
+   $q=$pdo->prepare("SELECT device_hash,status FROM ayoo_sp_v3_devices WHERE rider_id=?");$q->execute([(int)$o['rider_id']]);$bound=$q->fetch(PDO::FETCH_ASSOC);
+   $ordinaryCash=$cashOnly&&ayooSpV3LiveCashCodOrder($o)&&!$bound;
+   if(!$ordinaryCash&&(!$bound||$bound['status']!=='approved'||!hash_equals((string)$bound['device_hash'],$device)))throw new RuntimeException('device_review_required: Approved rider-device binding required.');
+  }
  }
  require_once __DIR__.'/rider/_identity.php';$identity=ayooRiderIdentityState($pdo,(int)$o['rider_id']);if($identity['enabled']&&(!$identity['enrolled']||!$identity['verified_today']))throw new RuntimeException('identity_required: Complete the existing daily identity verification.');
  if($geo){

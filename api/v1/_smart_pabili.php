@@ -244,10 +244,13 @@ function ayooSpDispatchEligible(PDO $pdo,array $booking,int $riderId):void {
    if(ayooSpSandboxOrder($pdo,(int)$booking['id'])&&(!ayooSpSandboxEnabled($pdo)||(int)ayooSpSandboxConfig($pdo)['rider_id']!==$riderId))throw new RuntimeException('Online TEST shopping is reserved for its configured QA rider.');
   $sandboxCod=ayooSpSandboxCodOrder($pdo,(int)$booking['id']);
   $q=$pdo->prepare("SELECT o.payment_method,o.payment_status,o.financial_livemode,o.vendor_id,o.subtotal,s.prepaid_provider_reference,s.prepaid_verified_at_utc,f.state funding_state FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id JOIN ayoo_sp_purchase_funding f ON f.order_id=o.id WHERE o.id=?");$q->execute([(int)$booking['id']]);$cashOrder=$q->fetch(PDO::FETCH_ASSOC)?:[];
+  $instapayOrder=ayooSpV3LiveInstapayCodOrder($cashOrder);
+  $liveInstapay=$instapayOrder&&$cashOrder['funding_state']==='company_fund_reserved'
+    &&ayooSpV3LiveCodPilot($pdo,$cashOrder+['rider_id'=>$riderId]);
   $cashDispatch=($cashOrder['funding_state']??'')==='awaiting_advance' && ayooSpV3CashCheckoutReady($pdo,(int)($cashOrder['vendor_id']??0),ayooSpCents($cashOrder['subtotal']??'0'),ayooSpV3LiveCashCodOrder($cashOrder))
     && (ayooSpV3LiveCashCodOrder($cashOrder) || (($cashOrder['payment_method']??'')!=='cod' && ($cashOrder['payment_status']??'')==='paid' && !empty($cashOrder['prepaid_verified_at_utc'])));
   if(!$cashDispatch){
-   $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_reservations r JOIN ayoo_sp_orders s ON s.order_id=r.order_id WHERE r.order_id=? AND r.state='held' AND (s.prepaid_verified_at_utc IS NOT NULL OR ?=1)");$q->execute([(int)$booking['id'],$sandboxCod?1:0]);
+   $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_reservations r JOIN ayoo_sp_orders s ON s.order_id=r.order_id WHERE r.order_id=? AND r.state='held' AND (s.prepaid_verified_at_utc IS NOT NULL OR ?=1)");$q->execute([(int)$booking['id'],($sandboxCod||$liveInstapay)?1:0]);
    if(!$q->fetchColumn()){
     $reason='verified_customer_payment_or_test_cod_and_purchase_fund_required';
     if(!$cashOrder)$reason='pabili_funding_record_missing';
@@ -261,10 +264,8 @@ function ayooSpDispatchEligible(PDO $pdo,array $booking,int $riderId):void {
   }
   if(ayooSmartDispatchActiveJob($pdo,$riderId)||ayooSmartDispatchHasQueue($pdo,$riderId))throw new RuntimeException('shopping_requires_idle_rider');
   if(ayooSpCatalogTestOrder($pdo,(int)$booking['id']))ayooSpCatalogTestRiderSession($pdo,$riderId);
-  else{
-   // An ordinary authenticated rider-funded LIVE COD does not spend AYOO funds.
-   // Existing revoked/pending device records still prevent shopping. QR and
-   // all other routes continue to require the independently approved device.
+  elseif(!$liveInstapay){
+   // An ordinary rider-funded LIVE COD may proceed without a device record.
    $q=$pdo->prepare("SELECT status FROM ayoo_sp_v3_devices WHERE rider_id=?");$q->execute([$riderId]);$deviceStatus=$q->fetchColumn();
    if($deviceStatus!=='approved'&&!($deviceStatus===false&&$cashDispatch&&ayooSpV3LiveCashCodOrder($cashOrder)))throw new RuntimeException(ayooSpV3DispatchBlockMessage('approved_purchase_device_required'));
   }return;

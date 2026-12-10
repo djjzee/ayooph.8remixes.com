@@ -86,7 +86,26 @@ ok($assignmentCheck !== false && $send !== false && $assignmentCheck < $send
     'Current assigned rider is rechecked before PayMongo submission');
 $wrapperFile=dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php';
 if(is_file($wrapperFile)) {
+    require_once $wrapperFile;
+    $pilotOrder = ['prepaid_provider_reference'=>'live-cod-pilot:no-customer-prepayment'];
+    ok(ayooSpV3LiveInstapayCodOrder($pilotOrder), 'Newly reserved pilot order can use the signed-in rider');
+    ok(!ayooSpV3LiveInstapayCodOrder([]) && !ayooSpV3LiveInstapayCodOrder([
+        'prepaid_provider_reference'=>'live-cod-rider-cash:no-customer-prepayment',
+    ]), 'Unmarked and existing rider-cash orders cannot use the InstaPay pilot exception');
+    $GLOBALS['ipEnv']['AYOO_INSTAPAY_LIVE_ENABLED']='0';
+    ok(!ayooSpV3LiveInstapayCodOrder($pilotOrder), 'Pilot device exception is off when the InstaPay route is off');
+    $GLOBALS['ipEnv']['AYOO_INSTAPAY_LIVE_ENABLED']='1';
+
     $wrapper=(string)file_get_contents($wrapperFile);
+    ok(str_contains($wrapper, 'if(!$livePilot||!ayooSpV3LiveInstapayCodOrder($o))'),
+        'Payment device exception requires both current pilot eligibility and the order marker');
+    ok(str_contains($wrapper, 'r.id=? AND r.user_id=?') && str_contains($wrapper, "hash_equals(\$a['device_hash'],\$device)"),
+        'Payment remains tied to the assigned rider and the authorizing device');
+    $dispatch=(string)file_get_contents(dirname(__DIR__).'/api/v1/_smart_pabili.php');
+    ok(str_contains($dispatch, "ayooSpV3LiveCodPilot(\$pdo,\$cashOrder+['rider_id'=>\$riderId])")
+        && str_contains($dispatch, '($sandboxCod||$liveInstapay)?1:0')
+        && str_contains($dispatch, 'elseif(!$liveInstapay)'),
+        'Dispatch verifies the candidate rider and held reservation without requiring a pilot device record');
     ok(str_contains($wrapper,'ayooIpLiveExecute($pdo,$attempt,$qr)'),'LIVE routed from existing Rider flow');
     ok(str_contains($wrapper,'ayooIpLivePoll($pdo,$attempt)'),'Read-only recovery routed');
     ok(str_contains($wrapper,"?'AYIP':'AYM2'"),'Route-specific payment reference persisted');
