@@ -23,7 +23,7 @@ for rel in "${REQUIRED[@]}"; do
  done
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_instapay.php")" == '38ac95fc86f843d4091657783500794086a7ce54' ]] || { echo 'STOP: Unexpected existing InstaPay bridge'; exit 1; }
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_instapay_live.php")" == '7809fd9d1b86f8fb2613fe0e5f95d8ee5cf00745' ]] || { echo 'STOP: LIVE handler SHA mismatch'; exit 1; }
-[[ "$(git hash-object "$ROOT/admin/ayoo_instapay_live.php")" == 'c4e488e16497222a639aff7ba63434c82e4cb4af' ]] || { echo 'STOP: LIVE readiness UI SHA mismatch'; exit 1; }
+[[ "$(git hash-object "$ROOT/admin/ayoo_instapay_live.php")" == '26bb62ad0d8890852655ac7b1bebc1a7efd76118' ]] || { echo 'STOP: LIVE readiness UI SHA mismatch'; exit 1; }
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_v3.php")" == '30639637b3d54b9e5e255a24e5ddb0e62fc2be1b' ]] || { echo 'STOP: Rider V3 gate SHA mismatch'; exit 1; }
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_v3_payments.php")" == '2a1f7610cf1f31e65a749b7be195b013d1bdbbbf' ]] || { echo 'STOP: Rider V3 payments SHA mismatch'; exit 1; }
 php "$ROOT/tests/ayoo_instapay_live_offline_test.php"
@@ -37,7 +37,7 @@ for rel in "${FILE_LIST[@]}"; do
   current="$(git hash-object "$target")"
   desired="$(git hash-object "$ROOT/$rel")"
   if [[ "$rel" == "admin/ayoo_instapay_live.php" ]]; then
-   [[ "$current" == "$desired" || "$current" == "b84102c98044f075aee5ba64ac09d57ad6e7cbf4" ]] || { echo 'STOP: unknown existing LIVE InstaPay UI'; exit 1; }
+   [[ "$current" == "$desired" || "$current" == "c4e488e16497222a639aff7ba63434c82e4cb4af" || "$current" == "b84102c98044f075aee5ba64ac09d57ad6e7cbf4" ]] || { echo 'STOP: unknown existing LIVE InstaPay UI'; exit 1; }
   else
    [[ "$current" == "$desired" ]] || { echo "STOP: Unrecognized existing LIVE module $rel"; exit 1; }
   fi
