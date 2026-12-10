@@ -60,7 +60,7 @@ try{
   $pdo->commit();
   ayooJson(['success'=>true,'data'=>$preview]);
  }
- if($method==='GET'||in_array($action,['status','refresh'],true))$data=ayooSpV3Payload($pdo,$id,'rider');
+ if($method==='GET'||in_array($action,['status','refresh','reconcile'],true))$data=ayooSpV3Payload($pdo,$id,'rider');
  elseif($action==='inspect_qr')$data=ayooSpV3InspectQr($pdo,$id,$actor,$device,(string)($in['qr_string']??''));
  elseif($action==='authorize')$data=ayooSpV3Authorize($pdo,$id,$actor,$device,(string)($in['qr_string']??''),!empty($in['merchant_confirmed']));
  elseif($action==='confirm')$data=ayooSpV3Confirm($pdo,$id,$actor,$device,(string)($in['authorization_id']??''),(string)($in['authorization_token']??''));
@@ -72,13 +72,24 @@ try{
  elseif($action==='incident')$data=['incident_id'=>ayooSpV3Incident($pdo,$id,$actor,(string)($in['kind']??'purchase_problem'),(string)($in['note']??'Rider requests controlled review.'))];
  else throw new RuntimeException('Unknown purchase action.');
  $pdo->commit();
- if($method==='POST'&&in_array($action,['confirm','refresh'],true)&&ayooFinancialLivemode()===1){
+ if($method==='POST'&&in_array($action,['confirm','refresh','reconcile'],true)&&ayooFinancialLivemode()===1){
   // LIVE-only installs can omit the sandbox migration. If the column exists,
   // still reject a sandbox attempt even when it carries inconsistent mode flags.
   $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_attempts WHERE order_id=? AND livemode=1 AND simulated=0 ORDER BY id DESC LIMIT 1");$q->execute([$id]);$a=$q->fetch(PDO::FETCH_ASSOC);
   if($a&&empty($a['sandbox'])){
-   if($a['status']==='queued')ayooSpV3Work($pdo,(int)$a['id']);
-   elseif(in_array($a['status'],['submitting','pending','unknown_status'],true)){try{$r=ayooSpV3ProviderPoll($pdo,$a);$pdo->beginTransaction();ayooSpV3Result($pdo,(int)$a['id'],$r);$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();}}
+   if($a['status']==='queued'&&$action!=='reconcile'){
+    ayooSpV3Work($pdo,(int)$a['id']);
+    // Let the provider finish a fast transfer before returning the first
+    // payment result. The work transaction is already committed.
+    $q->execute([$id]);$a=$q->fetch(PDO::FETCH_ASSOC);
+    if($a&&$a['status']==='pending')usleep(750000);
+    else $a=null;
+   }
+   // Status checks can reconcile an existing transfer only. They never send.
+   if($a&&empty($a['sandbox'])&&in_array($a['status'],['submitting','pending','unknown_status'],true)){
+    try{$r=ayooSpV3ProviderPoll($pdo,$a);$pdo->beginTransaction();ayooSpV3Result($pdo,(int)$a['id'],$r);$pdo->commit();}
+    catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();}
+   }
    $data=ayooSpV3Payload($pdo,$id,'rider');
   }
  }

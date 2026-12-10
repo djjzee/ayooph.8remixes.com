@@ -121,7 +121,7 @@ declare -A EXPECTED_NEW=(
  ["api/v1/_smart_pabili_v3.php"]="30639637b3d54b9e5e255a24e5ddb0e62fc2be1b"
  ["admin/smart_pabili_v3.php"]="551da3fcc3d0a1576bf90da63acb31d726034e70"
  ["assets/pabili-catalog.js"]="22fea4759dd707b5ce8e3df3dc9b1bca80f8e6a1"
- ["api/v1/orders/purchase.php"]="e0135f698a71517c7bf230f94b2a17b43b700736"
+ ["api/v1/orders/purchase.php"]="a696eaae8d6995ef150ac87519246a0b22b5a4fb"
 )
 # Previously reviewed PRE-PR42 blobs that may still exist on Namecheap
 # after an unsuccessful automatic cPanel deployment. No wildcards allowed.
@@ -176,7 +176,7 @@ for rel in "${FILES[@]}"; do
   # Previously deployed Rider InstaPay and COD checkout versions.
   [[ ( "$rel" == "api/v1/_smart_pabili.php" && "$sha" == "bdc183ce191f08d177c838653d5a65953901a481" ) ||
      ( "$rel" == "api/v1/_smart_pabili_v3_payments.php" && ( "$sha" == "2a1f7610cf1f31e65a749b7be195b013d1bdbbbf" || "$sha" == "528bc95500327c6d7fb0edcc4acd7cc8a89367df" ) ) ||
-     ( "$rel" == "api/v1/orders/purchase.php" && "$sha" == "96dfde09dea0f1af466eb8b6f303e0f0cf93f996" ) ||
+     ( "$rel" == "api/v1/orders/purchase.php" && ( "$sha" == "96dfde09dea0f1af466eb8b6f303e0f0cf93f996" || "$sha" == "e0135f698a71517c7bf230f94b2a17b43b700736" ) ) ||
      ( "$rel" == "api/v1/_smart_pabili_v3_orders.php" && "$sha" == "19d4ba0f1a4701db43c1276ae6bb6b6a0606ed50" ) ]] || {
     echo "ERROR: unknown production version for $rel ($sha); nothing changed"; exit 1;
   }
