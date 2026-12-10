@@ -10,24 +10,53 @@ function ayooSpV3CompanyAmountAllowed(int $amount,int $fee,int $cap):bool {
  return $cap>=1&&$cap<=200000&&$amount>=1&&$amount<=$cap&&$fee>=0&&$fee<=$cap-$amount;
 }
 function ayooSpV3CompanyConfiguredCap():int {
- return (int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_MAX_CENTS','200000');
+ return (int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_MAX_CENTS',ayooSpV3LiveCodBookingScope()?'0':'200000');
+}
+
+function ayooSpV3LiveCodBookingScope():bool {
+ return ayooIpLiveSelected()&&ayooEnv('AYOO_V3_LIVE_COD_BOOKING_SCOPE','0')==='1';
+}
+
+/** A company-funded reservation requires a branch with a usable seller binding. */
+function ayooSpV3LiveCodSellerReady(PDO $pdo,int $vendor):bool {
+ if($vendor<1)return false;
+ $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_recipients
+  WHERE vendor_id=? AND kind='personal_gcash' AND status='approved'");
+ $q->execute([$vendor]);
+ foreach($q->fetchAll(PDO::FETCH_ASSOC) as $recipient){
+  if(!ayooIpLiveRecipientEligible($pdo,$recipient))continue;
+  try{ayooIpVerifiedSeller($pdo,$vendor,(string)$recipient['fingerprint']);return true;}
+  catch(RuntimeException $e){continue;}
+ }
+ return false;
 }
 /**
- * Allowlisted, OFF-by-default live COD preparation only. This function NEVER
- * authorizes outgoing QR. It requires a separately approved, activated PayMongo
- * adapter, configured verified recipient, explicit vendor and rider IDs, and a
- * strict small purchase cap. No customer prepayment is fabricated for COD.
+ * LIVE COD funding eligibility. Booking scope uses the store on the order and
+ * leaves rider selection to normal dispatch. The payment context and worker
+ * still verify assignment before an authenticated rider can spend funds.
  */
 function ayooSpV3LiveCodPilot(PDO $pdo,array $o):bool {
   if(($o['payment_method']??'')!=='cod'||ayooFinancialLivemode()!==1
      ||ayooEnv('AYOO_V3_LIVE_COD_PILOT_ENABLED','0')!=='1')return false;
-  $vendor=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_VENDOR_ID','0');
-  $rider=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_RIDER_ID','0');
   $cap=ayooSpV3CompanyConfiguredCap();
   $items=ayooSpCents($o['subtotal']??'0');
-  if($vendor<1||$rider<1||!ayooSpV3CompanyAmountAllowed($items,0,$cap)
-     ||(int)($o['vendor_id']??0)!==$vendor
-     ||(int)($o['financial_livemode']??-1)!==1)return false;
+  if(!ayooSpV3CompanyAmountAllowed($items,0,$cap)||(int)($o['financial_livemode']??-1)!==1)return false;
+  if(ayooSpV3LiveCodBookingScope()){
+   if(!ayooSpV3CanCheckout($pdo))return false;
+   $settings=ayooSpV3Settings($pdo);
+   $fee=(int)($settings['fee_reserve']??0);
+   if(!ayooSpV3CompanyAmountAllowed($items,$fee,min($cap,(int)($settings['personal_cap']??0))))return false;
+   $vendor=(int)($o['vendor_id']??0);
+   $q=$pdo->prepare('SELECT enabled,frozen,pilot_area FROM ayoo_sp_v3_stores WHERE vendor_id=?');
+   $q->execute([$vendor]);
+   $store=$q->fetch(PDO::FETCH_ASSOC);
+   return $store&&!empty($store['enabled'])&&empty($store['frozen'])
+      &&in_array($store['pilot_area'],array_map('trim',explode(',',(string)($settings['pilot_areas']??''))),true)
+      &&ayooSpV3LiveCodSellerReady($pdo,$vendor);
+  }
+  $vendor=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_VENDOR_ID','0');
+  $rider=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_RIDER_ID','0');
+  if($vendor<1||$rider<1||(int)($o['vendor_id']??0)!==$vendor)return false;
   // Checkout has no assigned rider yet. Once assigned, only the explicitly
   // vetted test rider may authorize the merchant payment.
   if((int)($o['rider_id']??0)>0&&(int)$o['rider_id']!==$rider)return false;

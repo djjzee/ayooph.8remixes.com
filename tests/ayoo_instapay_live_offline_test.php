@@ -9,6 +9,19 @@ $GLOBALS['ipEnv']=['AYOO_INSTAPAY_LIVE_ENABLED'=>'0'];
 ok(!ayooIpLiveSelected(),'Opt-in must default OFF');
 $GLOBALS['ipEnv']['AYOO_INSTAPAY_LIVE_ENABLED']='1';
 ok(ayooIpLiveSelected(),'Explicit opt-in supported');
+require_once dirname(__DIR__).'/api/v1/_smart_pabili_v3_orders.php';
+ok(!ayooSpV3LiveCodBookingScope(),'Booking scope requires explicit opt-in');
+ok(ayooSpV3CompanyConfiguredCap()===200000,'Existing single-seller cap default retained');
+$GLOBALS['ipEnv']['AYOO_V3_LIVE_COD_BOOKING_SCOPE']='1';
+ok(ayooSpV3LiveCodBookingScope(),'InstaPay supports booking scope when selected');
+ok(ayooSpV3CompanyConfiguredCap()===0,'Booking scope requires an explicitly configured cap');
+$GLOBALS['ipEnv']['AYOO_V3_LIVE_COD_PILOT_MAX_CENTS']='2500';
+ok(ayooSpV3CompanyAmountAllowed(1500,1000,ayooSpV3CompanyConfiguredCap())
+   &&!ayooSpV3CompanyAmountAllowed(1501,1000,ayooSpV3CompanyConfiguredCap()),'Booking cap includes the fee');
+$GLOBALS['ipEnv']['AYOO_INSTAPAY_LIVE_ENABLED']='0';
+ok(!ayooSpV3LiveCodBookingScope(),'Booking scope cannot enable the existing merchant adapter');
+$GLOBALS['ipEnv']['AYOO_INSTAPAY_LIVE_ENABLED']='1';
+unset($GLOBALS['ipEnv']['AYOO_V3_LIVE_COD_BOOKING_SCOPE'],$GLOBALS['ipEnv']['AYOO_V3_LIVE_COD_PILOT_MAX_CENTS']);
 $walletResponse=['data'=>[['id'=>'wallet_1234567890','attributes'=>[
   'livemode'=>true,'status'=>'activated','merchant_id'=>'org_1234567890',
   'account'=>['account_number'=>'123456789012','account_name'=>'COMPANY TEST FIXTURE'],

@@ -14,8 +14,10 @@ $outboundReleased=ayooEnv('AYOO_MODEL2_OUTBOUND_KILL_SWITCH','1')==='0';
 $pilotVendor=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_VENDOR_ID','0');
 $pilotRider=(int)ayooEnv('AYOO_V3_LIVE_COD_PILOT_RIDER_ID','0');
 $pilotCap=ayooSpV3CompanyConfiguredCap();
+$bookingPolicyInstalled=function_exists('ayooSpV3LiveCodBookingScope');
+$bookingScope=$bookingPolicyInstalled&&ayooSpV3LiveCodBookingScope();
 $pilotEnabled=ayooEnv('AYOO_V3_LIVE_COD_PILOT_ENABLED','0')==='1'
-    && $pilotVendor>0 && $pilotRider>0 && $pilotCap>=1 && $pilotCap<=200000;
+    && ($bookingScope||($pilotVendor>0&&$pilotRider>0)) && $pilotCap>=1 && $pilotCap<=200000;
 $instaEnabled=ayooIpLiveSelected();
 try {
     $http=ayooSpV3CompanyHttp();
@@ -29,20 +31,21 @@ try {
         :'LIVE Wallet read-only lookup failed; check PayMongo API access and server logs.');
 }
 $sellerReady=false;
-if($pilotVendor>0){
-    try{
-        $q=$pdo->prepare("SELECT * FROM ayoo_sp_v3_recipients
-            WHERE vendor_id=? AND kind='personal_gcash' AND status='approved'");
-        $q->execute([$pilotVendor]);
-        foreach($q->fetchAll(PDO::FETCH_ASSOC) as $recipient){
-            if(!ayooIpLiveRecipientEligible($pdo,$recipient))continue;
-            ayooIpVerifiedSeller($pdo,$pilotVendor,(string)$recipient['fingerprint']);
-            $sellerReady=true;
-            break;
+try{
+    if($bookingScope){
+        $areas=array_map('trim',explode(',',(string)($s['pilot_areas']??'')));
+        $vendors=$pdo->query("SELECT DISTINCT s.vendor_id,s.pilot_area FROM ayoo_sp_v3_stores s
+            JOIN ayoo_sp_v3_recipients r ON r.vendor_id=s.vendor_id
+            WHERE s.enabled=1 AND s.frozen=0 AND r.kind='personal_gcash' AND r.status='approved'");
+        foreach($vendors->fetchAll(PDO::FETCH_ASSOC) as $vendor){
+            if(in_array($vendor['pilot_area'],$areas,true)&&ayooSpV3LiveCodSellerReady($pdo,(int)$vendor['vendor_id'])){
+                $sellerReady=true;
+                break;
+            }
         }
-    }catch(Throwable $e){
-        $sellerReady=false;
-    }
+    }elseif($bookingPolicyInstalled) $sellerReady=ayooSpV3LiveCodSellerReady($pdo,$pilotVendor);
+}catch(Throwable $e){
+    $sellerReady=false;
 }
 $already=(int)($s['model2_enabled']??0)===1&&(int)($s['personal_enabled']??0)===1&& (int)($s['fee_verified']??0)===1&&(int)($s['fee_reserve']??0)>=1000;
 $financeReady=$already && (int)($s['fee_reserve']??0)<=2500
@@ -68,7 +71,7 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
 $nextStep=match(true){
     ayooFinancialLivemode()!==1 => 'Switch AYOO Finance to LIVE mode.',
     $wallet===null => 'Check the AYOO PayMongo LIVE Wallet and server API connection.',
-    !$pilotEnabled => 'Ask the server owner to configure the pilot seller, rider and purchase limit.',
+    !$pilotEnabled => $bookingScope?'Ask the server owner to enable LIVE COD and set the purchase cap including the fee.':'Ask the server owner to configure the pilot seller, rider and purchase limit.',
     !$sellerReady => 'Verify the configured seller’s Personal GCash account and exact QR.',
     !$financeReady => 'Complete the one-time Finance approval for payment limits and fees.',
     !$instaEnabled||!$ownerAuthorized||!$outboundReleased => 'Ask the server owner to review and authorize the live InstaPay route.',
@@ -95,7 +98,8 @@ header('Cache-Control: no-store, private');header('X-Content-Type-Options: nosni
 <div class="line"><strong>InstaPay selected</strong><span><?=$instaEnabled?'ON':'OFF (owner setting)'?></span></div>
 <div class="line"><strong>Owner live authorization</strong><span><?=$ownerAuthorized?'ON':'OFF (owner setting)'?></span></div>
 <div class="line"><strong>Outgoing emergency switch</strong><span><?=$outboundReleased?'Released':'ON / blocks new money sends'?></span></div>
-<div class="line"><strong>Allowlisted COD pilot</strong><span><?=$pilotEnabled?'Enabled':'OFF / blocks new money sends'?></span></div>
+<div class="line"><strong>LIVE COD scope</strong><span><?=$h(!$pilotEnabled?'OFF / blocks new money sends':($bookingScope?'Assigned rider and seller on the booking':'Single pilot seller and rider'))?></span></div>
+<div class="line"><strong>Maximum per purchase including fee</strong><span>₱<?=$h(number_format($pilotCap/100,2))?></span></div>
 <div class="line"><strong>Finance settings and PHP10 fee reserve</strong><span><?=$financeReady?'Approved':'Not approved / missing cap or fee'?></span></div>
 <div class="line"><strong>New LIVE transfer readiness</strong><span class="<?=$ready?'good':'bad'?>"><?=$ready?'CONFIGURED (per-order provider checks remain)':'BLOCKED: '.$h($gateMessage?:'pilot, wallet or QR not ready')?></span></div>
 </details>
@@ -105,5 +109,5 @@ header('Cache-Control: no-store, private');header('X-Content-Type-Options: nosni
 <?php elseif($financeReady):?><p class="good">Finance settings and limits are approved.</p>
 <?php elseif($already):?><p>Review the purchase limit, daily limits and fee reserve in <a href="smart_pabili_v3.php?view=finance&amp;section=pilot-policy">Finance policy</a>.</p>
 <?php else:?><p>Complete the wallet and seller checks above to request approval.</p><?php endif;?></section>
-<section><h2>Before the first LIVE payout</h2><p>Only the configured approved vendor and rider are eligible during the controlled pilot. The server owner must explicitly set the LIVE InstaPay route, Wallet ID, owner authorization and emergency switch. If PayMongo has registered-recipient protection, the seller must complete PayMongo's OTP verification and 12-hour cooling period once.</p><p>One Rider confirmation creates ONE durable transfer reference. Unknown or pending provider results are held. Only PayMongo GET status <code>succeeded</code> with matching sender, beneficiary and amount marks <code>STORE_PAID</code>.</p><p><a href="smart_pabili_v3.php?view=finance&amp;section=approvals">Finance Approvals</a> · <a href="pabili_partners.php">Verified seller QR</a></p></section>
+<section><h2>Before the first LIVE payout</h2><p><?=$h($bookingScope?'The assigned rider can pay the seller on an eligible booking using its verified Personal GCash QR.':'The controlled pilot supports the configured seller and rider.')?> The server owner must explicitly set the LIVE InstaPay route, owner authorization and emergency switch. If PayMongo has registered-recipient protection, the seller must complete PayMongo's OTP verification and 12-hour cooling period once.</p><p>One Rider confirmation creates ONE durable transfer reference. Unknown or pending provider results are held. Only PayMongo GET status <code>succeeded</code> with matching sender, beneficiary and amount marks <code>STORE_PAID</code>.</p><p><a href="smart_pabili_v3.php?view=finance&amp;section=approvals">Finance Approvals</a> · <a href="pabili_partners.php">Verified seller QR</a></p></section>
 </main></body></html>
