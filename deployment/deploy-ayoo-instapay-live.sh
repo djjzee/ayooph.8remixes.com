@@ -22,7 +22,7 @@ for rel in "${REQUIRED[@]}"; do
  php -l "$ROOT/$rel" >/dev/null
  done
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_instapay.php")" == '38ac95fc86f843d4091657783500794086a7ce54' ]] || { echo 'STOP: Unexpected existing InstaPay bridge'; exit 1; }
-[[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_instapay_live.php")" == '7809fd9d1b86f8fb2613fe0e5f95d8ee5cf00745' ]] || { echo 'STOP: LIVE handler SHA mismatch'; exit 1; }
+[[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_instapay_live.php")" == '809b2a534f501b75f6151afa15c61d8ae8ee6590' ]] || { echo 'STOP: LIVE handler SHA mismatch'; exit 1; }
 [[ "$(git hash-object "$ROOT/admin/ayoo_instapay_live.php")" == '26bb62ad0d8890852655ac7b1bebc1a7efd76118' ]] || { echo 'STOP: LIVE readiness UI SHA mismatch'; exit 1; }
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_v3.php")" == '30639637b3d54b9e5e255a24e5ddb0e62fc2be1b' ]] || { echo 'STOP: Rider V3 gate SHA mismatch'; exit 1; }
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_v3_payments.php")" == '2a1f7610cf1f31e65a749b7be195b013d1bdbbbf' ]] || { echo 'STOP: Rider V3 payments SHA mismatch'; exit 1; }

@@ -79,6 +79,11 @@ ok(str_contains($source,"'/v2/transfers/'") && str_contains($source,"reference_n
 ok(str_contains($source,'AYOO_MODEL2_OUTBOUND_KILL_SWITCH')&&str_contains($source,'AYOO_MODEL2_OWNER_LIVE_AUTHORIZED'),'Owner killswitch mandatory');
 ok(str_contains($source,"ayooIpVerifiedSeller"),'Verified seller account source required');
 ok(str_contains($source,'status=\'submitting\''),'Durable attempt check before POST');
+$assignmentCheck = strpos($source, 'instapay_live_assigned_rider_mismatch_hold');
+$send = strpos($source, "'/v2/batch_transfers'");
+ok($assignmentCheck !== false && $send !== false && $assignmentCheck < $send
+    && str_contains($source, 'FROM ayoo_sp_assigned_rider_payment_access'),
+    'Current assigned rider is rechecked before PayMongo submission');
 $wrapperFile=dirname(__DIR__).'/api/v1/_smart_pabili_v3_payments.php';
 if(is_file($wrapperFile)) {
     $wrapper=(string)file_get_contents($wrapperFile);

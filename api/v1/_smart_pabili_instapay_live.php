@@ -226,6 +226,18 @@ function ayooIpLiveExecute(PDO $pdo,array $attempt,string $qr):array {
     $q=$pdo->prepare("SELECT status FROM ayoo_sp_v3_attempts WHERE id=? AND status='submitting' AND livemode=1 AND simulated=0 AND sandbox=0");
     $q->execute([(int)$attempt['id']]);if($q->fetchColumn()!=='submitting')
         throw new RuntimeException('instapay_live_attempt_not_durable');
+    // Recheck the assigned rider against the CURRENT booking before the provider call.
+    // Do not trust a Rider ID supplied by the app or an earlier authorization.
+    $assignedQ=$pdo->prepare("SELECT a.authorized_rider_id,a.assignment_access,a.order_status
+       FROM ayoo_sp_assigned_rider_payment_access a
+       WHERE a.order_id=? LIMIT 1");
+    $assignedQ->execute([(int)$attempt['order_id']]);
+    $assignment=$assignedQ->fetch(PDO::FETCH_ASSOC)?:[];
+    if(($assignment['assignment_access']??'')!=='ASSIGNED_RIDER'
+       || ($assignment['order_status']??'')!=='rider_assigned'
+       || (int)($assignment['authorized_rider_id']??0)<1
+       || (int)$assignment['authorized_rider_id']!==(int)($attempt['rider_id']??0))
+       throw new RuntimeException('instapay_live_assigned_rider_mismatch_hold');
     $q=$pdo->prepare('SELECT r.*,o.vendor_id order_vendor FROM ayoo_sp_v3_recipients r JOIN orders o ON o.id=? WHERE r.id=? AND o.financial_livemode=1');
     $q->execute([(int)$attempt['order_id'],(int)$attempt['recipient_id']]);$r=$q->fetch(PDO::FETCH_ASSOC)?:[];
     $decoded=ayooSpV3Qr($qr);
