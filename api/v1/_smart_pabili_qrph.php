@@ -47,6 +47,9 @@ function ayooSpV3Qr(string $raw):array {
  $t=ayooSpV3Tlv($raw);if(($t['00']??'')!=='01'||($t['53']??'')!=='608'||($t['58']??'')!=='PH'||!in_array($t['01']??'',['11','12'],true))throw new RuntimeException('qr_unsupported: PHP QR Ph payment format required.');
  $accounts=[];for($i=26;$i<=51;$i++)if(isset($t[(string)$i])){$nested=ayooSpV3Tlv($t[(string)$i]);ksort($nested);$accounts[(string)$i]=$nested;}
  if(!$accounts)throw new RuntimeException('qr_identity_missing: Account association cannot be established.');
+ $merchant=ayooSpV3P2mTemplate($accounts);
+ $personal=ayooSpV3P2pTemplate($accounts);
+ if($merchant&&$personal)throw new RuntimeException('qr_ambiguous_payment_type: Scan a QR Ph code for one payment type only.');
  $amount=isset($t['54'])?ayooSpV3QrAmountCents($t['54']):null;if($t['01']==='12'&&$amount===null)throw new RuntimeException('qr_dynamic_amount_missing: Dynamic QR needs its exact amount.');
- return ['fingerprint'=>hash('sha256',json_encode($accounts,JSON_THROW_ON_ERROR)),'dynamic'=>$t['01']==='12','amount_cents'=>$amount,'untrusted_display_name'=>mb_substr($t['59']??'',0,180),'merchant_p2m_candidate'=>ayooSpV3P2mTemplate($accounts),'personal_p2p_candidate'=>ayooSpV3P2pTemplate($accounts),'provider_identity_verified'=>false];
+ return ['fingerprint'=>hash('sha256',json_encode($accounts,JSON_THROW_ON_ERROR)),'dynamic'=>$t['01']==='12','amount_cents'=>$amount,'untrusted_display_name'=>mb_substr($t['59']??'',0,180),'merchant_p2m_candidate'=>$merchant,'personal_p2p_candidate'=>$personal,'provider_identity_verified'=>false];
 }

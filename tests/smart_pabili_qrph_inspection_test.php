@@ -13,10 +13,12 @@ function qrTag(string $tag,string $v):string {
     if(strlen($v)>99)throw new InvalidArgumentException('Test QR field too long');
     return $tag.str_pad((string)strlen($v),2,'0',STR_PAD_LEFT).$v;
 }
-function fakeQr(string $account,bool $dynamic=false,string $display='TEST STORE',string $amount='193.00',string $gui='ph.ayoo.test-bank'):string {
+function fakeQr(string $account,bool $dynamic=false,string $display='TEST STORE',string $amount='193.00',string $gui='ph.ayoo.test-bank',?string $secondGui=null):string {
     $merchantAccount=qrTag('00',$gui).qrTag('01',$account);
     $body=qrTag('00','01').qrTag('01',$dynamic?'12':'11')
-        .qrTag('26',$merchantAccount).qrTag('52','5311')
+        .qrTag('26',$merchantAccount);
+    if($secondGui!==null)$body.=qrTag('27',qrTag('00',$secondGui).qrTag('01','other-account'));
+    $body.=qrTag('52','5311')
         .qrTag('53','608');
     if($dynamic)$body.=qrTag('54',$amount);
     $body.=qrTag('58','PH').qrTag('59',$display).qrTag('60','MANILA').'6304';
@@ -42,6 +44,10 @@ verifyQr($personal['merchant_p2m_candidate']===false,'QR Ph P2P is not a merchan
 verifyQr($personal['personal_p2p_candidate']===true&&$merchant['personal_p2p_candidate']===false,
  'Personal P2P scan detected separately and never classified as merchant P2M');
 verifyQr($merchant['provider_identity_verified']===false,'P2M QR format does not prove account ownership');
+foreach(['ph.ppmi.p2p','com.p2pqrpay'] as $personalGui){
+    try{ayooSpV3Qr(fakeQr('p2m-123',false,'EXAMPLE STORE','193.00','ph.ppmi.p2m',$personalGui));verifyQr(false,'Mixed P2M and P2P must be rejected');}
+    catch(RuntimeException $e){verifyQr(str_starts_with($e->getMessage(),'qr_ambiguous_payment_type:'),'Mixed P2M and '.$personalGui.' cannot enter either payment route');}
+}
 $bad=fakeQr('merchant-alpha');
 $bad=substr_replace($bad,'0000',-4);
 try{ayooSpV3Qr($bad);verifyQr(false,'Modified CRC should be rejected');}
