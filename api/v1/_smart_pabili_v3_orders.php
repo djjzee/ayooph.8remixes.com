@@ -99,6 +99,21 @@ function ayooSpV3LiveCashCodOrder(array $o):bool {
    && ($o['prepaid_provider_reference']??'')==='live-cod-rider-cash:no-customer-prepayment';
 }
 
+/** A cash booking can opt into AYOO Funds before either side pays the store. */
+function ayooSpV3CashCodCanSwitchToInstapay(PDO $pdo,array $o):bool {
+ if(!ayooSpV3LiveCodBookingScope()||!ayooSpV3LiveCashCodOrder($o)
+    ||($o['status']??'')!=='rider_assigned'||($o['payment_status']??'')!=='unpaid'
+    ||(int)($o['rider_id']??0)<1||!ayooSpV3LiveCodPilot($pdo,$o))return false;
+ $id=(int)$o['id'];
+ $q=$pdo->prepare("SELECT 1 FROM ayoo_sp_orders s JOIN ayoo_sp_purchase_funding f ON f.order_id=s.order_id
+  WHERE s.order_id=? AND s.state='shopping' AND s.actual_cents IS NULL AND COALESCE(s.receipt_path,'')=''
+    AND f.state='awaiting_advance'
+    AND NOT EXISTS (SELECT 1 FROM ayoo_sp_v3_attempts a WHERE a.order_id=s.order_id)
+    AND NOT EXISTS (SELECT 1 FROM ayoo_sp_requests r WHERE r.order_id=s.order_id AND r.status='pending')");
+ $q->execute([$id]);
+ return (bool)$q->fetchColumn()&&!ayooSpCashClaimed($pdo,$id)&&!ayooSpV2PaidByFloat($pdo,$id);
+}
+
 function ayooSpV3Initialize(PDO $pdo,array $o,array $verifiedPayment=[]):void {
  if(ayooSpCatalogTestCheckout($pdo,(int)$o['vendor_id'])){ayooSpCatalogTestInitialize($pdo,$o,$verifiedPayment);return;}
  $id=(int)$o['id'];if(ayooSpSandboxEnabled($pdo)){ayooSpSandboxScope($pdo,$o);if(ayooSpCents($o['subtotal'])!==2500)throw new RuntimeException('The published PayMongo sandbox QR is exactly PHP25. Order one TEST item only.');$pdo->prepare('UPDATE ayoo_sp_orders SET sandbox=1 WHERE order_id=?')->execute([$id]);}
@@ -198,7 +213,8 @@ function ayooSpV3Payload(PDO $pdo,int $id,string $audience):array {
  if(ayooSpV3LiveCashCodOrder($paymentOrder))$s['model2_cod_enabled']=true;
  if($audience==='rider'){
   $cashCod=ayooSpV3LiveCashCodOrder($paymentOrder);
-  $s['store_payment_sources']=['personal_cash'=>$s['cash_advance_enabled'],'personal_ewallet'=>ayooSpPersonalWalletOrderEligible($paymentOrder)&&ayooSpPersonalWalletEnabled($pdo),'ayoo_pay'=>false,'rider_earnings'=>false,'company_qr_route'=>!$cashCod,'company_qr_live'=>!$cashCod&&ayooSpV3LiveCodPilot($pdo,$paymentOrder),'rider_funded_cod'=>$cashCod];
+  $companyQr=$cashCod?ayooSpV3CashCodCanSwitchToInstapay($pdo,$paymentOrder):ayooSpV3LiveCodPilot($pdo,$paymentOrder);
+  $s['store_payment_sources']=['personal_cash'=>$s['cash_advance_enabled'],'personal_ewallet'=>ayooSpPersonalWalletOrderEligible($paymentOrder)&&ayooSpPersonalWalletEnabled($pdo),'ayoo_pay'=>false,'rider_earnings'=>false,'company_qr_route'=>!$cashCod||$companyQr,'company_qr_live'=>$companyQr,'rider_funded_cod'=>$cashCod];
  }
  $s['sandbox']=ayooSpSandboxOrder($pdo,$id);$s['catalog_test']=ayooSpCatalogTestOrder($pdo,$id);if($s['catalog_test'])$s['simulated']=true;
  $s['funding_instructions']='AYOO QR and Purchase Float are available. Riders may alternatively declare their own cash purchase and submit camera proofs for separate Finance reimbursement. Personal cash is never rider earnings or COD capacity; no automatic payout is created.';

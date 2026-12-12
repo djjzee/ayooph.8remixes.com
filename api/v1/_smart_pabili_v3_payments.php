@@ -23,7 +23,7 @@ function ayooSpV3LiveInstapayCodOrder(array $order):bool {
  return ayooIpLiveSelected()&&($order['prepaid_provider_reference']??'')==='live-cod-pilot:no-customer-prepayment';
 }
 
-function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo=true,bool $cashOnly=false):array {
+function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo=true,bool $cashOnly=false,bool $allowCashSwitch=false):array {
  $q=$pdo->prepare("SELECT o.*,s.version shopping_version,s.secure_state,s.prepaid_verified_at_utc,s.purchase_authorized_total_cents,s.handling_cents,s.original_total_cents,s.estimated_cents,s.collected_cents,s.refunded_cents,s.final_total_cents,s.prepaid_provider_reference FROM orders o JOIN ayoo_sp_orders s ON s.order_id=o.id WHERE o.id=? AND s.execution_mode='secure_v3' FOR UPDATE");$q->execute([$order]);$o=$q->fetch(PDO::FETCH_ASSOC);
  if(!$o||(int)$o['financial_livemode']!==ayooFinancialLivemode())throw new RuntimeException('order_not_found: Active-mode secure shopping order required.');
  $q=$pdo->prepare("SELECT r.*,r.id rider_id,u.status account_status,TIMESTAMPDIFF(SECOND,r.last_location_at,NOW()) gps_age FROM riders r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=? AND u.role='rider' FOR UPDATE");$q->execute([(int)$o['rider_id'],$actor]);$r=$q->fetch(PDO::FETCH_ASSOC);
@@ -39,7 +39,7 @@ function ayooSpV3Context(PDO $pdo,int $order,int $actor,string $device,bool $geo
   // The pilot trusts the authenticated assigned rider. The hash still binds
   // the scan's authorization and proof to the device that started the action.
   if(!preg_match('/^[a-f0-9]{64}$/D',$device))throw new RuntimeException('device_invalid: Update or reopen the Rider app and try again.');
-  if(!$livePilot||!ayooSpV3LiveInstapayCodOrder($o)){
+  if(!$livePilot||(!ayooSpV3LiveInstapayCodOrder($o)&&!($allowCashSwitch&&ayooSpV3CashCodCanSwitchToInstapay($pdo,$o)))){
    $q=$pdo->prepare("SELECT device_hash,status FROM ayoo_sp_v3_devices WHERE rider_id=?");$q->execute([(int)$o['rider_id']]);$bound=$q->fetch(PDO::FETCH_ASSOC);
    $ordinaryCash=$cashOnly&&ayooSpV3LiveCashCodOrder($o)&&!$bound;
    if(!$ordinaryCash&&(!$bound||$bound['status']!=='approved'||!hash_equals((string)$bound['device_hash'],$device)))throw new RuntimeException('device_review_required: Approved rider-device binding required.');
@@ -105,7 +105,7 @@ function ayooSpV3Risk(PDO $pdo,array $o,array $recipient,int $amount,int $fee):v
 function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr):array {
   if(!$pdo->inTransaction())throw new LogicException('Locked inspection transaction required.');
   if(ayooSpCashClaimed($pdo,$id))throw new RuntimeException('cash_already_paid: QR checkout is locked after rider personal cash payment.');
-  $o=ayooSpV3Context($pdo,$id,$actor,$device);
+  $o=ayooSpV3Context($pdo,$id,$actor,$device,allowCashSwitch:true);
   $decoded=ayooSpV3Qr($qr); // Strict QR Ph TLV, CRC, currency and country.
   $merchantQr=(bool)$decoded['merchant_p2m_candidate'];
   $personalQr=!empty($decoded['personal_p2p_candidate']);
@@ -124,6 +124,8 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
        && in_array((string)$store['pilot_area'],$areas,true);
   $cashier=ayooSpV2Cashier($pdo,$id);
   $amount=(int)($cashier['amount_cents']??0);
+  $cashCod=ayooSpV3LiveCashCodOrder($o);
+  $cashSwitch=$cashCod&&$personalQr&&ayooSpV3CashCodCanSwitchToInstapay($pdo,$o);
   $qrAmount=$decoded['amount_cents'];
   $amountMatches=$amount>0&&($qrAmount===null||$qrAmount===$amount);
   $attempt=$pdo->prepare("SELECT 1 FROM ayoo_sp_v3_attempts WHERE order_id=? LIMIT 1");
@@ -147,8 +149,10 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
        &&(ayooIpLiveSelected()?ayooIpLiveRecipientEligible($pdo,$recipient):ayooSpV3CompanyRecipientMatches($recipient,ayooSpV3CompanyContract($pdo)));
   }
   $sandboxTest=ayooSpSandboxOrder($pdo,$id)||ayooSpCatalogTestOrder($pdo,$id);
+  $withinCap=ayooFinancialLivemode()!==1||ayooSpV3CompanyAmountAllowed(
+      $amount,(int)($settings['fee_reserve']??0),ayooSpV3CompanyConfiguredCap());
   $ready=$recognizedRecipient&&$storeReady&&$amountMatches&&!$paymentLocked
-      &&$providerReady&&!ayooSpV3LiveCashCodOrder($o);
+      &&$providerReady&&$withinCap&&(!$cashCod||$cashSwitch);
   $reason=match(true){
     $recipientRevoked=>'recipient_revoked',
     $personalQr&&!$personalRecipient=>'personal_gcash_account_not_bound',
@@ -157,7 +161,8 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
     !$storeReady=>'store_approval_required',
     !$amountMatches=>'cashier_or_dynamic_amount_mismatch',
     $paymentLocked=>'payment_already_attempted_hold',
-    ayooSpV3LiveCashCodOrder($o)=>'rider_cash_purchase_required',
+    !$withinCap=>'company_order_cap_exceeded',
+    $cashCod&&!$cashSwitch=>'rider_cash_purchase_required',
     !$providerReady=>'outgoing_provider_not_authorized',
     default=>$personalQr?'verified_personal_qr_ready_for_rider_confirmation':'merchant_qr_ready_for_rider_confirmation'
   };
@@ -187,7 +192,7 @@ function ayooSpV3InspectQr(PDO $pdo,int $id,int $actor,string $device,string $qr
 
 function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr,bool $merchantConfirmed=false):array {
  if(ayooSpCashClaimed($pdo,$id))throw new RuntimeException('Cash payment already recorded for this store. QR checkout is disabled to prevent double payment.');
- $o=ayooSpV3Context($pdo,$id,$actor,$device);if(ayooSpSandboxOrder($pdo,$id))ayooSpSandboxFixture($qr);$decoded=ayooSpV3Qr($qr);
+ $o=ayooSpV3Context($pdo,$id,$actor,$device,allowCashSwitch:true);if(ayooSpSandboxOrder($pdo,$id))ayooSpSandboxFixture($qr);$decoded=ayooSpV3Qr($qr);
  $catalogTest=ayooSpCatalogTestOrder($pdo,$id);
  if(!$catalogTest && !ayooSpSandboxOrder($pdo,$id)) {
   $merchant=(bool)$decoded['merchant_p2m_candidate'];
@@ -244,7 +249,17 @@ function ayooSpV3Authorize(PDO $pdo,int $id,int $actor,string $device,string $qr
      (string)$o['payment_method'],(int)$o['collected_cents'],
      (int)$o['refunded_cents'],$final);
  if($onlineExtra>0)throw new RuntimeException('prepaid_adjustment_pending: Customer must approve and pay the exact additional amount through AYOO Pay before merchant QR authorization. Never collect cash from the rider.');
- $s=ayooSpV3Settings($pdo,true);$fee=$catalogTest?0:(int)$s['fee_reserve'];ayooSpV3Risk($pdo,$o,$recipient,$amount,$fee);ayooSpV3Reserve($pdo,$id,$amount);
+ $s=ayooSpV3Settings($pdo,true);$fee=$catalogTest?0:(int)$s['fee_reserve'];
+ $cashSwitch=ayooSpV3LiveCashCodOrder($o)&&!empty($decoded['personal_p2p_candidate'])
+    &&ayooSpV3CashCodCanSwitchToInstapay($pdo,$o)&&!ayooPabiliPurchaseStarted($pdo,$o);
+ if($cashSwitch)$o['prepaid_provider_reference']='live-cod-pilot:no-customer-prepayment';
+ ayooSpV3Risk($pdo,$o,$recipient,$amount,$fee);ayooSpV3Reserve($pdo,$id,$amount);
+ if($cashSwitch){
+  $funding=$pdo->prepare("UPDATE ayoo_sp_purchase_funding SET state='company_fund_reserved' WHERE order_id=? AND state='awaiting_advance'");
+  $funding->execute([$id]);
+  if($funding->rowCount()!==1)throw new RuntimeException('purchase_funding_changed: Refresh the booking before paying.');
+  $pdo->prepare("UPDATE ayoo_sp_orders SET prepaid_provider_reference=?,financial_state='purchase_reserved' WHERE order_id=?")->execute([$o['prepaid_provider_reference'],$id]);
+ }
  $pdo->prepare("UPDATE ayoo_sp_v3_authorizations SET state='revoked' WHERE order_id=? AND state='authorized'")->execute([$id]);$authorization=bin2hex(random_bytes(16));$token=bin2hex(random_bytes(32));
  $pdo->prepare("INSERT INTO ayoo_sp_v3_authorizations(id,order_id,rider_id,recipient_id,amount_cents,fee_cents,quote_version,device_hash,token_hash,qr_hash,qr_encrypted,expires_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 120 SECOND)")->execute([$authorization,$id,(int)$o['rider_id'],(int)$recipient['id'],$amount,$fee,(int)$o['shopping_version'],$device,hash('sha256',$token),hash('sha256',$qr),ayooSpV3Encrypt($pdo,$qr)]);
  if(ayooSpSandboxOrder($pdo,$id))$pdo->prepare('UPDATE ayoo_sp_v3_authorizations SET sandbox=1 WHERE id=?')->execute([$authorization]);

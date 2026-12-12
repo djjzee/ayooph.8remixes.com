@@ -25,7 +25,7 @@ for rel in "${REQUIRED[@]}"; do
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_instapay_live.php")" == '28592cbfdfb66d5968753326776f675727e7b4b9' ]] || { echo 'STOP: LIVE handler SHA mismatch'; exit 1; }
 [[ "$(git hash-object "$ROOT/admin/ayoo_instapay_live.php")" == 'e075259ecc076e86798bdd773704a37336f257f0' ]] || { echo 'STOP: LIVE readiness UI SHA mismatch'; exit 1; }
 [[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_v3.php")" == '30639637b3d54b9e5e255a24e5ddb0e62fc2be1b' ]] || { echo 'STOP: Rider V3 gate SHA mismatch'; exit 1; }
-[[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_v3_payments.php")" == '18ee7da47d3efedef425cb9bfea81f7ec9a24cd2' ]] || { echo 'STOP: Rider V3 payments SHA mismatch'; exit 1; }
+[[ "$(git hash-object "$ROOT/api/v1/_smart_pabili_v3_payments.php")" == 'ade5edb9093deab75ce4043fdce7775c7261bece' ]] || { echo 'STOP: Rider V3 payments SHA mismatch'; exit 1; }
 php "$ROOT/tests/ayoo_instapay_live_offline_test.php"
 FILE_LIST=("api/v1/_smart_pabili_instapay_live.php" "admin/ayoo_instapay_live.php")
 ALL=true

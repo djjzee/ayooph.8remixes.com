@@ -119,7 +119,8 @@ if(is_file($wrapperFile)) {
     ok(str_contains($purchase,'$a[\'status\']===\'queued\'&&$action!==\'reconcile\'')
         &&str_contains($purchase,'if($a&&$a[\'status\']===\'pending\')usleep(750000);'),
         'Fast reconciliation waits only after a pending send and status checks cannot submit a queued attempt');
-    ok(str_contains($wrapper, 'if(!$livePilot||!ayooSpV3LiveInstapayCodOrder($o))'),
+    ok(str_contains($wrapper, 'if(!$livePilot||(!ayooSpV3LiveInstapayCodOrder($o)')
+        &&str_contains($wrapper, '$allowCashSwitch&&ayooSpV3CashCodCanSwitchToInstapay($pdo,$o)'),
         'Payment device exception requires both current pilot eligibility and the order marker');
     ok(str_contains($wrapper, 'r.id=? AND r.user_id=?') && str_contains($wrapper, "hash_equals(\$a['device_hash'],\$device)"),
         'Payment remains tied to the assigned rider and the authorizing device');
