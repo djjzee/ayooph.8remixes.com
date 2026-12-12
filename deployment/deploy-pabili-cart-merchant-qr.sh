@@ -33,6 +33,7 @@ done
 declare -a FILES=(
  "admin/cod.php"
  "admin/shared_trips.php"
+ "api/v1/_shared_trip.php"
  "api/v1/_cod_allocation_policy.php"
  "api/v1/browser/_checkout_common.php"
  "api/v1/browser/cart_quote.php"
@@ -65,6 +66,7 @@ declare -A EXPECTED_OLD=(
  ["api/v1/orders/shopping.php"]="f484de54f45224010c6e05dea977973c32164834"
  ["admin/cod.php"]="5d2919bc03500565695a995101eb8250c5652010"
  ["admin/shared_trips.php"]="7ed2d05f98431e6a6c7fde8ea96f4e324b9b98ab"
+ ["api/v1/_shared_trip.php"]="840e6e19dca3b6062e5f5b599eb6088efd14240e"
  ["api/v1/_cod_allocation_policy.php"]="733d93c712e6d96cb6d20394b03dfe6c5b488077"
  ["api/v1/browser/_checkout_common.php"]="0488c8f6af4d46141baf69facdb65cca9081f3ae"
  ["api/v1/browser/cart_quote.php"]="5c88b473a34f8c11bfef610df9d9425739a51700"
@@ -96,6 +98,7 @@ declare -A EXPECTED_NEW=(
  ["api/v1/orders/shopping.php"]="b73adae6b54e4d8bd19eab4dcdbaac9c2d65e2d6"
  ["admin/cod.php"]="8fbfcfecfcda705275363701e513c4ce7cb21a83"
  ["admin/shared_trips.php"]="e6a959466bfede728e0b7cee25311cda371d9ef8"
+ ["api/v1/_shared_trip.php"]="494e692b76689e6c5242dae854e1a36385701c70"
  ["api/v1/_cod_allocation_policy.php"]="ffcc4c8333629866b6fb2bfcce0f6f5c6a115029"
  ["api/v1/browser/_checkout_common.php"]="85adefdb377fa10a269818a37f28d065315c4ccd"
  ["api/v1/browser/cart_quote.php"]="527dc39f64e89e82fbd3b2673ab076eebb0d4b30"

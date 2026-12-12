@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/_rider_online_session.php';
+require_once __DIR__.'/_record_visibility.php';
 
 function ayooSharedReady(PDO $db):bool{return ayooLifecycleTable($db,'ayoo_shared_trips');}
 /** LIVE handover is granted only to a persisted shared-trip pickup stop. */
@@ -35,8 +36,25 @@ function ayooSharedClient(PDO $db,int $rid):bool {
     return $r&&!empty($r['shared_trip_capable'])&&!empty($r['current_capable'])&&!empty($r['valid_session']);
 }
 function ayooSharedWorkCount(PDO $db,int $rid,?array $incoming=null):int {
-    $q=$db->prepare("SELECT (SELECT COUNT(*) FROM orders WHERE rider_id=? AND status IN('rider_assigned','picked_up','on_the_way'))+(SELECT COUNT(*) FROM pabili_requests WHERE rider_id=? AND status IN('rider_assigned','arrived_at_shop','purchased','on_the_way'))+(SELECT COUNT(*) FROM pharmacy_requests WHERE rider_id=? AND status IN('rider_assigned','arrived_at_pharmacy','picked_up','on_the_way'))+(SELECT COUNT(*) FROM ayoo_dispatch_assignments WHERE rider_id=? AND state='queued')");$q->execute([$rid,$rid,$rid,$rid]);$count=(int)$q->fetchColumn();
-    $q=$db->prepare("SELECT COUNT(*) FROM ayoo_dispatch_offers WHERE rider_id=? AND state='offered' AND expires_at_utc>UTC_TIMESTAMP(6) AND NOT(service=? AND service_id=?)");$q->execute([$rid,$incoming['service']??'',(int)($incoming['id']??0)]);return $count+(int)$q->fetchColumn();
+    $order=ayooTrashPredicate($db,'order','o');
+    $pabili=ayooTrashPredicate($db,'pabili','p');
+    $pharmacy=ayooTrashPredicate($db,'pharmacy','pr');
+    // Queue and offer rows can outlive the booking they refer to. Count
+    // live dispatch work only, without changing its financial records.
+    $bookingExists="(
+        (j.service='order' AND EXISTS (SELECT 1 FROM orders o WHERE o.id=j.service_id AND {$order}))
+        OR (j.service='pabili' AND EXISTS (SELECT 1 FROM pabili_requests p WHERE p.id=j.service_id AND {$pabili}))
+        OR (j.service='pharmacy' AND EXISTS (SELECT 1 FROM pharmacy_requests pr WHERE pr.id=j.service_id AND {$pharmacy}))
+    )";
+    $q=$db->prepare("SELECT
+        (SELECT COUNT(*) FROM orders o WHERE o.rider_id=? AND o.status IN('rider_assigned','picked_up','on_the_way') AND {$order})
+        + (SELECT COUNT(*) FROM pabili_requests p WHERE p.rider_id=? AND p.status IN('rider_assigned','arrived_at_shop','purchased','on_the_way') AND {$pabili})
+        + (SELECT COUNT(*) FROM pharmacy_requests pr WHERE pr.rider_id=? AND pr.status IN('rider_assigned','arrived_at_pharmacy','picked_up','on_the_way') AND {$pharmacy})
+        + (SELECT COUNT(*) FROM ayoo_dispatch_assignments j WHERE j.rider_id=? AND j.state='queued' AND {$bookingExists})
+        + (SELECT COUNT(*) FROM ayoo_dispatch_offers j WHERE j.rider_id=? AND j.state='offered'
+            AND j.expires_at_utc>UTC_TIMESTAMP(6) AND NOT(j.service=? AND j.service_id=?) AND {$bookingExists})");
+    $q->execute([$rid,$rid,$rid,$rid,$rid,$incoming['service']??'',(int)($incoming['id']??0)]);
+    return (int)$q->fetchColumn();
 }
 function ayooSharedTrip(PDO $db,int $rid,bool $lock=false):?array {
     if(!ayooSharedReady($db))return null;$q=$db->prepare("SELECT * FROM ayoo_shared_trips WHERE rider_id=? AND state IN('active','exception') ORDER BY id DESC LIMIT 1".($lock?' FOR UPDATE':''));$q->execute([$rid]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
